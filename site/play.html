@@ -1,6 +1,22 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      // Switch to the newest FanDex if this browser kept an old copy of the page.
+      (function () {
+        var B = "%FANDEX_BUILD%";
+        fetch("version.json?t=" + Date.now(), { cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (!j.build || j.build === B) return;
+            var u = new URL(location.href);
+            if (u.searchParams.get("v") === j.build) return;
+            u.searchParams.set("v", j.build);
+            location.replace(u.href);
+          })
+          .catch(function () {});
+      })();
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>FanDex Player</title>
