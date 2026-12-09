@@ -21,3 +21,13 @@ Other player features: three screen modes (original shape, stretch, widescreen),
 GitHub Actions builds the engine and publishes the site to GitHub Pages on every push to `main` (`.github/workflows/build.yml`).
 
 FanDex is not affiliated with Nintendo, Game Freak, The Pokémon Company or any listed developer. It does not host games.
+
+## Play instantly (developer-approved hosting)
+
+Games whose developers give permission are listed in `site/public/instant.json`:
+
+```json
+{ "id": "catalog-id", "title": "Game name", "version": "1.2.0", "url": "hosted/game-1.2.0.zip", "bytes": 123456789, "developer": "Name" }
+```
+
+The catalog shows a **Play instantly** button for them. The player downloads the game straight into the browser, and when the `version` changes, everyone who has it sees **Update** and keeps their saves. Small games (under 100 MB) can go in `site/public/hosted/`; larger ones need storage that allows cross-site downloads.

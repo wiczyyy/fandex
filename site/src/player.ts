@@ -16,7 +16,13 @@ type MyGame = {
   screen: Screen;
   perf: boolean;
   smooth: boolean;
+  instantId?: string; // set for games installed with Play instantly
+  version?: string;
 };
+
+// Games hosted by FanDex with their developer's permission (public/instant.json).
+type Instant = { id: string; title: string; version: string; url: string; bytes?: number; developer?: string };
+let instant: Instant[] = [];
 
 const BUILD = import.meta.env.VITE_BUILD_ID ?? "dev";
 const ENGINE = "./engine/";
@@ -110,6 +116,15 @@ const render = () => {
     el.querySelector<HTMLButtonElement>(".play")!.onclick = () => play(g);
     el.querySelector<HTMLButtonElement>(".play")!.disabled = !ready;
     el.querySelector<HTMLButtonElement>(".saves")!.onclick = () => backupSaves(g);
+    const latest = instant.find((i) => i.id === g.instantId);
+    if (latest && latest.version !== g.version) {
+      const up = document.createElement("button");
+      up.className = "btn go";
+      up.textContent = `Update to ${latest.version}`;
+      up.onclick = () => installInstant(latest, g);
+      el.querySelector(".acts")!.prepend(up);
+      el.querySelector(".meta")!.textContent += ` · version ${g.version} installed, ${latest.version} is out`;
+    } else if (g.version) el.querySelector(".meta")!.textContent += ` · version ${g.version}`;
     el.querySelector<HTMLButtonElement>(".remove")!.onclick = () => remove(g, el);
     box.append(el);
   }
@@ -167,7 +182,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", 
 // ---- Adding a game -----------------------------------------------------------
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "game";
 
-const add = async (source: { files: File[] } | { zip: File }) => {
+const add = async (source: { files: File[] } | { zip: File }, opts: { replace?: MyGame; instant?: Instant } = {}) => {
   $("notice").hidden = true;
   const box = $("packing");
   const bar = $("packBar");
@@ -184,8 +199,8 @@ const add = async (source: { files: File[] } | { zip: File }) => {
       return;
     }
     const guess = ("files" in source ? det.root.replace(/\/$/, "").split("/").pop() : source.zip.name.replace(/\.zip$/i, "")) || "My game";
-    let id = slug(guess);
-    while (games.some((g) => g.id === id)) id += "-2";
+    let id = opts.replace?.id ?? slug(opts.instant?.id ?? guess);
+    while (!opts.replace && games.some((g) => g.id === id)) id += "-2";
     const est = await navigator.storage.estimate().catch(() => null);
     if (est?.quota && est.usage !== undefined && est.quota - est.usage < det.bytes * 1.1) {
       box.hidden = true;
@@ -200,10 +215,16 @@ const add = async (source: { files: File[] } | { zip: File }) => {
       text.textContent = `${p.done.toLocaleString()} of ${p.total.toLocaleString()} files`;
     };
     const res = "files" in source ? await packFolder(source.files, det, dest, onP) : await packZip(source.zip, det, dest, onP);
-    games.push({ id, title: res.title || guess, bytes: det.bytes, added: Date.now(), screen: "fit", perf: false, smooth: false });
+    const title = opts.instant?.title || res.title || guess;
+    if (opts.replace) {
+      // An update: same id, so settings and saves carry over.
+      Object.assign(opts.replace, { bytes: det.bytes, version: opts.instant?.version });
+    } else {
+      games.push({ id, title, bytes: det.bytes, added: Date.now(), screen: "fit", perf: false, smooth: false, instantId: opts.instant?.id, version: opts.instant?.version });
+    }
     save(games);
     box.hidden = true;
-    notice(`<b>${escapeHtml(res.title || guess)}</b> is ready. Press Play.`);
+    notice(opts.replace ? `<b>${escapeHtml(title)}</b> is updated to ${escapeHtml(opts.instant?.version ?? "the latest version")}. Your saves are kept.` : `<b>${escapeHtml(title)}</b> is ready. Press Play.`);
     render();
   } catch (e) {
     console.error(e);
@@ -439,4 +460,55 @@ $("full").onclick = async () => {
   }
 };
 
+// ---- Play instantly ------------------------------------------------------------
+const installInstant = async (it: Instant, replace?: MyGame) => {
+  const box = $("packing");
+  box.hidden = false;
+  $("packTitle").textContent = `Downloading ${it.title}`;
+  try {
+    const res = await fetch(new URL(it.url, location.href));
+    if (!res.ok || !res.body) throw new Error("download failed");
+    const total = Number(res.headers.get("content-length")) || it.bytes || 0;
+    const reader = res.body.getReader();
+    const parts: Uint8Array[] = [];
+    let got = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      $("packBar").style.width = total ? (100 * got) / total + "%" : "50%";
+      $("packText").textContent = fmtSize(got) + (total ? " of " + fmtSize(total) : "");
+    }
+    const file = new File(parts as BlobPart[], it.id + ".zip", { type: "application/zip" });
+    await add({ zip: file }, { instant: it, replace });
+  } catch (e) {
+    console.error(e);
+    box.hidden = true;
+    notice(`Couldn't download ${escapeHtml(it.title)}. Check your connection and try again.`, true);
+  }
+};
+
+const loadInstant = async () => {
+  try {
+    instant = (await (await fetch("./instant.json", { cache: "no-cache" })).json()).games ?? [];
+  } catch {
+    instant = [];
+  }
+  render();
+  const want = new URLSearchParams(location.search).get("get");
+  const it = instant.find((i) => i.id === want);
+  if (!it || !ready) return;
+  history.replaceState(null, "", "./play.html");
+  const have = games.find((g) => g.instantId === it.id);
+  if (have) {
+    if (have.version !== it.version) notice(`An update for <b>${escapeHtml(it.title)}</b> is ready. Press <b>Update to ${escapeHtml(it.version)}</b>.`);
+    else notice(`<b>${escapeHtml(it.title)}</b> is already in My games. Press Play.`);
+    return;
+  }
+  notice(`Getting <b>${escapeHtml(it.title)}</b>${it.bytes ? ` (${fmtSize(it.bytes)})` : ""}, shared on FanDex with ${escapeHtml(it.developer ?? "its developer")}'s permission.`);
+  installInstant(it);
+};
+
 render();
+loadInstant();

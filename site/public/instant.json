@@ -1,0 +1,4 @@
+{
+  "about": "Games whose developers gave FanDex permission to host them. Each entry gets a Play instantly button, and installed copies update automatically when the version changes. url is relative to the site (files in public/hosted) or a full address that allows cross-site downloads.",
+  "games": []
+}
