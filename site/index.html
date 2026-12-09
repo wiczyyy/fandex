@@ -288,7 +288,7 @@ document.getElementById("tally").innerHTML=`<div><b>${GAMES.length}</b><span>gam
 const ov=document.getElementById("ov"),sheet=document.getElementById("sheet");
 let back=null;
 const playBox=g=>g.patch?`<div class="play"><h3>Play</h3><p>This is a GBA ROM hack. It needs your own legally dumped base game and a patcher, like HackDex. Browser play for these is planned later.</p></div>`
- :/Essentials|SDK/.test(g.engine)?`<div class="play"><h3>Play in your browser</h3><p>Download the game from its official page, then add it to My games. It runs in your browser and nothing is uploaded.</p><div class="drop"><a class="btn go" href="./play.html">Open My games</a></div></div>`
+ :/Essentials|SDK/.test(g.engine)?`<div class="play"><h3>Play in your browser in two steps</h3><p>FanDex doesn't store games, so the download comes from the developer. After that, the player picks it up from your Downloads folder and nothing is uploaded.</p><div class="drop">${g.link?`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener">1. Download from the developer ↗</a>`:`<span class="btn" aria-disabled="true">1. Download link not verified yet</span>`}<a class="btn go" href="./play.html">2. Add it to My games</a></div></div>`
  :g.engine=="Web"?`<div class="play"><h3>Play</h3><p>This game already runs in the browser on its official site.</p></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
 const open=id=>{const g=GAMES.find(x=>x.id==id);if(!g){close(false);return}
  back=document.activeElement;

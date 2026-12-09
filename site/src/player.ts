@@ -226,6 +226,30 @@ pickZip.onchange = () => {
   if (pickZip.files?.[0]) add({ zip: pickZip.files[0] });
   pickZip.value = "";
 };
+// "Add from Downloads": opens the file picker straight in the Downloads
+// folder (Chrome and Edge on computers), so a game you just downloaded is one
+// click away. A .zip is added as is; picking a folder adds the whole folder.
+type PickerWindow = Window & {
+  showOpenFilePicker?: (o: object) => Promise<FileSystemFileHandle[]>;
+};
+const pw = window as PickerWindow;
+const fromDl = $<HTMLButtonElement>("fromDownloads");
+if (pw.showOpenFilePicker) {
+  fromDl.hidden = false;
+  fromDl.onclick = async () => {
+    try {
+      const [h] = await pw.showOpenFilePicker!({
+        startIn: "downloads",
+        id: "fandex-downloads",
+        types: [{ description: "Game download (.zip)", accept: { "application/zip": [".zip"] } }],
+      });
+      if (h) add({ zip: await h.getFile() });
+    } catch {
+      /* picker closed */
+    }
+  };
+}
+
 if (!("webkitdirectory" in document.createElement("input"))) document.querySelector<HTMLElement>('label[for="pickFolder"]')!.hidden = true;
 
 // ---- Engine files (cached per build) ----------------------------------------
