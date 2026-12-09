@@ -532,13 +532,17 @@ $("copyLog").onclick = async () => {
   $("copyLog").textContent = "Copied";
 };
 const cached = async (name: string) => {
-  const cache = await caches.open("fandex-engine-" + BUILD).catch(() => null);
+  // Engine threads are started from this file, and Chrome won't start a thread from
+  // a script that isn't labelled as JavaScript, so keep the right type on it.
+  const type = name.endsWith(".js") ? "text/javascript" : name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
+  const cache = await caches.open("fandex-engine-2-" + BUILD).catch(() => null);
   const url = ENGINE + name;
   const hit = await cache?.match(url);
-  if (hit) return hit.blob();
+  if (hit) return new Blob([await hit.arrayBuffer()], { type });
   const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error("Could not download " + name);
-  const total = Number(res.headers.get("content-length")) || 0;
+  // A compressed download reports its compressed size, so only trust plain ones.
+  const total = res.headers.get("content-encoding") ? 0 : Number(res.headers.get("content-length")) || 0;
   const reader = res.body.getReader();
   const parts: Uint8Array[] = [];
   let got = 0;
@@ -547,14 +551,16 @@ const cached = async (name: string) => {
     if (done) break;
     parts.push(value);
     got += value.length;
-    loadText(`Downloading the game engine: ${fmtSize(got)}${total ? " of " + fmtSize(total) : ""}`);
+    $("loadText").textContent = `Downloading the game engine: ${fmtSize(got)}${total && total >= got ? " of " + fmtSize(total) : ""}`;
   }
-  const blob = new Blob(parts as BlobPart[]);
-  await cache?.put(url, new Response(blob)).catch(() => undefined);
+  addLog(`downloaded ${name}: ${fmtSize(got)}`);
+  const blob = new Blob(parts as BlobPart[], { type });
+  await cache?.put(url, new Response(blob, { headers: { "content-type": type } })).catch(() => undefined);
   // Drop engine files from older builds.
-  for (const k of await caches.keys()) if (k.startsWith("fandex-engine-") && k !== "fandex-engine-" + BUILD) caches.delete(k);
+  for (const k of await caches.keys()) if (k.startsWith("fandex-engine-") && k !== "fandex-engine-2-" + BUILD) caches.delete(k);
   return blob;
 };
+
 
 // The RPG Maker XP run time package lives in the engine's system folder.
 const ensureRtp = async () => {
@@ -777,6 +783,7 @@ const play = async (g: MyGame) => {
     };
     $("sstate").onclick = () => nostalgist.sendCommand("SAVE_STATE");
     $("lstate").onclick = () => nostalgist.sendCommand("LOAD_STATE");
+    addLog("engine: prepared");
     loadText("Opening " + g.title);
     await nostalgist.start();
     addLog("engine: started");
