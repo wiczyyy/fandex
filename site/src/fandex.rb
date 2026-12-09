@@ -87,10 +87,10 @@ module FanDex
       end
     end
     # The camera centre is worked out once when the scripts load.
+    # (Essentials counts positions in quarter pixels: Game_Map::X_SUBPIXELS.)
     if defined?(::Game_Player) && ::Game_Player.const_defined?(:SCREEN_CENTER_X, false) &&
-       defined?(::Game_Map) && ::Game_Map.const_defined?(:TILE_WIDTH, false) &&
-       ::Game_Map.const_defined?(:REAL_RES_X, false)
-      center = ((new_width / 2) - (::Game_Map::TILE_WIDTH / 2)) * ::Game_Map::REAL_RES_X
+       defined?(::Game_Map) && ::Game_Map.const_defined?(:TILE_WIDTH, false)
+      center = ((new_width / 2) - (::Game_Map::TILE_WIDTH / 2)) * subpixels
       replace_const(::Game_Player, :SCREEN_CENTER_X, center)
     end
     log("Widescreen: #{old_width} -> #{new_width} pixels wide")
@@ -101,21 +101,35 @@ module FanDex
     wide < width ? width : wide
   end
 
-  # A save made at the normal width keeps its camera position, so the player
-  # would sit off-centre in widescreen until the next map change. Centre the
-  # camera once whenever a new map is in play (what Essentials does on a map
-  # change anyway).
-  def self.recentre_camera
+  # In widescreen the game still steers its camera with sums worked out for the
+  # normal width, so the camera lagged and the player could walk off screen.
+  # Instead, keep the camera centred on the player horizontally every frame,
+  # as Essentials does at normal width: stop at the map edges, leave maps
+  # narrower than the screen to the game, and stay out of scripted camera pans.
+  def self.subpixels
+    (::Game_Map::X_SUBPIXELS rescue nil) || ((::Game_Map::REAL_RES_X / ::Game_Map::TILE_WIDTH) rescue 4)
+  end
+
+  def self.follow_camera
     return unless defined?($game_map) && $game_map && defined?($game_player) && $game_player
+    return if $game_map.respond_to?(:scrolling?) && $game_map.scrolling?
+    return unless $game_player.respond_to?(:real_x) && $game_map.respond_to?(:display_x=)
 
-    key = [$game_map.object_id, ($game_map.map_id rescue nil)]
-    return if key == @camera_key
+    tile = (::Game_Map::TILE_WIDTH rescue 32)
+    sub = subpixels
+    screen_w = Graphics.width * sub
+    map_w = $game_map.width * tile * sub
+    return if map_w <= screen_w
 
-    @camera_key = key
-    $game_player.center($game_player.x, $game_player.y) if $game_player.respond_to?(:center)
+    want = $game_player.real_x - (((Graphics.width / 2) - (tile / 2)) * sub)
+    want = 0 if want < 0
+    want = map_w - screen_w if want > map_w - screen_w
+    $game_map.display_x = want if $game_map.display_x != want
   rescue StandardError => e
-    @camera_key = key
-    log("Could not centre the camera: #{e.message}")
+    unless @camera_warned
+      @camera_warned = true
+      log("Camera follow off: #{e.message}")
+    end
   end
 
   # The player page reads this line to give the screen the game's real shape,
@@ -155,7 +169,7 @@ module Graphics
           FanDex.report_size
         end
       end
-      FanDex.recentre_camera if FanDex::MODE == "wide"
+      FanDex.follow_camera if FanDex::MODE == "wide"
       fandex_original_update(*args)
     end
   end
