@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FanDex</title>
+<meta name="claude:search" content="FanDex is a prototype catalog and player hub for Pokémon fan games. Search and filter dozens of games by status, platform, engine and features, open a game for its version, source listing and official page, and load your own copy to check it for in-browser play. It resembles a game store library such as Steam or itch.io, with a sidebar of filters and a grid of game tiles.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work-grade product: a calm, trustworthy store for a hobby
+   IDEA a game library like Steam or itch: sidebar filters, tidy tiles, a spec sheet per game
+   PICTURE the library grid itself, each tile a clean colour plate with a monogram
+   COLOUR white ground, ink #14121a, one red #c8243a for actions, quiet greys; night #0f0e13
+   TYPE Inter Tight 800 for titles, Inter for everything else
+   LAYOUT slim top bar; intro with search and tallies; sidebar + grid; how-it-works band; footer */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0e13);--ink:light-dark(#14121a,#f1eff5);--soft:light-dark(#5f5a68,#a9a3b3);--line:light-dark(#e7e4ec,#26232d);--panel:light-dark(#f7f6f9,#17151c);--card:light-dark(#ffffff,#16141b);--red:#c8243a;--ok:#16884e;--warn:#b86b00;--link:light-dark(#1d4fc0,#93b2ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:800;letter-spacing:-.02em;line-height:1.08;margin:0;text-wrap:balance}
+a{color:var(--link)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(4vw,16px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.bar{border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;gap:20px;height:60px}
+.logo{display:flex;align-items:center;gap:10px;font:800 21px "Inter Tight",sans-serif;letter-spacing:-.02em;text-decoration:none;color:var(--ink)}
+.logo svg{width:28px;height:28px}
+.bar nav{display:flex;gap:18px;margin-left:auto;font-size:15px}
+.bar nav a{color:var(--soft);text-decoration:none}
+.bar nav a:hover{color:var(--ink)}
+.intro .wrap{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px 48px;align-items:end;padding-block:36px 26px}
+.intro h1{font-size:clamp(32px,4.4vw,48px)}
+.intro p{margin:10px 0 0;color:var(--soft);font-size:17px;max-width:36em}
+.tally{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tally div{padding:12px 16px}
+.tally div+div{border-left:1px solid var(--line)}
+.tally b{display:block;font:800 clamp(24px,3vw,32px)/1.1 "Inter Tight",sans-serif}
+.tally span{font-size:14px;color:var(--soft)}
+.search{grid-column:1/-1;position:relative}
+.search input{width:100%;height:50px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 16px 0 46px;font-size:16px}
+.search svg{position:absolute;left:16px;top:15px;width:20px;height:20px;color:var(--soft)}
+@media(max-width:760px){.intro .wrap{grid-template-columns:minmax(0,1fr)}.bar nav{display:none}}
+</style>
+<header class="bar"><div class="wrap">
+ <a class="logo" href="#"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="3" width="26" height="22" rx="6" fill="#c8243a"/><rect x="5" y="7" width="11" height="14" rx="2.5" fill="#fff"/><circle cx="21.5" cy="11" r="2.2" fill="#fff"/><circle cx="21.5" cy="17.5" r="2.2" fill="#fff" opacity=".6"/></svg>FanDex</a>
+ <nav aria-label="Site"><a href="#library">Browse</a><a href="./play.html">My games</a><a href="#how">How it works</a><a href="#devs">For developers</a></nav>
+</div></header>
+<section class="intro"><div class="wrap">
+ <div><h1>Find, play and keep up with Pokémon fan games</h1><p>Every listing shows where the game runs, its current version and its official source. Load your own copy to play in the browser, and the FanDex app keeps it updated.</p></div>
+ <div class="tally" id="tally"></div>
+ <label class="search" for="q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="q" type="search" placeholder="Search by game, region, developer or feature" autocomplete="off" aria-label="Search games"></label>
+</div></section>
+
+<style>
+.lib{display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px;padding-bottom:48px;scroll-margin-top:12px}
+.side{position:sticky;top:12px;align-self:start;display:flex;flex-direction:column;gap:22px}
+.side h3{font:600 13px Inter,sans-serif;letter-spacing:0;color:var(--soft);margin-bottom:6px}
+.opt{display:flex;align-items:center;gap:10px;min-height:36px;font-size:15px;cursor:pointer;border-radius:8px;padding:0 8px;margin-inline:-8px}
+.opt:hover{background:var(--panel)}
+.opt input{width:18px;height:18px;accent-color:var(--red);margin:0}
+.opt small{margin-left:auto;color:var(--soft);font-size:13px}
+.side .reset{border:0;background:none;color:var(--link);padding:0;cursor:pointer;font-size:14px;text-align:left}
+.mobf{display:none}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px}
+.top h2{font-size:24px}
+.top .meta{display:flex;align-items:center;gap:14px;font-size:14px;color:var(--soft)}
+.top select{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:15px}
+@media(max-width:860px){.lib{grid-template-columns:minmax(0,1fr)}.side{display:none}.side.show{display:flex;position:static;border:1px solid var(--line);border-radius:12px;padding:16px}.mobf{display:inline-flex}}
+</style>
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tile:hover{border-color:color-mix(in srgb,var(--ink) 25%,transparent);box-shadow:0 6px 18px rgba(20,15,30,.08)}
+.plate{aspect-ratio:16/9;position:relative}
+.plate svg{display:block;width:100%;height:100%}
+.tb{padding:12px 14px 14px;display:flex;flex-direction:column;gap:4px;flex:1}
+.tb h3{font:700 16px/1.25 Inter,sans-serif;letter-spacing:-.01em}
+.by{font-size:13px;color:var(--soft)}
+.tb p{margin:2px 0 0;font-size:14px;color:var(--soft);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;padding-top:8px;font-size:13px}
+.st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.st.p::before{background:var(--warn)}
+.st.d::before{background:var(--soft)}
+.v{color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fol{position:absolute;top:8px;right:8px;width:36px;height:36px;border-radius:9px;border:0;background:rgba(255,255,255,.9);display:grid;place-items:center;cursor:pointer}
+.fol svg{width:18px;height:18px}
+.fol[aria-pressed=true]{background:#14121a}
+.fol[aria-pressed=true] svg{fill:#fff;stroke:#fff}
+.empty{grid-column:1/-1;padding:44px 16px;text-align:center;color:var(--soft);border:1px dashed var(--line);border-radius:12px}
+.btn{min-height:44px;border-radius:10px;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:15px;text-decoration:none;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.btn.go{background:var(--red);border-color:var(--red);color:#fff}
+.btn[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+</style>
+<main class="wrap lib" id="library">
+ <aside class="side" id="side" aria-label="Filters">
+  <div><h3>Status</h3><div id="fStatus"></div></div>
+  <div><h3>Runs on</h3><div id="fPlat"></div></div>
+  <div><h3>Features</h3><div id="fFeat"></div></div>
+  <div><h3>Your library</h3><label class="opt"><input type="checkbox" id="onlyFol">Following<small id="folN"></small></label></div>
+  <button class="reset" id="reset">Clear all filters</button>
+ </aside>
+ <div>
+  <div class="top"><h2 id="ttl">All games</h2><div class="meta"><button class="btn mobf" id="mobf" aria-expanded="false">Filters</button><span id="count"></span><label for="sort" style="display:flex;align-items:center;gap:8px">Sort <select id="sort"><option value="ver">Recently updated</option><option value="name">A to Z</option><option value="status">Status</option></select></label></div></div>
+  <div class="grid" id="grid"></div>
+ </div>
+</main>
+
+<style>
+.how{background:var(--panel);border-block:1px solid var(--line)}
+.how .wrap{padding-block:clamp(32px,5vw,56px)}
+.how h2,.devs h2{font-size:clamp(26px,3vw,34px);margin-bottom:22px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.step svg{width:40px;height:40px;margin-bottom:12px}
+.step h3{font:700 18px Inter,sans-serif;letter-spacing:-.01em;margin-bottom:6px}
+.step p{margin:0;font-size:15px;color:var(--soft)}
+.step .tag{display:inline-block;margin-top:10px;font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--panel)}
+.devs .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 48px;padding-block:clamp(32px,5vw,56px)}
+.devs ul{margin:0;padding-left:20px;color:var(--soft)}
+.devs li{margin-bottom:8px}
+.devs li b{color:var(--ink);font-weight:600}
+footer{border-top:1px solid var(--line);padding-block:20px 36px;font-size:13px;color:var(--soft)}
+footer p{margin:4px 0}
+@media(max-width:760px){.steps,.devs .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="how" id="how"><div class="wrap">
+ <h2>How FanDex works</h2>
+ <div class="steps">
+  <div class="step"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#c8243a"/><circle cx="18" cy="18" r="7" fill="none" stroke="#fff" stroke-width="3"/><path d="m23 23 6 6" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg><h3>Find a game</h3><p>Listings come from community hubs like Eevee Expo and PokéCommunity, and from developers who claim their pages.</p><span class="tag">Live in this prototype</span></div>
+  <div class="step"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#14121a"/><path d="M15 12v16l13-8z" fill="#fff"/></svg><h3>Play in the browser</h3><p>Load the copy you downloaded from the developer. It runs in your browser on the open-source mkxp-z engine, and your saves stay on your device.</p><span class="tag">Beta</span></div>
+  <div class="step"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#16884e"/><path d="M12 21a8 8 0 0 1 14-5m2 3a8 8 0 0 1-14 5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M26 11v5h-5M14 29v-5h5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>Stay updated in the app</h3><p>The FanDex app for Windows and Android keeps your library. When a developer posts a new version, it updates your copy and keeps your save.</p><span class="tag">Planned</span></div>
+ </div>
+</div></section>
+<section class="devs" id="devs"><div class="wrap">
+ <h2>For developers: your game, your files</h2>
+ <ul>
+  <li><b>Claim your page</b> and edit the description, screenshots and links yourself.</li>
+  <li><b>Post each release</b> with its version number. Followers see it, and the app can update their copies.</li>
+  <li><b>Choose your download:</b> keep it on your own site, or let FanDex host it with your permission so updates can be automatic.</li>
+  <li><b>Fan copies are never shared.</b> A player's loaded copy stays on their device and is never passed on to anyone else.</li>
+ </ul>
+ <div><p style="margin:0;color:var(--soft)">Already listed on Eevee Expo or PokéCommunity? Your page is here already. Claiming it lets you keep the version current without anyone copying it over by hand.</p><p style="margin-top:16px"><span class="btn" aria-disabled="true">Claim a page (coming soon)</span></p></div>
+</div></section>
+<footer class="wrap">
+ <p>Prototype. Listings were gathered by hand from Eevee Expo, PokéCommunity and official sites in December 2026 and may be out of date; always confirm the version on the official page. Accounts, claiming pages and the app are not live yet. The browser player is in beta.</p>
+ <p>FanDex is a fan project and is not affiliated with Nintendo, Game Freak, The Pokémon Company or any listed developer.</p>
+</footer>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(12,8,18,.55);display:none;align-items:flex-end;justify-content:center;z-index:20;padding:12px}
+.ov.open{display:flex}
+@media(min-width:700px){.ov{align-items:center}}
+.sheet{background:var(--card);width:min(760px,100%);max-height:calc(100% - 12px);overflow:auto;border-radius:16px}
+.sheet .plate{aspect-ratio:21/7}
+.sb{padding:20px 24px 24px;display:flex;flex-direction:column;gap:14px}
+.sh{display:flex;justify-content:space-between;gap:12px;align-items:start}
+.sh h2{font-size:clamp(26px,4vw,34px)}
+.x{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;flex:none;font-size:22px;line-height:1}
+.sb>p{margin:0}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:14px;border:1px solid var(--line);border-radius:12px}
+dt{font-size:13px;color:var(--soft)}
+dd{margin:0;font-weight:500;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line)}
+.acts{display:flex;flex-wrap:wrap;gap:10px}
+.play{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel)}
+.play h3{font:700 17px Inter,sans-serif;margin-bottom:4px}
+.play p{margin:0 0 12px;font-size:14px;color:var(--soft)}
+.drop{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.res{margin-top:12px;font-size:14px}
+.res b{font-weight:600}
+.res.ok{color:var(--ok)}
+.res.no{color:var(--warn)}
+.src{font-size:13px;color:var(--soft)}
+@media(max-width:560px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="sname"><div class="sheet" id="sheet"></div></div>
+
+<script>
+{
+const S="Pokémon Essentials";
+const R=(id,name,by,engine,status,ver,upd,plat,feat,blurb,link,src,extra={})=>({id,name,by,engine,status,ver,upd,plat,feat,blurb,link,src,...extra});
+const EE="Eevee Expo",PC="PokéCommunity",OF="Official site";
+const GAMES=[
+ R("reborn","Pokémon Reborn","Amethyst and team",S,"Complete","Episode 19 (final)","2022-04",["Windows","Mac","Linux","Android"],["Hard mode","Mature story","Online"],"A ruined city and a tough gym league where battle fields change how moves work.","https://www.rebornevo.com/",OF,{android:"JoiPlay",region:"Reborn City"}),
+ R("rejuvenation","Pokémon Rejuvenation","Jan and team",S,"Playable","V14.0.0","2026-07",["Windows","Mac","Linux"],["Hard mode","Megas","Mature story"],"Reborn's spiritual successor, with Shadow Pokémon, Crest items and Gen 9 in its latest version.","https://www.rebornevo.com/rejuvdev/",OF,{region:"Aevium"}),
+ R("insurgence","Pokémon Insurgence","thesuzerain and team",S,"Complete","1.2.7",null,["Windows","Mac"],["Fakemon","Megas","Online","Mature story"],"Cults, Delta Pokémon with new types, armored forms and dozens of new Megas.","https://p-insurgence.com/",OF,{region:"Torren"}),
+ R("uranium","Pokémon Uranium","Uranium team, now community-run",S,"Complete","1.2.4",null,["Windows","Android"],["Fakemon","Online"],"Over 150 original Pokémon and a new Nuclear type after a reactor disaster.","https://pokemonuranium.co/",OF,{android:"Kirin",region:"Tandor"}),
+ R("infinite-fusion","Pokémon Infinite Fusion","Schrroms",S,"Complete","6.7",null,["Windows"],["Fusions","Online"],"Fuse any two Pokémon into a new one, with community-drawn fusion sprites.","https://www.pokecommunity.com/threads/347883",PC,{region:"Kanto and Johto"}),
+ R("hero-legacy","Pokémon Hero Legacy","Younam",S+" v21.1","Complete","Challenge 1.0.1","2026-10",["Windows","Mac","Android"],["New Game+","Hard mode"],"A solo developer's five-year project, now with New Game+ and a Challenge Version.","https://eeveeexpo.com/threads/9117/",EE,{android:"Kirin or JoiPlay",region:"Aoroa",lang:"English, German, French"}),
+ R("xenoverse","Xenoverse: Per Aspera Ad Astra","Team WEEDle",S+" v16","Complete","English release","2021-02",["Windows"],["Fakemon","Megas"],"Interdimensional faults, X variants of familiar Pokémon and a new Sound type.","https://eeveeexpo.com/xenoverse/",EE,{region:"Eldiw",lang:"Italian, English"}),
+ R("phoenix-rising","Phoenix Rising","Phoenix Rising Team",S,"Playable","Beta 0.1.5.1",null,["Windows"],["Episodic","Choices","Megas"],"A university story where your choices shape who you trust and how it ends.","https://www.pokecommunity.com/threads/phoenix-rising.425404/",PC,{region:"Hawthorne"}),
+ R("pokerogue","PokéRogue","PokéRogue team","Web","Playable","Live, updates often",null,["Web","Android"],["Roguelite","Online"],"A roguelite in the browser: build a run, push through waves, unlock more starters.","https://pokerogue.net/",OF,{android:"phone browser"}),
+ R("pokemon-z","Pokémon Z","Eric Lostie","Not listed yet","Complete","Not confirmed",null,["Windows","Android"],["Mature story"],"Travel back 300 years to Kalos in the final years of AZ's rule.",null,"Not verified",{android:"Kirin",region:"Kalos"}),
+ R("survivor-burst","Pokémon Survivor Burst","ClessioTV","Not listed yet","Complete","11.4.0",null,["Windows"],["Roguelite","Online"],"A Vampire Survivors-style action game with 88+ playable Pokémon and a leaderboard.","https://eeveeexpo.com/threads/9705/",EE,{lang:"Nine languages"}),
+ R("eternal-emerald","Pokémon Eternal Emerald","Lord Lucario 35",S+" v21.1","Complete","Hardcore Mode update",null,["Windows"],["Remake","Hard mode"],"An Emerald remake with added Omega Ruby and Alpha Sapphire content.","https://eeveeexpo.com/threads/4871/",EE,{region:"Hoenn"}),
+ R("plague-heart","Pokémon Plague Heart","limzzy",S+" v21.1","Complete","Not listed",null,["Windows"],["Mature story"],"War and totalitarianism: a civil war between the League Army and the United Plague.","https://eeveeexpo.com/threads/9060/",EE),
+ R("hydro-bliss","Pokémon Hydro Bliss","5PastPoliwag",S,"Complete","Not listed",null,["Windows"],["Open world"],"An open-world game with two regions and over 900 maps, in development since 2017.","https://eeveeexpo.com/threads/9100/",EE),
+ R("dark-rising","Pokémon Dark Rising Remake","Lord Lucario 35",S+" v21.1","Complete","2026 remake","2026",["Windows"],["Remake"],"A 2026 remake of the 2012 GBA hack, set in the Core Region with 650+ Pokémon.","https://eeveeexpo.com/threads/9603/",EE,{region:"Core Region"}),
+ R("solar-eclipse","Pokémon Solar Eclipse","Peti",S+" v19.1","Complete","Not listed",null,["Windows"],["Hard mode"],"The Solaria region, a 427-Pokémon regional dex and difficulty you can set.","https://eeveeexpo.com/threads/9048/",EE,{region:"Solaria"}),
+ R("necrozma-rising","Pokémon Necrozma Rising","Zenotar",S+" v21.1","Complete","Not listed",null,["Windows"],["Remake","Hard mode"],"FireRed-style Kanto with four villain teams, challenge modes and Pokémon up to Gen 9.","https://eeveeexpo.com/threads/9739/",EE,{region:"Kanto"}),
+ R("farmville","Pokémon FarmVille","CelestialFearow",S+" v20","Complete","Game jam release",null,["Windows"],["Short"],"A short farming game about caring for Pokémon, made for Pog Jam #2.","https://eeveeexpo.com/threads/5169/",EE),
+ R("sunday","Pokémon Sunday","Softshade",S,"Complete","3.1.15",null,["Windows"],["Fakemon"],"Gen 3 style in the Kiraki region, with the National Dex through Gen 9 and 23 Fakémon.","https://eeveeexpo.com/threads/2160/",EE,{region:"Kiraki"}),
+ R("resolute","Pokémon Resolute Edition","Jojomojo04",S+" 21.1","Complete","1.1.2",null,["Windows"],["Mature story"],"The Delta Region with 8 gyms, a League and post-game. Contains mature humor.","https://eeveeexpo.com/threads/9588/",EE,{region:"Delta Region"}),
+ R("tempered","Tempered Expectations","Loven Drunk",S+" v21","Complete","Not listed",null,["Windows"],["Short"],"A lighthearted 3 to 4 hour story about an office worker who dreams of a Pokémon world.","https://eeveeexpo.com/threads/9649/",EE),
+ R("all-eevees","Pokémon: Oops! All Eevees!","999999999","GBA ROM hack (CFRU)","Complete","1.4.0",null,["GBA emulator"],["Hard mode"],"Kanto where every Pokémon is an Eeveelution. Version 1.4.0 adds Hardmode.","https://eeveeexpo.com/threads/9861/",EE,{region:"Kanto",patch:true}),
+ R("paradise","Paradise's Illusion","FrozenOasis",S,"Complete","1.0.6",null,["Windows"],["Short"],"Play as Sybil, a Zoroark searching Amber Forest for Paradise.","https://eeveeexpo.com/threads/9677/",EE),
+ R("snowlight","Pokémon Snowlight Festival","Karthik_",S,"Complete","Not listed",null,["Windows"],["Short"],"A gentle 10 to 20 minute Christmas story about dialogue and atmosphere.","https://eeveeexpo.com/threads/9234/",EE),
+ R("megatournament","Pokémon MegaTournament","Akihimitsu",S+" v20.1","Complete","Not listed",null,["Windows"],["Megas","Short"],"An hour-long Mega Evolution tournament in Azufre City with 348 Pokémon.","https://eeveeexpo.com/threads/9845/",EE,{lang:"Spanish only"}),
+ R("scorpio","Pokémon Scorpio","Muddy",S+" v21.1","Complete","Not listed",null,["Windows"],["Randomizer"],"The Fauna region with 339+ Pokémon, Area Guardians and a gym type randomizer.","https://eeveeexpo.com/threads/8694/",EE,{region:"Fauna",lang:"English, Polish"}),
+ R("lethalmon","Lethalmon","bFlo","Pokémon SDK","Complete","Not listed",null,["Windows"],["Roguelite"],"Explore planets under a step limit to catch Pokémon and earn badges.","https://eeveeexpo.com/threads/8277/",EE),
+ R("cryptids","Pokémon Cryptids","pappylee",S,"Playable","2.1.1",null,["Windows"],[],"The Appalachian-inspired Cryniad region, a Gen 1 to 9 dex and 8 badges.","https://eeveeexpo.com/threads/9783/",EE,{region:"Cryniad"}),
+ R("vanguard","Project Vanguard","Ayrei",S,"Playable","4.0","2025-08",["Windows"],["Fakemon"],"No gyms: a trainer academy story with 300+ regional forms.","https://eeveeexpo.com/vanguard/",EE),
+ R("sharp-smooth","Pokémon Sharp and Smooth","_Der",S,"Playable","Not listed",null,["Windows"],["Fakemon"],"A story-led game in the California-inspired Hinoa region with original designs.","https://eeveeexpo.com/threads/8670/",EE,{region:"Hinoa"}),
+ R("kiki-bouba","Pokémon: Kiki and Bouba Version","Attelino",S,"Playable","Not listed",null,["Windows"],["New types"],"Eight new types introduced through the gyms of the Upill region, with 250 Pokémon.","https://eeveeexpo.com/threads/9456/",EE,{region:"Upill"}),
+ R("unchained","Pokémon Unchained","Baertierchen",S,"Playable","1.0.2",null,["Windows"],["Fakemon"],"A Germany-inspired region with about 160 Pokémon and a 10 to 20 hour demo.","https://eeveeexpo.com/threads/9799/",EE),
+ R("plasma","Pokémon Plasma","ClessioTV",S,"Playable","0.9.9b",null,["Windows"],["Mature story"],"Crime and raids in Luminaria, with crafting and side quests.","https://eeveeexpo.com/threads/8480/",EE,{region:"Luminaria",lang:"English, French, Spanish"}),
+ R("adventure","Pokémon Adventure","Netobrgames",S,"Playable","Chapter 1",null,["Windows"],["Episodic"],"A story-driven Kanto journey with companions, a villain team and personal stats.","https://eeveeexpo.com/threads/9445/",EE,{region:"Kanto"}),
+ R("plastic-pyrite","Pokémon Plastic Pyrite","NuclearOmega",S,"Playable","Not listed",null,["Windows"],["Fakemon"],"A full fakemon game in Captoad with eight gyms, an Elite Four and an epilogue.","https://eeveeexpo.com/threads/9579/",EE,{region:"Captoad"}),
+ R("citrus-orange","Pokémon Citrus Orange","Desperado",S+" v21.1","Playable","0.6.0",null,["Windows"],["Remake"],"A FireRed and LeafGreen style remake in progress.","https://eeveeexpo.com/threads/9157/",EE),
+ R("repudiation","Pokémon Repudiation","FelicityWivi",S,"Playable","V2.5",null,["Windows"],["Hard mode"],"Gen 3 style in the Livna region, with 18 gyms and an Elite 8.","https://eeveeexpo.com/threads/8794/",EE,{region:"Livna"}),
+ R("miragea","Miragea's Traveler","CinnaYva",S,"Playable","Demo to Rank 5",null,["Windows"],["Open world"],"No gyms: explore rank-based areas with a character-focused story.","https://eeveeexpo.com/threads/8824/",EE),
+ R("conviction","Pokémon Conviction","wardenzero",S,"Playable","Chapters 1 to 4",null,["Windows"],["Mature story","Episodic","Choices"],"A prison story under an authoritarian regime, with a reputation system.","https://eeveeexpo.com/threads/9512/",EE),
+ R("lost-world","Pokémon Lost World: Echoes of Eternity","Ryuushedo",S,"Playable","Beta 1",null,["Windows"],[],"A new region with eight gyms and eight Elemental Masters.","https://eeveeexpo.com/echoes-of-eternity/",EE),
+ R("chaos-origins","Pokémon Chaos Origins","UnOvA",S,"Playable","0.2.3",null,["Windows"],["Open world"],"Open-world Tamterra with a Viralization mechanic and five gyms in Demo 2.","https://eeveeexpo.com/threads/8612/",EE,{region:"Tamterra"}),
+ R("extreme-epsilon","Pokémon Extreme Epsilon","CPU 4",S,"Playable","1.1.0",null,["Windows"],["Randomizer","Hard mode"],"The Rhizo region with Gen 1 to 9, plus randomizer and Nuzlocke modes.","https://eeveeexpo.com/threads/9298/",EE,{region:"Rhizo"}),
+ R("compact","Pokémon Compact","metagonch",S,"Playable","1.2",null,["Windows"],["Remake","Short"],"A compact run through Kanto and the Sevii Islands with lots of quality-of-life changes.","https://eeveeexpo.com/threads/9847/",EE,{region:"Kanto",lang:"English, Spanish"}),
+ R("fire-ash","Pokémon Fire Ash","Luc-ker",S,"Playable","3.7.1",null,["Windows"],["Anime story"],"Ash Ketchum's anime journey in FireRed style, with 900+ Pokémon and 50+ gyms.","https://eeveeexpo.com/threads/9489/",EE),
+ R("alden","Pokémon Alden","Not listed",S,"Playable","0.6.70",null,["Windows"],["Roguelite"],"Rangers and archaeologists in Helephen, plus an expedition-run mode.","https://eeveeexpo.com/threads/8248/",EE,{region:"Helephen"})
+];
+const STATUS=["Complete","Playable"];
+const PLAT=["Windows","Mac","Linux","Android","Web","GBA emulator"];
+const FEAT=[...new Set(GAMES.flatMap(g=>g.feat))].sort();
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=u=>{if(!u)return "Not confirmed";const [y,m]=u.split("-");return m?MON[+m-1]+" "+y:y};
+const PALS=[["#1f3a5f","#4d7ea8"],["#5b1a2e","#b23a48"],["#1e4d3a","#3f8f6b"],["#3d2a63","#7a5cb8"],["#5a3b12","#c27c2c"],["#123c4a","#2a8fa8"],["#2b2d42","#5c6185"],["#4a1f4f","#a0469f"]];
+let fol=new Set();
+try{fol=new Set(JSON.parse(localStorage.getItem("fandex-follow")||"[]"))}catch(e){}
+const saveFol=()=>{try{localStorage.setItem("fandex-follow",JSON.stringify([...fol]))}catch(e){}};
+const st={q:"",status:new Set(),plat:new Set(),feat:new Set(),only:false,sort:"ver"};
+const hash=s=>{let h=7;for(const c of s)h=(h*31+c.charCodeAt(0))%2147483647;return h};
+const plate=(g,wide)=>{
+ const h=hash(g.id),[a,b]=PALS[h%PALS.length],vb=wide?"0 0 630 210":"0 0 320 180",W=wide?630:320,H=wide?210:180;
+ const ini=g.name.replace(/^(Pokémon|Pokemon|Project)\s*:?\s+/,"").replace(/[^A-Za-z0-9 ]/g,"").split(" ").filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
+ let lines="";for(let i=-H;i<W;i+=22)lines+=`<path d="M${i} ${H} L${i+H} 0" stroke="#fff" stroke-opacity=".06" stroke-width="10"/>`;
+ return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="${W}" height="${H}" fill="${a}"/><circle cx="${W*.78}" cy="${H*.3}" r="${H*.55}" fill="${b}"/>${lines}<text x="20" y="${H-22}" font-family="Inter Tight,Inter,sans-serif" font-weight="800" font-size="${wide?72:58}" fill="#fff" style="letter-spacing:-2px">${esc(ini)}</text></svg>`;
+};
+const star=`<svg viewBox="0 0 24 24" fill="none" stroke="#14121a" stroke-width="2" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8L3.5 9.7l5.9-.9z" stroke-linejoin="round"/></svg>`;
+const stc=s=>s=="Complete"?"":"p";
+
+const opts=(el,list,key)=>{document.getElementById(el).innerHTML=list.map(v=>`<label class="opt"><input type="checkbox" data-k="${key}" value="${esc(v)}">${esc(v)}<small>${GAMES.filter(g=>key=="status"?g.status==v:g[key].includes(v)).length}</small></label>`).join("")};
+opts("fStatus",STATUS,"status");opts("fPlat",PLAT,"plat");opts("fFeat",FEAT,"feat");
+
+const match=g=>{
+ if(st.status.size&&!st.status.has(g.status))return false;
+ for(const p of st.plat)if(!g.plat.includes(p))return false;
+ for(const f of st.feat)if(!g.feat.includes(f))return false;
+ if(st.only&&!fol.has(g.id))return false;
+ if(st.q){const t=[g.name,g.by,g.region,g.engine,g.blurb,g.lang,...g.feat,...g.plat].join(" ").toLowerCase();if(!st.q.split(/\s+/).every(w=>t.includes(w)))return false}
+ return true;
+};
+const render=()=>{
+ document.getElementById("folN").textContent=fol.size||"";
+ const list=GAMES.filter(match);
+ const so={ver:(a,b)=>(b.upd||"").localeCompare(a.upd||""),name:(a,b)=>a.name.localeCompare(b.name),status:(a,b)=>STATUS.indexOf(a.status)-STATUS.indexOf(b.status)}[st.sort];
+ list.sort((a,b)=>so(a,b)||a.name.localeCompare(b.name));
+ const any=st.q||st.status.size||st.plat.size||st.feat.size;
+ document.getElementById("ttl").textContent=st.only?"Following":any?"Results":"All games";
+ document.getElementById("count").textContent=list.length+" of "+GAMES.length;
+ document.getElementById("grid").innerHTML=list.length?list.map(g=>`<article class="tile" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
+  <div class="plate">${plate(g)}<button class="fol" data-f="${g.id}" aria-pressed="${fol.has(g.id)}" aria-label="Follow ${esc(g.name)}">${star}</button></div>
+  <div class="tb"><h3>${esc(g.name)}</h3><span class="by">${esc(g.by)}</span><p>${esc(g.blurb)}</p>
+  <div class="foot"><span class="st ${stc(g.status)}">${esc(g.status)}</span><span class="v">${esc(g.ver)}</span></div></div></article>`).join(""):`<div class="empty">${st.only?"You are not following any games yet. Use the star on a game to follow it.":"No games match these filters."}</div>`;
+};
+document.getElementById("tally").innerHTML=`<div><b>${GAMES.length}</b><span>games</span></div><div><b>${GAMES.filter(g=>g.status=="Complete").length}</b><span>complete</span></div><div><b>${GAMES.filter(g=>/Essentials/.test(g.engine)).length}</b><span>browser-ready engine</span></div>`;
+
+const ov=document.getElementById("ov"),sheet=document.getElementById("sheet");
+let back=null;
+const playBox=g=>g.patch?`<div class="play"><h3>Play</h3><p>This is a GBA ROM hack. It needs your own legally dumped base game and a patcher, like HackDex. Browser play for these is planned later.</p></div>`
+ :/Essentials|SDK/.test(g.engine)?`<div class="play"><h3>Play in your browser</h3><p>Download the game from its official page, then add it to My games. It runs in your browser and nothing is uploaded.</p><div class="drop"><a class="btn go" href="./play.html">Open My games</a></div></div>`
+ :g.engine=="Web"?`<div class="play"><h3>Play</h3><p>This game already runs in the browser on its official site.</p></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
+const open=id=>{const g=GAMES.find(x=>x.id==id);if(!g){close(false);return}
+ back=document.activeElement;
+ sheet.innerHTML=`<div class="plate">${plate(g,true)}</div><div class="sb">
+ <div class="sh"><div><h2 id="sname">${esc(g.name)}</h2><div class="by" style="font-size:15px;margin-top:6px">by ${esc(g.by)}</div></div><button class="x" id="x" aria-label="Close">×</button></div>
+ <p>${esc(g.blurb)}</p>
+ <dl><div><dt>Status</dt><dd>${esc(g.status)}</dd></div><div><dt>Version</dt><dd>${esc(g.ver)}</dd></div><div><dt>Last update</dt><dd>${fmt(g.upd)}</dd></div><div><dt>Runs on</dt><dd>${g.plat.map(p=>p=="Android"&&g.android?`Android (${esc(g.android)})`:esc(p)).join(", ")}</dd></div><div><dt>Engine</dt><dd>${esc(g.engine)}</dd></div><div><dt>${g.lang?"Languages":"Region"}</dt><dd>${esc(g.lang||g.region||"Not listed")}</dd></div></dl>
+ ${g.feat.length?`<div class="chips">${g.feat.map(f=>`<span>${esc(f)}</span>`).join("")}</div>`:""}
+ ${playBox(g)}
+ <div class="acts">${g.link?`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener">Official download page ↗</a>`:`<span class="btn" aria-disabled="true">Official link not verified</span>`}<button class="btn" id="sfol" aria-pressed="${fol.has(g.id)}">${fol.has(g.id)?"Following":"Follow for updates"}</button></div>
+ <div class="src">Listing source: ${esc(g.src)}. FanDex does not host this game.</div></div>`;
+ ov.classList.add("open");document.getElementById("x").focus();
+ document.getElementById("sfol").onclick=()=>{toggle(g.id);open(g.id)};
+ if(location.hash!="#"+id)history.replaceState(null,"","#"+id);
+};
+const close=(c=true)=>{ov.classList.remove("open");if(c&&location.hash)history.replaceState(null,"",location.pathname+location.search);if(back)back.focus()};
+const toggle=id=>{fol.has(id)?fol.delete(id):fol.add(id);saveFol();render()};
+
+document.addEventListener("change",e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){e.target.checked?st[k].add(e.target.value):st[k].delete(e.target.value);render()}else if(e.target.id=="onlyFol"){st.only=e.target.checked;render()}});
+document.addEventListener("click",e=>{
+ const f=e.target.closest(".fol");if(f){e.stopPropagation();toggle(f.dataset.f);return}
+ if(e.target.id=="reset"){["status","plat","feat"].forEach(k=>st[k].clear());st.only=false;st.q="";document.getElementById("q").value="";document.querySelectorAll(".side input").forEach(i=>i.checked=false);render();return}
+ if(e.target.id=="mobf"){const s=document.getElementById("side"),on=s.classList.toggle("show");e.target.setAttribute("aria-expanded",on);return}
+ if(e.target.id=="x"||e.target===ov){close();return}
+ const t=e.target.closest(".tile");if(t)open(t.dataset.id);
+});
+document.addEventListener("keydown",e=>{
+ if(e.key=="Escape"&&ov.classList.contains("open"))close();
+ if((e.key=="Enter"||e.key==" ")&&e.target.classList&&e.target.classList.contains("tile")){e.preventDefault();open(e.target.dataset.id)}
+});
+document.getElementById("q").addEventListener("input",e=>{st.q=e.target.value.trim().toLowerCase();render()});
+document.getElementById("sort").addEventListener("change",e=>{st.sort=e.target.value;render()});
+const fromHash=()=>{const h=location.hash.slice(1);if(GAMES.some(g=>g.id==h))open(h);else if(ov.classList.contains("open"))close(false)};
+window.addEventListener("hashchange",fromHash);
+render();fromHash();
+}
+</script>
+</body>
+</html>

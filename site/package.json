@@ -1,0 +1,21 @@
+{
+  "name": "fandex-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build && cp node_modules/coi-serviceworker/coi-serviceworker.min.js dist/",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@types/emscripten": "^1.41.5",
+    "typescript": "^6.0.3",
+    "vite": "^8.2.4"
+  },
+  "dependencies": {
+    "coi-serviceworker": "^0.1.7",
+    "fflate": "^0.8.2",
+    "nostalgist": "^0.20.2"
+  }
+}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>FanDex Player</title>
+    <!-- Turns on the browser features the engine needs (multithreading). -->
+    <script src="./coi-serviceworker.min.js"></script>
+    <link rel="stylesheet" href="/src/player.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <a class="logo" href="./index.html"
+        ><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="3" width="26" height="22" rx="6" fill="#c8243a" /><rect x="5" y="7" width="11" height="14" rx="2.5" fill="#fff" /><circle cx="21.5" cy="11" r="2.2" fill="#fff" /><circle cx="21.5" cy="17.5" r="2.2" fill="#fff" opacity=".6" /></svg>FanDex</a
+      >
+      <nav><a href="./index.html">Browse games</a><a href="./play.html" aria-current="page">My games</a></nav>
+    </header>
+
+    <main id="library" class="wrap">
+      <div class="head">
+        <div>
+          <h1>My games</h1>
+          <p class="soft">Games you load stay in this browser on this device. Nothing is uploaded.</p>
+        </div>
+        <div class="addbtns">
+          <label class="btn go" for="pickFolder">Add game folder</label>
+          <input id="pickFolder" type="file" webkitdirectory multiple hidden />
+          <label class="btn" for="pickZip">Add .zip</label>
+          <input id="pickZip" type="file" accept=".zip,application/zip" hidden />
+        </div>
+      </div>
+      <div id="notice" class="notice" hidden></div>
+      <div id="packing" class="packing" hidden>
+        <b id="packTitle">Preparing your game</b>
+        <div class="meter"><span id="packBar"></span></div>
+        <span id="packText" class="soft"></span>
+      </div>
+      <div id="games" class="games"></div>
+      <section class="help">
+        <h2>Controls</h2>
+        <div class="cols">
+          <div>
+            <h3>Keyboard</h3>
+            <p>Arrows move. <kbd>C</kbd> confirms. <kbd>X</kbd> goes back and opens the menu. <kbd>Z</kbd> is the action button. <kbd>Space</kbd> toggles fast-forward. <kbd>F2</kbd> saves a state and <kbd>F4</kbd> loads it.</p>
+          </div>
+          <div>
+            <h3>Controller</h3>
+            <p>Connect any controller by USB or Bluetooth and press a button. The south button confirms and the east button goes back.</p>
+          </div>
+          <div>
+            <h3>Phone and tablet</h3>
+            <p>On-screen buttons appear automatically on touch screens. Turn your phone sideways, and use Fullscreen for the most room.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="stage" class="stage" hidden>
+      <canvas id="screen"></canvas>
+      <div id="loading" class="loading"><div class="spin"></div><span id="loadText">Loading the engine</span></div>
+      <div class="hud">
+        <button id="exit" class="hbtn" aria-label="Exit game">✕</button>
+        <button id="full" class="hbtn" aria-label="Fullscreen">⛶</button>
+        <button id="ffwd" class="hbtn" aria-pressed="false" aria-label="Fast-forward">»</button>
+        <button id="sstate" class="hbtn" aria-label="Save state">S</button>
+        <button id="lstate" class="hbtn" aria-label="Load state">L</button>
+      </div>
+      <div id="pad" class="pad" hidden>
+        <div id="dpad" class="dpad" aria-label="Direction pad"><span class="u"></span><span class="r"></span><span class="d"></span><span class="l"></span></div>
+        <div class="face">
+          <button data-b="x" class="fb sm">Z</button>
+          <button data-b="b" class="fb">B</button>
+          <button data-b="a" class="fb">A</button>
+        </div>
+      </div>
+    </div>
+
+    <template id="gameTpl">
+      <article class="game">
+        <div class="gi">
+          <h3></h3>
+          <span class="soft meta"></span>
+        </div>
+        <div class="opts">
+          <label>Screen
+            <select class="screen">
+              <option value="fit">Original shape, sharp</option>
+              <option value="stretch">Stretch to fill</option>
+              <option value="wide">Widescreen, more map (beta)</option>
+            </select>
+          </label>
+          <label class="chk"><input type="checkbox" class="perf" /> Performance mode</label>
+          <label class="chk"><input type="checkbox" class="smooth" /> Smooth pixels</label>
+        </div>
+        <div class="acts">
+          <button class="btn go play">Play</button>
+          <button class="btn saves">Back up saves</button>
+          <button class="btn danger remove">Remove</button>
+        </div>
+      </article>
+    </template>
+
+    <script type="module" src="/src/player.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,230 @@
+# Builds the mkxp-z browser engine (the same open-source engine that JoiPlay-style
+# players use for Pokémon Essentials games) and publishes the FanDex website.
+# Engine build steps come from https://github.com/white-axe/mkxp-z-libretro-emscripten
+name: Build and publish FanDex
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  download-rpg-maker-xp-rtp:
+    name: Download RPG Maker XP run time package
+    runs-on: ubuntu-slim
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y curl python3-pip innoextract
+          pip3 install rpzip
+
+      - name: Restore run time package from cache
+        id: cache-rtp
+        uses: actions/cache@v6
+        with:
+          key: xp_rtp104e.exe
+          path: xp_rtp104e.exe
+
+      - name: Download run time package if not cached
+        if: steps.cache-rtp.outputs.cache-hit != 'true'
+        run: |
+          curl -Lko xp_rtp104e.exe https://dl.komodo.jp/rpgmakerweb/run-time-packages/xp_rtp104e.exe
+          [ "$(sha256sum xp_rtp104e.exe | cut -d ' ' -f 1)" = 'b3bd20ad7f413b40ac233aafd2e061de1dc429c2eadb59d0b3157ba3c47f16b2' ]
+
+      - name: Pack run time package files
+        run: |
+          innoextract xp_rtp104e.exe
+          cd app
+          rpzip -r ../Standard.mkxpz *
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Standard.mkxpz
+          path: Standard.mkxpz
+
+  build-stage1:
+    name: Build stage 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y curl build-essential automake libtool zip universal-ctags ruby
+
+      - name: Set up WASI SDK
+        run: |
+          curl -Lo ${{ runner.temp }}/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-30/wasi-sdk-30.0-x86_64-linux.tar.gz
+          mkdir ${{ runner.temp }}/wasi-sdk
+          tar -xzf ${{ runner.temp }}/wasi-sdk.tar.gz -C ${{ runner.temp }}/wasi-sdk --strip-components=1
+          rm ${{ runner.temp }}/wasi-sdk.tar.gz
+
+      - name: Set up Binaryen
+        run: |
+          curl -Lo ${{ runner.temp }}/binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_126/binaryen-version_126-x86_64-linux.tar.gz
+          mkdir ${{ runner.temp }}/binaryen
+          tar -xzf ${{ runner.temp }}/binaryen.tar.gz -C ${{ runner.temp }}/binaryen --strip-components=1
+          rm ${{ runner.temp }}/binaryen.tar.gz
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build stage 1
+        run: |
+          cd mkxp-z/libretro
+          CLICOLOR_FORCE=1 make -j $(nproc) WASI_SDK=${{ runner.temp }}/wasi-sdk WASM_OPT=${{ runner.temp }}/binaryen/bin/wasm-opt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: stage1
+          path: mkxp-z/libretro/build/libretro-stage1
+
+  build-core:
+    needs: build-stage1
+    name: Build core
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y meson cmake
+
+      - name: Set up Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.8
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Download stage 1
+        uses: actions/download-artifact@v8
+        with:
+          name: stage1
+          path: mkxp-z/libretro/build/libretro-stage1
+
+      - name: Configure core
+        run: |
+          echo "[binaries]" | tee -a ${{ runner.temp }}/cross.ini
+          echo "c = 'emcc'" | tee -a ${{ runner.temp }}/cross.ini
+          echo "cpp = 'em++'" | tee -a ${{ runner.temp }}/cross.ini
+          echo "ar = 'emar'" | tee -a ${{ runner.temp }}/cross.ini
+          echo "cmake = 'cmake'" | tee -a ${{ runner.temp }}/cross.ini
+          echo "[host_machine]" | tee -a ${{ runner.temp }}/cross.ini
+          echo "system = 'emscripten'" | tee -a ${{ runner.temp }}/cross.ini
+          echo "cpu_family = 'wasm32'" | tee -a ${{ runner.temp }}/cross.ini
+          echo "cpu = 'wasm32'" | tee -a ${{ runner.temp }}/cross.ini
+          echo "endian = 'little'" | tee -a ${{ runner.temp }}/cross.ini
+          echo "[properties]" | tee -a ${{ runner.temp }}/cross.ini
+          echo "cmake_toolchain_file = '$(em-config EMSCRIPTEN_ROOT)/cmake/Modules/Platform/Emscripten.cmake'" | tee -a ${{ runner.temp }}/cross.ini
+          echo '--------------------------------------------------------------------------------'
+          cd mkxp-z
+          CLICOLOR_FORCE=1 meson setup build --cross-file ${{ runner.temp }}/cross.ini --buildtype release -Db_lto=true -Dlibretro=true -Dlibretro_save_states=true -Demscripten_threaded=true
+
+      - name: Build core
+        run: |
+          cd mkxp-z/build
+          CLICOLOR_FORCE=1 ninja -v
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mkxp-z_libretro.a
+          path: mkxp-z/build/mkxp-z_libretro.a
+
+  build-frontend:
+    needs: build-core
+    name: Build frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.8
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Download core
+        uses: actions/download-artifact@v8
+        with:
+          name: mkxp-z_libretro.a
+          path: mkxp-z/build
+
+      - name: Build frontend
+        run: |
+          mv mkxp-z/build/mkxp-z_libretro.a retroarch/libretro_emscripten.a
+          cd retroarch
+          CLICOLOR_FORCE=1 emmake make -f Makefile.emscripten LIBRETRO=mkxp-z HAVE_THREADS=1 PROXY_TO_PTHREAD=1 HAVE_AUDIOWORKLET=1 HAVE_RWEBAUDIO=0 HAVE_AL=0 HAVE_WASMFS=1 HAVE_EXTRA_WASMFS=1
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mkxp-z_libretro.wasm
+          path: |
+            retroarch/mkxp-z_libretro.js
+            retroarch/mkxp-z_libretro.wasm
+  build-site:
+    needs:
+      - build-frontend
+      - download-rpg-maker-xp-rtp
+    name: Build FanDex website
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download engine
+        uses: actions/download-artifact@v8
+        with:
+          name: mkxp-z_libretro.wasm
+          path: site/public/engine
+
+      - name: Download RPG Maker XP run time package
+        uses: actions/download-artifact@v8
+        with:
+          name: Standard.mkxpz
+          path: site/public/engine
+
+      - name: Build
+        run: |
+          cd site
+          echo "VITE_BUILD_ID=${GITHUB_SHA::12}" > .env
+          npm install
+          npm run build
+
+      - name: Upload website
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build-site
+    name: Publish to GitHub Pages
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v5
