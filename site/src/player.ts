@@ -4,6 +4,9 @@
 // https://github.com/white-axe/mkxp-z-libretro-emscripten (public domain).
 import { Nostalgist } from "nostalgist";
 import { unzipSync, zipSync } from "fflate";
+import { bindingConfig, openButtons, startBindings, touchButtons, type Bind, type Fire } from "./buttons";
+import { scanGame, type ScanResult } from "./scan";
+import { keyBySdl } from "./keys";
 import { inspectFolder, inspectRar, inspectZip, isRar, packFolder, packRar, packZip, type Detected, type PackProgress } from "./pack";
 
 type Screen = "fit" | "stretch" | "wide";
@@ -18,6 +21,8 @@ type MyGame = {
   smooth: boolean;
   instantId?: string; // set for games installed with Play instantly
   version?: string;
+  binds?: Bind[]; // the game's extra keys on keyboard, controller and screen
+  scan?: ScanResult; // keys found in the game's scripts
 };
 
 // Games hosted by FanDex with their developer's permission (public/instant.json).
@@ -117,6 +122,9 @@ const render = () => {
     el.querySelector<HTMLButtonElement>(".play")!.disabled = !ready;
     el.querySelector<HTMLButtonElement>(".saves")!.onclick = () => backupSaves(g);
     el.querySelector<HTMLButtonElement>(".importSaves")!.onclick = () => importSaves(g);
+    const kb = el.querySelector<HTMLButtonElement>(".keys")!;
+    kb.textContent = g.binds?.length ? `Buttons (${g.binds.length})` : "Buttons";
+    kb.onclick = () => openButtons(g, () => ensureScan(g), () => save(games));
     const latest = instant.find((i) => i.id === g.instantId);
     if (latest && latest.version !== g.version) {
       const up = document.createElement("button");
@@ -176,6 +184,16 @@ const backupSaves = async (g: MyGame) => {
   a.download = g.title.replace(/[^\w\- ]+/g, "").trim() + " saves.zip";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+// Look through a game's scripts for extra keys (once; redone after an update).
+const ensureScan = async (g: MyGame) => {
+  if (!g.scan) {
+    const file = await (await (await opfsDir("games")).getFileHandle(g.id + ".mkxpz")).getFile();
+    g.scan = await scanGame(file);
+    save(games);
+  }
+  return g.scan;
 };
 
 // Bring saves in from a PC copy of the game, or from a FanDex backup zip.
@@ -310,7 +328,11 @@ const add = async (source: { files: File[] } | { zip: File }, opts: { replace?: 
     }
     save(games);
     box.hidden = true;
-    notice(opts.replace ? `<b>${escapeHtml(title)}</b> is updated to ${escapeHtml(opts.instant?.version ?? "the latest version")}. Your saves are kept.` : `<b>${escapeHtml(title)}</b> is ready. Press Play.`);
+    const added = games.find((x) => x.id === id)!;
+    added.scan = undefined;
+    const scan = await ensureScan(added).catch(() => undefined);
+    const extra = scan?.keys.length ? ` It uses extra keys (${scan.keys.slice(0, 6).map((k) => keyBySdl.get(k.sdl)?.label).join(", ")}${scan.keys.length > 6 ? "…" : ""}). Press <b>Buttons</b> to put them on a controller or the screen.` : "";
+    notice((opts.replace ? `<b>${escapeHtml(title)}</b> is updated to ${escapeHtml(opts.instant?.version ?? "the latest version")}. Your saves are kept.` : `<b>${escapeHtml(title)}</b> is ready. Press Play.`) + extra);
     render();
   } catch (e) {
     console.error(e);
@@ -471,6 +493,9 @@ const play = async (g: MyGame) => {
     await opfsDir("saves/" + g.id);
     await opfsDir("states/" + g.id);
     loadText("Starting " + g.title);
+    const binds = g.binds ?? [];
+    let fireKey: Fire | null = null;
+    startBindings(binds, () => fireKey);
     const nostalgist = await Nostalgist.prepare({
       core: { name: "mkxp-z", js, wasm },
       element: $<HTMLCanvasElement>("screen"),
@@ -506,21 +531,82 @@ const play = async (g: MyGame) => {
         input_player1_start: "enter",
         input_player1_select: "rshift",
         input_autodetect_enable: true,
+        // Shift and Ctrl reach the game's A-run and Ctrl buttons like on PC.
+        input_player1_r2: "shift",
+        input_player1_l2: "ctrl",
+        // F5–F9 are RGSS buttons of their own; route them through player 2's pad
+        // (see the core options below) so keys, controllers and screens can press them.
+        input_player2_b: "f5",
+        input_player2_y: "f6",
+        input_player2_select: "f7",
+        input_player2_start: "f8",
+        input_player2_a: "f9",
+        // Turn off RetroArch shortcuts that would steal keys games use.
+        input_reset: "nul",
+        input_pause_toggle: "nul",
+        input_exit_emulator: "nul",
+        input_frame_advance: "nul",
+        input_hold_fast_forward: "nul",
+        input_slowmotion: "nul",
+        input_hold_slowmotion: "nul",
+        input_rewind: "nul",
+        input_state_slot_increase: "nul",
+        input_state_slot_decrease: "nul",
+        input_screenshot: "nul",
+        input_audio_mute: "nul",
+        input_grab_mouse_toggle: "nul",
+        input_toggle_fullscreen: "nul",
+        input_shader_next: "nul",
+        input_shader_prev: "nul",
+        input_movie_record_toggle: "nul",
+        input_netplay_game_watch: "nul",
+        input_cheat_index_plus: "nul",
+        input_cheat_index_minus: "nul",
+        input_cheat_toggle: "nul",
+        input_volume_up: "nul",
+        input_volume_down: "nul",
+        input_game_focus_toggle: "nul",
+        input_ai_service: "nul",
+        input_osk_toggle: "nul",
+        input_fps_toggle: "nul",
+        input_send_debug_info: "nul",
+        input_disk_eject_toggle: "nul",
+        input_disk_next: "nul",
+        input_disk_prev: "nul",
       },
       retroarchCoreConfig: {
         "mkxp-z_saveStateSize": "256",
         "mkxp-z_frameSkip": g.perf ? "enabled" : "disabled",
         "mkxp-z_threadedAudio": "enabled",
+        // Input::F5–F9 (RGSS button codes 25–29) <- player 2 pad buttons b, y, select, start, a.
+        "mkxp-z_button-25": "joypad-0-1",
+        "mkxp-z_button-26": "joypad-1-1",
+        "mkxp-z_button-27": "joypad-2-1",
+        "mkxp-z_button-28": "joypad-3-1",
+        "mkxp-z_button-29": "joypad-8-1",
+        ...bindingConfig(binds),
       },
     } as Parameters<typeof Nostalgist.prepare>[0]);
     const press: Press = (button, down) => (down ? nostalgist.pressDown({ button }) : nostalgist.pressUp({ button }));
+    // Press a key for the game, the same way Nostalgist presses its own buttons.
+    fireKey = (code, down) => {
+      const { JSEvents } = nostalgist.getEmscripten();
+      for (const h of JSEvents.eventHandlers as { eventTypeString: string; eventListenerFunc: (e: unknown) => void }[])
+        if (h.eventTypeString === (down ? "keydown" : "keyup"))
+          try {
+            h.eventListenerFunc({ code, key: "", target: nostalgist.getCanvas() });
+          } catch {
+            /* ignore */
+          }
+    };
     setupTouch(press);
+    touchButtons(binds, $("extra"), () => fireKey);
     $("ffwd").onclick = () => {
       nostalgist.sendCommand("FAST_FORWARD");
       const b = $("ffwd");
       b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
     };
-    $("sstate").onclick = () => nostalgist.getCanvas().dispatchEvent(new KeyboardEvent("keydown", { code: "F2" }));
+    $("sstate").onclick = () => nostalgist.sendCommand("SAVE_STATE");
     $("lstate").onclick = () => nostalgist.sendCommand("LOAD_STATE");
     await nostalgist.start();
     $("loading").hidden = true;

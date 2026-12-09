@@ -43,6 +43,7 @@
           <div>
             <h3>Keyboard</h3>
             <p>Arrows move. <kbd>C</kbd> confirms. <kbd>X</kbd> goes back and opens the menu. <kbd>Z</kbd> is the action button. <kbd>Space</kbd> toggles fast-forward. <kbd>F2</kbd> saves a state and <kbd>F4</kbd> loads it.</p>
+            <p>Games with extra features (a quest log on <kbd>Q</kbd>, the Ready menu on <kbd>F5</kbd> …) work with their own keys. Press <b>Buttons</b> on a game to give them another key, a controller button or an on-screen button.</p>
           </div>
           <div>
             <h3>Controller</h3>
@@ -72,6 +73,7 @@
       </div>
       <div id="pad" class="pad" hidden>
         <div id="dpad" class="dpad" aria-label="Direction pad"><span class="u"></span><span class="r"></span><span class="d"></span><span class="l"></span></div>
+        <div id="extra" class="extra" hidden></div>
         <div class="face">
           <button data-b="x" class="fb sm">Z</button>
           <button data-b="b" class="fb">B</button>
@@ -79,6 +81,11 @@
         </div>
       </div>
     </div>
+
+    <dialog id="keysDlg" class="keysDlg">
+      <form method="dialog" class="khead"><h2>Buttons</h2><button class="x" title="Close">✕</button></form>
+      <div class="kbody"></div>
+    </dialog>
 
     <template id="gameTpl">
       <article class="game">
@@ -101,6 +108,7 @@
           <button class="btn go play">Play</button>
           <button class="btn saves">Back up saves</button>
           <button class="btn importSaves">Import saves</button>
+          <button class="btn keys">Buttons</button>
           <button class="btn danger remove">Remove</button>
         </div>
       </article>

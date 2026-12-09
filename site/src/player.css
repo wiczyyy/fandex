@@ -1,4 +1,5 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0f0e13);--ink:light-dark(#14121a,#f1eff5);--soft:light-dark(#5f5a68,#a9a3b3);--line:light-dark(#e7e4ec,#26232d);--panel:light-dark(#f7f6f9,#17151c);--card:light-dark(#fff,#16141b);--red:#c8243a;--ok:#16884e}
+[hidden]{display:none!important}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -63,3 +64,31 @@ kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bot
 .fb[data-b=a]{right:0;top:20px}.fb[data-b=b]{right:76px;top:70px}.fb.sm{width:46px;height:46px;font-size:15px;right:96px;top:4px}
 .fb.on{background:rgba(255,255,255,.6);color:#000}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Buttons screen */
+.keysDlg{width:min(640px,94vw);max-height:88vh;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);padding:0}
+.keysDlg::backdrop{background:rgba(0,0,0,.5)}
+.khead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg)}
+.khead h2{font-size:18px;margin:0}
+.kbody{padding:8px 20px 20px}
+.kbody h3{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--soft);margin:20px 0 8px}
+.kbody .tip{border-left:3px solid var(--ok);padding:8px 12px;background:var(--panel);border-radius:8px}
+.kbody .small{font-size:13px}
+.x{min-width:36px;min-height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 14px;cursor:pointer;font:inherit;font-size:14px}
+.chip span{color:var(--soft)}
+.bind{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--card)}
+.brow{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.brow+.brow{margin-top:10px}
+.brow label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--soft)}
+.brow select,.brow input:not([type=checkbox]){min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px;font:inherit;font-size:14px}
+.bname{flex:1;min-width:140px}
+.gk{min-width:44px;text-align:center;font-weight:700;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel)}
+.brow .btn.kb{min-height:40px;font-size:14px}
+.addrow{margin-top:14px}
+
+/* Extra on-screen buttons */
+.extra{pointer-events:auto;align-self:flex-end;display:flex;flex-wrap:wrap-reverse;justify-content:center;gap:8px;max-width:min(40vw,320px);margin:0 8px}
+.xb{min-width:56px;height:40px;padding:0 12px;border-radius:20px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.2);color:#fff;font:600 13px system-ui,sans-serif;touch-action:none;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis}
+.xb.on{background:rgba(255,255,255,.6);color:#000}
