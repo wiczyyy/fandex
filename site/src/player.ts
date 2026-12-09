@@ -721,12 +721,12 @@ const play = async (g: MyGame) => {
         aspect_ratio_index: g.screen === "stretch" ? 24 : 22,
         video_smooth: g.smooth,
         video_scale_integer: false,
-        input_toggle_fast_forward: "space",
+        input_toggle_fast_forward: "tilde", // the ` key, which games rarely use
         // RetroArch's own menu is never useful here, so keep it closed.
         input_menu_toggle: "nul",
         input_menu_toggle_gamepad_combo: 0,
-        input_save_state: "f2",
-        input_load_state: "f4",
+        input_save_state: "nul", // S button on screen; F-keys belong to the game
+        input_load_state: "nul", // L button on screen
         input_player1_a: "c",
         input_player1_b: "x",
         input_player1_x: "z",
