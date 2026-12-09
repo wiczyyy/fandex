@@ -4,9 +4,8 @@
 //
 // Files are stored uncompressed on purpose: the engine seeks inside the
 // archive constantly, and compressed archives cause heavy in-game lag.
-export const SCRIPT_PATH = "FanDex/fandex.rb";
-// The engine mounts the game archive at /Game.
-const SCRIPT_IN_ENGINE = "/Game/" + SCRIPT_PATH;
+// The FanDex compatibility script isn't packed into games: the player writes the
+// current version into the engine's own Preload folder at every launch.
 
 // Remove // and /* */ comments from mkxp.json (mkxp-z allows them) without
 // touching text inside strings.
@@ -54,8 +53,6 @@ export const buildConfig = (original: string | null) => {
     // so keep it on explicitly.
     conf.syntaxTransform = 2;
   }
-  const pre = Array.isArray(conf.preloadScript) ? (conf.preloadScript as string[]) : [];
-  conf.preloadScript = [SCRIPT_IN_ENGINE, ...pre.filter((p) => p !== SCRIPT_IN_ENGINE)];
   if (conf.pathCache === undefined) conf.pathCache = true;
   return JSON.stringify(conf, null, 2);
 };

@@ -1,13 +1,15 @@
 # FanDex compatibility layer for Pokémon Essentials games.
 #
-# FanDex adds this file to a game when you load it into the browser player and
-# runs it before the game's own scripts. It holds the fixes that mobile players
+# The FanDex player writes this file into the engine's Preload folder each time
+# a game starts, so it runs before the game's own scripts. It holds the fixes that mobile players
 # such as JoiPlay apply to Essentials games, plus FanDex's screen modes.
 # Every fix is written to do nothing when a game doesn't need it.
 
 module FanDex
-  # Set by the FanDex player page: "fit", "stretch" or "wide".
-  SCREEN = (ENV["FANDEX_SCREEN"] || "fit") rescue "fit"
+  # Filled in by the FanDex player at launch: "fit", "stretch" or "wide".
+  # (Games added before this change also carry an older copy; this one wins.)
+  remove_const(:SCREEN) if const_defined?(:SCREEN, false)
+  SCREEN = "%FANDEX_SCREEN%"
   WIDE_RATIO = 16.0 / 9
 
   def self.log(msg)

@@ -4,6 +4,7 @@
 // https://github.com/white-axe/mkxp-z-libretro-emscripten (public domain).
 import { Nostalgist } from "nostalgist";
 import { unzipSync, zipSync } from "fflate";
+import fandexRb from "./fandex.rb?raw";
 import { bindingConfig, openButtons, startBindings, touchButtons, type Bind, type Fire } from "./buttons";
 import { SCAN_VERSION, scanGame, type ScanResult } from "./scan";
 import { keyBySdl } from "./keys";
@@ -593,6 +594,16 @@ const cached = async (name: string) => {
 
 
 // The RPG Maker XP run time package lives in the engine's system folder.
+// The compatibility script goes into the engine's Preload folder at every launch,
+// with this game's screen mode filled in (game scripts run sandboxed and can't
+// see anything else the page sets).
+const writePreload = async (screen: Screen) => {
+  const dir = await opfsDir("system/mkxp-z/Scripts/Preload");
+  const w = await (await dir.getFileHandle("fandex.rb", { create: true })).createWritable();
+  await w.write(fandexRb.replace("%FANDEX_SCREEN%", screen));
+  await w.close();
+};
+
 const ensureRtp = async () => {
   const dir = await opfsDir("system/mkxp-z/RTP");
   const blob = await cached("Standard.mkxpz");
@@ -681,7 +692,9 @@ const fitScreen = () => {
     if (W / H > ratio) w = Math.round(H * ratio);
     else h = Math.round(W / ratio);
   }
-  const cv = $<HTMLCanvasElement>("screen");
+  // The engine may swap or rename its canvas, so ask it for the current one.
+  const cv = (engine as unknown as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ?? document.querySelector<HTMLCanvasElement>(".stage canvas");
+  if (!cv) return;
   const dpr = devicePixelRatio || 1;
   try {
     engine?.resize({ width: Math.round(w * dpr), height: Math.round(h * dpr) });
@@ -724,7 +737,7 @@ const play = async (g: MyGame) => {
   $("stage").hidden = false;
   try {
     loadText("Loading the game engine");
-    const [js, wasm] = await Promise.all([cached("mkxp-z_libretro.js"), cached("mkxp-z_libretro.wasm"), ensureRtp()]);
+    const [js, wasm] = await Promise.all([cached("mkxp-z_libretro.js"), cached("mkxp-z_libretro.wasm"), ensureRtp(), writePreload(g.screen)]);
     await opfsDir("saves/" + g.id);
     await opfsDir("states/" + g.id);
     addLog(`game ${g.id} ${fmtSize(g.bytes)} screen=${g.screen} isolated=${crossOriginIsolated}`);
@@ -755,7 +768,6 @@ const play = async (g: MyGame) => {
           (module: { ENV: Record<string, string>; arguments?: string[] }) => {
             addLog("engine: setting up");
             module.ENV.OPFS_MOUNT = PERSIST; // the browser's private storage
-            module.ENV.FANDEX_SCREEN = g.screen; // read by the FanDex compatibility script
             module.arguments = [...(module.arguments ?? []), `${PERSIST}/games/${g.id}.mkxpz`];
           },
         ],
@@ -874,8 +886,12 @@ const play = async (g: MyGame) => {
     addLog("engine: started");
     playing = true;
     engine = nostalgist as unknown as typeof engine;
-    fitScreen();
-    setTimeout(fitScreen, 500);
+    try {
+      fitScreen();
+    } catch (e) {
+      addLog("screen size: " + String(e));
+    }
+    setTimeout(() => { try { fitScreen(); } catch { /* ignore */ } }, 500);
     $("loading").hidden = true;
   } catch (e) {
     console.error(e);

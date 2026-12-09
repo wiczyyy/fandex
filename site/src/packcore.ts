@@ -2,7 +2,7 @@
 // browser, Node in tests). Reads a game from a folder, .zip or .rar and writes
 // the uncompressed .mkxpz archive the engine reads.
 import { Inflate, Zip, ZipPassThrough } from "fflate";
-import { buildConfig, findRoot, SCRIPT_PATH } from "./pack";
+import { buildConfig, findRoot } from "./pack";
 
 export type Source = { kind: "folder"; files: { path: string; file: Blob }[] } | { kind: "zip"; file: Blob } | { kind: "rar"; file: Blob };
 export type Detected = { root: string; hasScripts: boolean; title: string | null; files: number; bytes: number };
@@ -211,7 +211,6 @@ export const pack = async (
   write: (chunk: Uint8Array) => void | Promise<void>,
   onProgress: (p: Progress) => void,
   rarWasm: () => Promise<ArrayBuffer>,
-  fandexRb: string,
 ) => {
   const zip = new Zip();
   const pending: Uint8Array[] = [];
@@ -268,7 +267,6 @@ export const pack = async (
   }
   for (const [path, data] of [
     ["mkxp.json", enc.encode(buildConfig(mkxpJson))],
-    [SCRIPT_PATH, enc.encode(fandexRb)],
   ] as const) {
     const z = new ZipPassThrough(path);
     zip.add(z);

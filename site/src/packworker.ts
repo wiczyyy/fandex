@@ -1,7 +1,6 @@
 // Background worker that packs a game into the browser's private storage.
 // Runs off the page's main thread, so the page stays responsive however big the game is.
 import { inspect, pack, PackError, type Detected, type Source } from "./packcore";
-import fandexRb from "./fandex.rb?raw";
 import unrarWasmUrl from "node-unrar-js/dist/js/unrar.wasm?url";
 
 type DirSource = { kind: "dir"; handle: FileSystemDirectoryHandle };
@@ -48,7 +47,7 @@ self.onmessage = async (ev: MessageEvent<Msg>) => {
       sync.truncate(0);
       let at = 0;
       try {
-        res = await pack(src, m.det, (c) => { at += sync.write(c, { at }); }, (p) => reply({ type: "progress", p }), rarWasm, fandexRb);
+        res = await pack(src, m.det, (c) => { at += sync.write(c, { at }); }, (p) => reply({ type: "progress", p }), rarWasm);
         sync.flush();
       } finally {
         sync.close();
@@ -56,7 +55,7 @@ self.onmessage = async (ev: MessageEvent<Msg>) => {
     } else {
       const w = await fh.createWritable();
       try {
-        res = await pack(src, m.det, (c) => w.write(c as Uint8Array<ArrayBuffer>), (p) => reply({ type: "progress", p }), rarWasm, fandexRb);
+        res = await pack(src, m.det, (c) => w.write(c as Uint8Array<ArrayBuffer>), (p) => reply({ type: "progress", p }), rarWasm);
       } finally {
         await w.close();
       }
