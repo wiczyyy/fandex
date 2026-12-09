@@ -91,7 +91,14 @@
         <button id="ffwd" class="hbtn" aria-pressed="false" aria-label="Fast-forward">»</button>
         <button id="sstate" class="hbtn" aria-label="Save state">S</button>
         <button id="lstate" class="hbtn" aria-label="Load state">L</button>
+        <button id="screenBtn" class="hbtn" aria-label="Screen size" title="Screen size">▭</button>
         <button id="showLog" class="hbtn" aria-label="Show what the engine is doing" title="Details">?</button>
+      </div>
+      <div id="screenMenu" class="smenu" role="menu" aria-label="Screen size" hidden>
+        <b>Screen size</b>
+        <button data-mode="fit" role="menuitemradio">Original shape<small>The game's own proportions, black bars at the sides</small></button>
+        <button data-mode="stretch" role="menuitemradio">Stretch to fill<small>Fills the whole screen</small></button>
+        <button data-mode="wide" role="menuitemradio">Widescreen (beta)<small>Shows more of the map. Restarts the game</small></button>
       </div>
       <div id="playLog" class="playlog" hidden>
         <div class="plhead"><b>What the engine is doing</b><span><button id="copyLog2" class="btn">Copy details</button> <button id="closeLog" class="btn">Close</button></span></div>

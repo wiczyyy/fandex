@@ -46,7 +46,7 @@ button,input,select{font:inherit;color:inherit}
 @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
 kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;background:var(--panel);color:var(--ink)}
 .stage{position:fixed;inset:0;background:#000;z-index:50;touch-action:none;-webkit-user-select:none;user-select:none}
-.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage canvas{position:absolute;inset:0;margin:auto;width:100%;height:100%;display:block}
 .loading{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;color:#fff;font-size:15px;text-align:center;padding:16px}
 .spin{width:38px;height:38px;border-radius:50%;border:4px solid rgba(255,255,255,.2);border-top-color:#fff;animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -124,3 +124,12 @@ kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bot
 .plhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .playlog .btn{min-height:36px;background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)}
 .playlog pre{margin:0;max-height:58vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 ui-monospace,Consolas,monospace;color:#ddd}
+
+/* Screen size menu */
+.smenu{position:absolute;top:60px;left:max(8px,env(safe-area-inset-left));z-index:6;display:grid;gap:4px;width:min(320px,90vw);background:rgba(10,10,14,.94);border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:10px;color:#fff}
+.smenu b{padding:4px 8px 6px}
+.smenu button{display:grid;text-align:left;gap:2px;padding:10px 12px;border-radius:8px;border:1px solid transparent;background:none;color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}
+.smenu button small{font-weight:400;font-size:12px;color:rgba(255,255,255,.65)}
+.smenu button:hover{background:rgba(255,255,255,.08)}
+.smenu button[aria-checked=true]{border-color:rgba(255,255,255,.35);background:rgba(255,255,255,.12)}
+.smenu button[aria-checked=true]::after{content:"✓ Current";font-size:12px;color:#7ee2a8}

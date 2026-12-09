@@ -665,7 +665,58 @@ const setupTouch = (press: Press) => {
 };
 
 // ---- Playing -----------------------------------------------------------------
+// ---- Screen shape while playing --------------------------------------------------
+let current: MyGame | null = null;
+let engine: { resize: (s: { width: number; height: number }) => void } | null = null;
+const fitScreen = () => {
+  if (!current || $("stage").hidden) return;
+  const stage = $("stage");
+  const W = stage.clientWidth;
+  const H = stage.clientHeight;
+  let w = W;
+  let h = H;
+  if (current.screen !== "stretch") {
+    // RPG Maker games are 4:3; FanDex's widescreen mode makes them 16:9.
+    const ratio = current.screen === "wide" ? 16 / 9 : 4 / 3;
+    if (W / H > ratio) w = Math.round(H * ratio);
+    else h = Math.round(W / ratio);
+  }
+  const cv = $<HTMLCanvasElement>("screen");
+  const dpr = devicePixelRatio || 1;
+  try {
+    engine?.resize({ width: Math.round(w * dpr), height: Math.round(h * dpr) });
+  } catch {
+    /* not started yet */
+  }
+  cv.style.width = w + "px";
+  cv.style.height = h + "px";
+  document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === current!.screen)));
+};
+addEventListener("resize", () => fitScreen());
+document.addEventListener("fullscreenchange", () => setTimeout(fitScreen, 50));
+$("screenBtn").onclick = () => {
+  $("screenMenu").hidden = !$("screenMenu").hidden;
+  document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === current?.screen)));
+};
+for (const b of document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]"))
+  b.onclick = () => {
+    if (!current) return;
+    const mode = b.dataset.mode as Screen;
+    const needsRestart = (mode === "wide") !== (current.screen === "wide");
+    current.screen = mode;
+    save(games);
+    $("screenMenu").hidden = true;
+    if (needsRestart) {
+      // Widescreen changes the game itself, so restart it in the new mode.
+      sessionStorage.setItem("fandex-autoplay", current.id);
+      location.href = "./play.html";
+      return;
+    }
+    fitScreen();
+  };
+
 const play = async (g: MyGame) => {
+  current = g;
   g.played = Date.now();
   save(games);
   $("library").hidden = true;
@@ -718,7 +769,9 @@ const play = async (g: MyGame) => {
         savestate_directory: `${PERSIST}/states/${g.id}`,
         system_directory: `${PERSIST}/system`,
         // Screen: 22 = the game's own shape, 24 = fill the whole screen.
-        aspect_ratio_index: g.screen === "stretch" ? 24 : 22,
+        // The engine fills the canvas; FanDex gives the canvas its shape (see fitScreen),
+        // so the screen mode can change while playing.
+        aspect_ratio_index: 24,
         video_smooth: g.smooth,
         video_scale_integer: false,
         input_toggle_fast_forward: "tilde", // the ` key, which games rarely use
@@ -820,6 +873,9 @@ const play = async (g: MyGame) => {
     await nostalgist.start();
     addLog("engine: started");
     playing = true;
+    engine = nostalgist as unknown as typeof engine;
+    fitScreen();
+    setTimeout(fitScreen, 500);
     $("loading").hidden = true;
   } catch (e) {
     console.error(e);
@@ -897,3 +953,10 @@ const loadInstant = async () => {
 
 render();
 loadInstant();
+// Restart straight into a game after switching widescreen on or off.
+{
+  const auto = sessionStorage.getItem("fandex-autoplay");
+  sessionStorage.removeItem("fandex-autoplay");
+  const g = auto ? games.find((x) => x.id === auto) : undefined;
+  if (g) play(g);
+}
