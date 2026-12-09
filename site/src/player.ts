@@ -231,10 +231,15 @@ const importSaves = async (g: MyGame) => {
   // Index what's already there by file name.
   const root = await opfsDir("saves/" + g.id);
   const existing = new Map<string, string>();
+  // The engine keeps a game's saves in .../mkxp-z/Saves/<game name>/ once it has run.
+  let gameSaveDir = "";
   const walk = async (d: FileSystemDirectoryHandle, prefix: string) => {
     for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
       if (h.kind === "file") existing.set(name.toLowerCase(), prefix + name);
-      else await walk(h as FileSystemDirectoryHandle, prefix + name + "/");
+      else {
+        if (/(^|\/)Saves\/$/i.test(prefix) && !gameSaveDir) gameSaveDir = prefix + name + "/";
+        await walk(h as FileSystemDirectoryHandle, prefix + name + "/");
+      }
     }
   };
   await walk(root, "");
@@ -260,7 +265,7 @@ const importSaves = async (g: MyGame) => {
   for (const path of names) {
     const base = path.split("/").pop()!;
     // A FanDex backup keeps its folders; a loose PC file goes where the same name already lives.
-    const target = path.includes("/") ? path : existing.get(base.toLowerCase()) ?? base;
+    const target = path.includes("/") ? path : existing.get(base.toLowerCase()) ?? gameSaveDir + base;
     const old = existing.get(base.toLowerCase()) === target ? target : null;
     if (old) {
       await writeFile(old + ".bak", await readFile(old));
@@ -530,7 +535,10 @@ $("loadDetails").onclick = () => {
 let logTimer = 0;
 $("showLog").onclick = () => {
   $("playLog").hidden = false;
-  const fill = () => ($("playLogText").textContent = log.slice(-80).join("\n"));
+  const fill = () => {
+    $("playLogText").textContent = log.slice(-80).join("\n") + `\n\n[${((performance.now() - pageStart) / 1000).toFixed(0)}s now]`;
+    $("playLogText").scrollTop = $("playLogText").scrollHeight;
+  };
   fill();
   clearInterval(logTimer);
   logTimer = window.setInterval(fill, 1000);
