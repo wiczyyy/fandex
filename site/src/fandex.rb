@@ -8,8 +8,11 @@
 module FanDex
   # Filled in by the FanDex player at launch: "fit", "stretch" or "wide".
   # (Games added before this change also carry an older copy; this one wins.)
+  # Games added before this change also carry an older copy of this script that
+  # may run after this one and reset SCREEN, so the mode lives in MODE too.
   remove_const(:SCREEN) if const_defined?(:SCREEN, false)
   SCREEN = "%FANDEX_SCREEN%"
+  MODE = SCREEN.dup.freeze unless const_defined?(:MODE, false)
   WIDE_RATIO = 16.0 / 9
 
   def self.log(msg)
@@ -112,7 +115,7 @@ module Graphics
     alias_method :fandex_original_resize_screen, :resize_screen
 
     def resize_screen(width, height)
-      if FanDex::SCREEN == "wide"
+      if FanDex::MODE == "wide"
         wide = FanDex.wide_width(width, height)
         fandex_original_resize_screen(wide, height)
         FanDex.widen_settings(width, wide)
@@ -129,7 +132,7 @@ module Graphics
     def update(*args)
       unless @fandex_first_frame
         @fandex_first_frame = true
-        if FanDex::SCREEN == "wide" && width * 9 < height * 16 - 8
+        if FanDex::MODE == "wide" && width * 9 < height * 16 - 8
           resize_screen(width, height)
         else
           FanDex.report_size
@@ -140,4 +143,4 @@ module Graphics
   end
 end
 
-FanDex.log("Compatibility layer loaded (screen: #{FanDex::SCREEN})")
+FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
