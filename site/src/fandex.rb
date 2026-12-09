@@ -58,53 +58,84 @@ end
 # drew at fixed 4:3 positions keep that layout, so this mode is marked
 # experimental in the player and can be switched off per game.
 # ---------------------------------------------------------------------------
-if FanDex::SCREEN == "wide"
-  module Graphics
-    class << self
-      alias_method :fandex_original_resize_screen, :resize_screen
+module FanDex
+  def self.replace_const(owner, name, value)
+    return unless owner.const_defined?(name, false)
 
-      def resize_screen(width, height)
-        wide = ((height * FanDex::WIDE_RATIO) / 4.0).round * 4
-        wide = width if wide < width
-        fandex_original_resize_screen(wide, height)
-        FanDex.widen_settings(width, wide)
-      end
-    end
+    owner.send(:remove_const, name)
+    owner.const_set(name, value)
+  rescue StandardError => e
+    log("Could not update #{owner}::#{name}: #{e.message}")
   end
 
-  module FanDex
-    def self.replace_const(owner, name, value)
-      return unless owner.const_defined?(name, false)
+  def self.widen_settings(old_width, new_width)
+    return if old_width == new_width
 
-      owner.send(:remove_const, name)
-      owner.const_set(name, value)
-    rescue StandardError => e
-      log("Could not update #{owner}::#{name}: #{e.message}")
+    # Essentials v19, v20 and v21
+    if defined?(::Settings) && ::Settings.is_a?(Module) &&
+       ::Settings.const_defined?(:SCREEN_WIDTH, false) &&
+       ::Settings::SCREEN_WIDTH == old_width
+      replace_const(::Settings, :SCREEN_WIDTH, new_width)
+    end
+    # Essentials v17 and v18
+    [:DEFAULTSCREENWIDTH, :SCREEN_WIDTH].each do |name|
+      if Object.const_defined?(name, false) && Object.const_get(name) == old_width
+        replace_const(Object, name, new_width)
+      end
+    end
+    # The camera centre is worked out once when the scripts load.
+    if defined?(::Game_Player) && ::Game_Player.const_defined?(:SCREEN_CENTER_X, false) &&
+       defined?(::Game_Map) && ::Game_Map.const_defined?(:TILE_WIDTH, false) &&
+       ::Game_Map.const_defined?(:REAL_RES_X, false)
+      center = ((new_width / 2) - (::Game_Map::TILE_WIDTH / 2)) * ::Game_Map::REAL_RES_X
+      replace_const(::Game_Player, :SCREEN_CENTER_X, center)
+    end
+    log("Widescreen: #{old_width} -> #{new_width} pixels wide")
+  end
+
+  def self.wide_width(width, height)
+    wide = ((height * WIDE_RATIO) / 4.0).round * 4
+    wide < width ? width : wide
+  end
+
+  # The player page reads this line to give the screen the game's real shape,
+  # so the picture is never stretched.
+  def self.report_size
+    log("size #{Graphics.width}x#{Graphics.height}")
+  rescue StandardError
+    nil
+  end
+end
+
+module Graphics
+  class << self
+    alias_method :fandex_original_resize_screen, :resize_screen
+
+    def resize_screen(width, height)
+      if FanDex::SCREEN == "wide"
+        wide = FanDex.wide_width(width, height)
+        fandex_original_resize_screen(wide, height)
+        FanDex.widen_settings(width, wide)
+      else
+        fandex_original_resize_screen(width, height)
+      end
+      FanDex.report_size
     end
 
-    def self.widen_settings(old_width, new_width)
-      return if old_width == new_width
+    # Some games set their size without calling resize_screen (in mkxp.json, for
+    # example). On the first frame, report the size, and widen it if needed.
+    alias_method :fandex_original_update, :update
 
-      # Essentials v19, v20 and v21
-      if defined?(::Settings) && ::Settings.is_a?(Module) &&
-         ::Settings.const_defined?(:SCREEN_WIDTH, false) &&
-         ::Settings::SCREEN_WIDTH == old_width
-        replace_const(::Settings, :SCREEN_WIDTH, new_width)
-      end
-      # Essentials v17 and v18
-      [:DEFAULTSCREENWIDTH, :SCREEN_WIDTH].each do |name|
-        if Object.const_defined?(name, false) && Object.const_get(name) == old_width
-          replace_const(Object, name, new_width)
+    def update(*args)
+      unless @fandex_first_frame
+        @fandex_first_frame = true
+        if FanDex::SCREEN == "wide" && width * 9 < height * 16 - 8
+          resize_screen(width, height)
+        else
+          FanDex.report_size
         end
       end
-      # The camera centre is worked out once when the scripts load.
-      if defined?(::Game_Player) && ::Game_Player.const_defined?(:SCREEN_CENTER_X, false) &&
-         defined?(::Game_Map) && ::Game_Map.const_defined?(:TILE_WIDTH, false) &&
-         ::Game_Map.const_defined?(:REAL_RES_X, false)
-        center = ((new_width / 2) - (::Game_Map::TILE_WIDTH / 2)) * ::Game_Map::REAL_RES_X
-        replace_const(::Game_Player, :SCREEN_CENTER_X, center)
-      end
-      log("Widescreen: #{old_width} -> #{new_width} pixels wide")
+      fandex_original_update(*args)
     end
   end
 end

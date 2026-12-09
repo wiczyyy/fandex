@@ -500,7 +500,14 @@ const log: string[] = [];
 // Go back to My games instead; saves are already written to storage.
 let playing = false;
 const QUIT_RE = /Unloading (game|core)|Content ran for a total of/i;
+// The game's real shape, reported by the compatibility script ("[FanDex] size 684x384").
+let gameRatio = 4 / 3;
 const addLog = (line: string) => {
+  const m = /\[FanDex\] size (\d+)x(\d+)/.exec(line);
+  if (m && +m[2] > 0) {
+    gameRatio = +m[1] / +m[2];
+    setTimeout(() => { try { fitScreen(); } catch { /* not playing */ } }, 0);
+  }
   if (playing && QUIT_RE.test(line)) {
     playing = false;
     setTimeout(() => (location.href = "./play.html"), 300);
@@ -687,8 +694,9 @@ const fitScreen = () => {
   let w = W;
   let h = H;
   if (current.screen !== "stretch") {
-    // RPG Maker games are 4:3; FanDex's widescreen mode makes them 16:9.
-    const ratio = current.screen === "wide" ? 16 / 9 : 4 / 3;
+    // The game's own shape (4:3 for most, wider once widescreen has widened it),
+    // so the picture is never stretched.
+    const ratio = gameRatio;
     if (W / H > ratio) w = Math.round(H * ratio);
     else h = Math.round(W / ratio);
   }
