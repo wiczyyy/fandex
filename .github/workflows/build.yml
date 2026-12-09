@@ -13,7 +13,32 @@ permissions:
   pages: write
   id-token: write
 
+env:
+  # Bump this to force the game engine to be rebuilt.
+  ENGINE_VERSION: "1"
+
 jobs:
+  # The engine takes a long time to build, so it is kept between runs and only
+  # rebuilt when the engine sources change or ENGINE_VERSION is bumped.
+  engine-cache:
+    name: Check for a saved engine build
+    runs-on: ubuntu-latest
+    outputs:
+      hit: ${{ steps.lookup.outputs.cache-hit }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Look for saved engine
+        id: lookup
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            retroarch/mkxp-z_libretro.js
+            retroarch/mkxp-z_libretro.wasm
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules') }}
+          lookup-only: true
+
   download-rpg-maker-xp-rtp:
     name: Download RPG Maker XP run time package
     runs-on: ubuntu-slim
@@ -50,6 +75,8 @@ jobs:
           path: Standard.mkxpz
 
   build-stage1:
+    needs: engine-cache
+    if: needs.engine-cache.outputs.hit != 'true'
     name: Build stage 1
     runs-on: ubuntu-latest
     steps:
@@ -177,21 +204,50 @@ jobs:
           path: |
             retroarch/mkxp-z_libretro.js
             retroarch/mkxp-z_libretro.wasm
+
+      - name: Save engine for later runs
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            retroarch/mkxp-z_libretro.js
+            retroarch/mkxp-z_libretro.wasm
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules') }}
   build-site:
     needs:
+      - engine-cache
       - build-frontend
       - download-rpg-maker-xp-rtp
+    if: >-
+      always() && needs.engine-cache.result == 'success' &&
+      needs.download-rpg-maker-xp-rtp.result == 'success' &&
+      (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped')
     name: Build FanDex website
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download engine
+      - name: Use saved engine
+        if: needs.engine-cache.outputs.hit == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            retroarch/mkxp-z_libretro.js
+            retroarch/mkxp-z_libretro.wasm
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules') }}
+          fail-on-cache-miss: true
+
+      - name: Download freshly built engine
+        if: needs.engine-cache.outputs.hit != 'true'
         uses: actions/download-artifact@v8
         with:
           name: mkxp-z_libretro.wasm
-          path: site/public/engine
+          path: retroarch
+
+      - name: Put engine in place
+        run: |
+          mkdir -p site/public/engine
+          mv retroarch/mkxp-z_libretro.js retroarch/mkxp-z_libretro.wasm site/public/engine/
 
       - name: Download RPG Maker XP run time package
         uses: actions/download-artifact@v8
