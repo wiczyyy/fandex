@@ -526,6 +526,20 @@ $("loadDetails").onclick = () => {
   $("loadDetails").hidden = true;
   $("logText").textContent = log.slice(-60).join("\n");
 };
+// In-game details panel, so problems after start-up (like a black screen) can be seen.
+let logTimer = 0;
+$("showLog").onclick = () => {
+  $("playLog").hidden = false;
+  const fill = () => ($("playLogText").textContent = log.slice(-80).join("\n"));
+  fill();
+  clearInterval(logTimer);
+  logTimer = window.setInterval(fill, 1000);
+};
+$("closeLog").onclick = () => {
+  $("playLog").hidden = true;
+  clearInterval(logTimer);
+};
+$("copyLog2").onclick = () => $("copyLog").click();
 $("copyLog").onclick = async () => {
   const text = [`FanDex ${navigator.userAgent}`, `isolated=${crossOriginIsolated} threads=${typeof SharedArrayBuffer !== "undefined"}`, ...log].join("\n");
   await navigator.clipboard.writeText(text).catch(() => undefined);

@@ -91,6 +91,11 @@
         <button id="ffwd" class="hbtn" aria-pressed="false" aria-label="Fast-forward">»</button>
         <button id="sstate" class="hbtn" aria-label="Save state">S</button>
         <button id="lstate" class="hbtn" aria-label="Load state">L</button>
+        <button id="showLog" class="hbtn" aria-label="Show what the engine is doing" title="Details">?</button>
+      </div>
+      <div id="playLog" class="playlog" hidden>
+        <div class="plhead"><b>What the engine is doing</b><span><button id="copyLog2" class="btn">Copy details</button> <button id="closeLog" class="btn">Close</button></span></div>
+        <pre id="playLogText"></pre>
       </div>
       <div id="pad" class="pad" hidden>
         <div id="dpad" class="dpad" aria-label="Direction pad"><span class="u"></span><span class="r"></span><span class="d"></span><span class="l"></span></div>
