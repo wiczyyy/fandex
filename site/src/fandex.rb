@@ -101,6 +101,23 @@ module FanDex
     wide < width ? width : wide
   end
 
+  # A save made at the normal width keeps its camera position, so the player
+  # would sit off-centre in widescreen until the next map change. Centre the
+  # camera once whenever a new map is in play (what Essentials does on a map
+  # change anyway).
+  def self.recentre_camera
+    return unless defined?($game_map) && $game_map && defined?($game_player) && $game_player
+
+    key = [$game_map.object_id, ($game_map.map_id rescue nil)]
+    return if key == @camera_key
+
+    @camera_key = key
+    $game_player.center($game_player.x, $game_player.y) if $game_player.respond_to?(:center)
+  rescue StandardError => e
+    @camera_key = key
+    log("Could not centre the camera: #{e.message}")
+  end
+
   # The player page reads this line to give the screen the game's real shape,
   # so the picture is never stretched.
   def self.report_size
@@ -138,6 +155,7 @@ module Graphics
           FanDex.report_size
         end
       end
+      FanDex.recentre_camera if FanDex::MODE == "wide"
       fandex_original_update(*args)
     end
   end
