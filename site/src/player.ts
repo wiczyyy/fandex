@@ -604,6 +604,7 @@ const cached = async (name: string) => {
 // The compatibility script goes into the engine's Preload folder at every launch,
 // with this game's screen mode filled in (game scripts run sandboxed and can't
 // see anything else the page sets).
+const preloadOption = (file: string) => "mkxp-z_preload-" + [...new TextEncoder().encode(file)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const writePreload = async (screen: Screen) => {
   const dir = await opfsDir("system/mkxp-z/Scripts/Preload");
   const w = await (await dir.getFileHandle("fandex.rb", { create: true })).createWritable();
@@ -880,6 +881,9 @@ const play = async (g: MyGame) => {
         "mkxp-z_saveStateSize": "256",
         "mkxp-z_frameSkip": g.perf ? "enabled" : "disabled",
         "mkxp-z_threadedAudio": "enabled",
+        // Scripts in the engine's Preload folder only run when switched on by name
+        // (mkxp-z_preload- + the file name in hex). This turns on fandex.rb.
+        [preloadOption("fandex.rb")]: "enabled",
         // Input::F5–F9 (RGSS button codes 25–29) <- player 2 pad buttons b, y, select, start, a.
         "mkxp-z_button-25": "joypad-0-1",
         "mkxp-z_button-26": "joypad-1-1",
