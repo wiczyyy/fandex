@@ -3,7 +3,7 @@
 // Nostalgist.js). Start-up handling is adapted from
 // https://github.com/white-axe/mkxp-z-libretro-emscripten (public domain).
 import { Nostalgist } from "nostalgist";
-import { zipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { inspectFolder, inspectRar, inspectZip, isRar, packFolder, packRar, packZip, type Detected, type PackProgress } from "./pack";
 
 type Screen = "fit" | "stretch" | "wide";
@@ -91,7 +91,7 @@ const opfsDir = async (path: string, create = true) => {
 const render = () => {
   const box = $("games");
   if (!games.length) {
-    box.innerHTML = `<div class="empty">No games yet. Download a game from its official page, unzip it if you like, then choose <b>Add game folder</b> or <b>Add .zip</b>.</div>`;
+    box.innerHTML = `<div class="empty">No games yet. Download a game from its official page, unzip it if you like, then choose <b>Add game folder</b> or <b>Add .zip or .rar</b>.</div>`;
     return;
   }
   box.innerHTML = "";
@@ -116,6 +116,7 @@ const render = () => {
     el.querySelector<HTMLButtonElement>(".play")!.onclick = () => play(g);
     el.querySelector<HTMLButtonElement>(".play")!.disabled = !ready;
     el.querySelector<HTMLButtonElement>(".saves")!.onclick = () => backupSaves(g);
+    el.querySelector<HTMLButtonElement>(".importSaves")!.onclick = () => importSaves(g);
     const latest = instant.find((i) => i.id === g.instantId);
     if (latest && latest.version !== g.version) {
       const up = document.createElement("button");
@@ -175,6 +176,84 @@ const backupSaves = async (g: MyGame) => {
   a.download = g.title.replace(/[^\w\- ]+/g, "").trim() + " saves.zip";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+// Bring saves in from a PC copy of the game, or from a FanDex backup zip.
+// Save files are matched by name: if the game already has a file with that name
+// somewhere in its save folder, the new one goes in the same place and the old one
+// is kept as "<name>.bak". Anything new goes at the top of the save folder.
+const SAVE_RE = /\.(rxdata|rvdata2?|sav|dat|ini|txt|json)$/i;
+const importSaves = async (g: MyGame) => {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = true;
+  input.accept = ".rxdata,.rvdata,.rvdata2,.sav,.zip";
+  const picked = await new Promise<File[]>((res) => {
+    input.onchange = () => res([...(input.files ?? [])]);
+    input.click();
+  });
+  if (!picked.length) return;
+
+  // Gather the incoming files as name -> bytes (keeping folders from a zip).
+  const incoming: Record<string, Uint8Array> = {};
+  for (const f of picked) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    if (/\.zip$/i.test(f.name)) {
+      for (const [path, data] of Object.entries(unzipSync(bytes))) {
+        if (!path.endsWith("/") && SAVE_RE.test(path) && !/(^|\/)__MACOSX\//.test(path)) incoming[path] = data;
+      }
+    } else incoming[f.name] = bytes;
+  }
+  const names = Object.keys(incoming);
+  if (!names.length) {
+    notice("No save files found. Pick files like <b>Game.rxdata</b>, or a saves backup .zip.", true);
+    return;
+  }
+
+  // Index what's already there by file name.
+  const root = await opfsDir("saves/" + g.id);
+  const existing = new Map<string, string>();
+  const walk = async (d: FileSystemDirectoryHandle, prefix: string) => {
+    for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+      if (h.kind === "file") existing.set(name.toLowerCase(), prefix + name);
+      else await walk(h as FileSystemDirectoryHandle, prefix + name + "/");
+    }
+  };
+  await walk(root, "");
+
+  const writeFile = async (path: string, data: Uint8Array) => {
+    const parts = path.split("/").filter(Boolean);
+    const file = parts.pop()!;
+    let d = root;
+    for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
+    const w = await (await d.getFileHandle(file, { create: true })).createWritable();
+    await w.write(data as BlobPart);
+    await w.close();
+  };
+  const readFile = async (path: string) => {
+    const parts = path.split("/").filter(Boolean);
+    const file = parts.pop()!;
+    let d = root;
+    for (const p of parts) d = await d.getDirectoryHandle(p);
+    return new Uint8Array(await (await (await d.getFileHandle(file)).getFile()).arrayBuffer());
+  };
+
+  let replaced = 0;
+  for (const path of names) {
+    const base = path.split("/").pop()!;
+    // A FanDex backup keeps its folders; a loose PC file goes where the same name already lives.
+    const target = path.includes("/") ? path : existing.get(base.toLowerCase()) ?? base;
+    const old = existing.get(base.toLowerCase()) === target ? target : null;
+    if (old) {
+      await writeFile(old + ".bak", await readFile(old));
+      replaced++;
+    }
+    await writeFile(target, incoming[path]);
+  }
+  notice(
+    `Imported ${names.length} save file${names.length > 1 ? "s" : ""} into <b>${escapeHtml(g.title)}</b>.` +
+      (replaced ? ` The ${replaced} save${replaced > 1 ? "s" : ""} it replaced ${replaced > 1 ? "were" : "was"} kept as .bak copies.` : ""),
+  );
 };
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
