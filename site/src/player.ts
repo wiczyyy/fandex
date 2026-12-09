@@ -7,7 +7,7 @@ import { unzipSync, zipSync } from "fflate";
 import { bindingConfig, openButtons, startBindings, touchButtons, type Bind, type Fire } from "./buttons";
 import { scanGame, type ScanResult } from "./scan";
 import { keyBySdl } from "./keys";
-import { inspectFolder, inspectRar, inspectZip, isRar, packFolder, packRar, packZip, type Detected, type PackProgress } from "./pack";
+import { FriendlyError, startPacker, type Detected, type Progress, type Source } from "./packclient";
 
 type Screen = "fit" | "stretch" | "wide";
 type MyGame = {
@@ -279,46 +279,127 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", 
 // ---- Adding a game -----------------------------------------------------------
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "game";
 
-const add = async (source: { files: File[] } | { zip: File }, opts: { replace?: MyGame; instant?: Instant } = {}) => {
+const isRar = (f: File) => /\.rar$/i.test(f.name);
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+const roughly = (ms: number) => {
+  const s = ms / 1000;
+  if (s < 10) return "a few seconds left";
+  if (s < 60) return `about ${Math.round(s / 5) * 5} seconds left`;
+  if (s < 3600) return `about ${Math.round(s / 60)} min left`;
+  return `about ${(s / 3600).toFixed(1)} hours left`;
+};
+
+let cancelPacking: (() => void) | null = null;
+$("packCancel").onclick = () => cancelPacking?.();
+
+const add = async (source: { files: File[] } | { zip: File } | { dir: FileSystemDirectoryHandle }, opts: { replace?: MyGame; instant?: Instant } = {}) => {
   $("notice").hidden = true;
   const box = $("packing");
   const bar = $("packBar");
   const text = $("packText");
+  const sub = $("packSub");
   box.hidden = false;
+  box.classList.add("busy");
   $("packTitle").textContent = "Checking the files";
   bar.style.width = "0%";
   text.textContent = "";
+  sub.textContent = "";
+  // Packing runs in a background worker, so the page never freezes.
+  const packer = startPacker();
+  let cancelled = false;
+  let dest: string | null = null;
+  const started = Date.now();
+  let lastMove = Date.now();
+  let lastP: Progress | null = null;
+  let speed = 0; // bytes per second, smoothed
+  let prevBytes = 0;
+  let prevAt = Date.now();
+  const show = () => {
+    const now = Date.now();
+    const parts = [`Time so far ${clock(now - started)}`];
+    if (lastP?.current) parts.push(`Working on ${lastP.current}`);
+    if (now - lastMove > 20000) parts.push("Still going: big files take a while");
+    sub.textContent = parts.join(" · ");
+  };
+  const timer = setInterval(show, 1000);
+  const finish = () => {
+    clearInterval(timer);
+    cancelPacking = null;
+    packer.stop();
+    box.classList.remove("busy");
+  };
+  cancelPacking = async () => {
+    cancelled = true;
+    finish();
+    box.hidden = true;
+    if (dest && !opts.replace) await (await opfsDir("games")).removeEntry(dest).catch(() => undefined);
+    notice("Stopped. Nothing was added.");
+  };
   try {
     const rar = "zip" in source && isRar(source.zip);
     if (rar && source.zip.size > 1.5e9) {
+      finish();
       box.hidden = true;
       notice("This .rar is too big to open in the browser. Extract it on your computer first (right-click, Extract All), then choose <b>Add game folder</b>.", true);
       return;
     }
-    if (rar) $("packTitle").textContent = "Opening the .rar file";
-    const det: Detected | null = "files" in source ? inspectFolder(source.files) : rar ? await inspectRar(source.zip) : await inspectZip(source.zip);
+    if (rar) $("packTitle").textContent = "Opening the .rar file (this can take a minute)";
+    const src: Source | { kind: "dir"; handle: FileSystemDirectoryHandle } =
+      "dir" in source
+        ? { kind: "dir", handle: source.dir }
+        : "files" in source
+        ? { kind: "folder", files: source.files.map((f) => ({ path: f.webkitRelativePath || f.name, file: f })) }
+        : { kind: rar ? "rar" : "zip", file: source.zip };
+    const det: Detected | null = await packer.inspect(src);
+    if (cancelled) return;
     if (!det) {
+      finish();
       box.hidden = true;
       notice("That doesn't look like an RPG Maker game. Choose the folder that has <b>Game.exe</b> and <b>Game.ini</b> in it, or a .zip or .rar of that folder.", true);
       return;
     }
-    const guess = ("files" in source ? det.root.replace(/\/$/, "").split("/").pop() : source.zip.name.replace(/\.(zip|rar)$/i, "")) || "My game";
+    if (det.bytes > 3.9e9) {
+      finish();
+      box.hidden = true;
+      notice("This game is over 4 GB, which the browser player can't hold yet.", true);
+      return;
+    }
+    const guess = ("files" in source || "dir" in source ? det.root.replace(/\/$/, "").split("/").pop() : source.zip.name.replace(/\.(zip|rar)$/i, "")) || "My game";
     let id = opts.replace?.id ?? slug(opts.instant?.id ?? guess);
     while (!opts.replace && games.some((g) => g.id === id)) id += "-2";
     const est = await navigator.storage.estimate().catch(() => null);
     if (est?.quota && est.usage !== undefined && est.quota - est.usage < det.bytes * 1.1) {
+      finish();
       box.hidden = true;
       notice(`This game needs about ${fmtSize(det.bytes)} and the browser only has ${fmtSize(est.quota - est.usage)} free. Remove a game or free up space on this device.`, true);
       return;
     }
     await navigator.storage.persist?.().catch(() => false);
     $("packTitle").textContent = `Preparing ${guess} for the browser`;
-    const dest = await (await opfsDir("games")).getFileHandle(id + ".mkxpz", { create: true });
-    const onP = (p: PackProgress) => {
-      bar.style.width = (100 * p.done) / Math.max(1, p.total) + "%";
-      text.textContent = `${p.done.toLocaleString()} of ${p.total.toLocaleString()} files`;
+    dest = id + ".mkxpz";
+    const onP = (p: Progress) => {
+      const now = Date.now();
+      if (p.doneBytes !== lastP?.doneBytes || p.doneFiles !== lastP?.doneFiles) lastMove = now;
+      lastP = p;
+      if (now - prevAt >= 1000) {
+        const inst = ((p.doneBytes - prevBytes) * 1000) / (now - prevAt);
+        speed = speed ? speed * 0.7 + inst * 0.3 : inst;
+        prevBytes = p.doneBytes;
+        prevAt = now;
+      }
+      const frac = p.totalBytes ? p.doneBytes / p.totalBytes : p.doneFiles / Math.max(1, p.totalFiles);
+      bar.style.width = (100 * Math.min(1, frac)).toFixed(1) + "%";
+      const bits = [`${Math.floor(100 * frac)}%`, `${fmtSize(p.doneBytes)} of ${fmtSize(p.totalBytes)}`, `${p.doneFiles.toLocaleString()} of ${p.totalFiles.toLocaleString()} files`];
+      if (speed > 0 && now - started > 3000) bits.push(`${fmtSize(speed)}/s`, roughly(((p.totalBytes - p.doneBytes) / speed) * 1000));
+      text.textContent = bits.join(" · ");
+      show();
     };
-    const res = "files" in source ? await packFolder(source.files, det, dest, onP) : rar ? await packRar(source.zip, det, dest, onP) : await packZip(source.zip, det, dest, onP);
+    const res = await packer.pack(det, dest, onP);
+    finish();
+    if (cancelled) return;
     const title = opts.instant?.title || res.title || guess;
     if (opts.replace) {
       // An update: same id, so settings and saves carry over.
@@ -335,8 +416,19 @@ const add = async (source: { files: File[] } | { zip: File }, opts: { replace?: 
     notice((opts.replace ? `<b>${escapeHtml(title)}</b> is updated to ${escapeHtml(opts.instant?.version ?? "the latest version")}. Your saves are kept.` : `<b>${escapeHtml(title)}</b> is ready. Press Play.`) + extra);
     render();
   } catch (e) {
+    finish();
+    if (cancelled) return;
     console.error(e);
     box.hidden = true;
+    if (dest && !opts.replace) await (await opfsDir("games")).removeEntry(dest).catch(() => undefined);
+    if (e instanceof FriendlyError) {
+      notice(escapeHtml(e.message), true);
+      return;
+    }
+    if (/quota|no space/i.test(String(e))) {
+      notice("This device ran out of space for the browser while adding the game. Free up some space (or remove a game here), then try again.", true);
+      return;
+    }
     notice(
       "Something went wrong while preparing the game. " +
         (/createWritable|not a function/i.test(String(e)) ? "This browser can't save large files yet; try Chrome, Edge or Firefox." : "Try again, or try the .zip option."),
@@ -346,6 +438,20 @@ const add = async (source: { files: File[] } | { zip: File }, opts: { replace?: 
 };
 
 const pickFolder = $<HTMLInputElement>("pickFolder");
+// Chrome and Edge: pick the folder as one handle, so the worker reads the files
+// itself (handing over thousands of files one by one stalls the page).
+const folderBtn = document.querySelector<HTMLElement>('label[for="pickFolder"]')!;
+const dirPicker = (window as unknown as { showDirectoryPicker?: (o?: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+if (dirPicker)
+  folderBtn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    try {
+      const dir = await dirPicker({ id: "fandex-game", mode: "read" });
+      add({ dir });
+    } catch {
+      /* the player closed the picker */
+    }
+  });
 pickFolder.onchange = () => {
   if (pickFolder.files?.length) add({ files: [...pickFolder.files] });
   pickFolder.value = "";

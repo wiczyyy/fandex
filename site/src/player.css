@@ -92,3 +92,13 @@ kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bot
 .extra{pointer-events:auto;align-self:flex-end;display:flex;flex-wrap:wrap-reverse;justify-content:center;gap:8px;max-width:min(40vw,320px);margin:0 8px}
 .xb{min-width:56px;height:40px;padding:0 12px;border-radius:20px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.2);color:#fff;font:600 13px system-ui,sans-serif;touch-action:none;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis}
 .xb.on{background:rgba(255,255,255,.6);color:#000}
+
+/* Packing progress: a moving shine shows it's working even when a big file holds the bar still */
+.ptop{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ptop .btn{min-height:36px}
+#packText{font-variant-numeric:tabular-nums}
+.small{font-size:13px}
+#packSub{overflow-wrap:anywhere}
+.packing.busy .meter span{background-image:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);background-size:200% 100%;animation:shine 1.4s linear infinite;min-width:14px}
+@keyframes shine{from{background-position:100% 0}to{background-position:-100% 0}}
+@media (prefers-reduced-motion:reduce){.packing.busy .meter span{animation-duration:4s}}
