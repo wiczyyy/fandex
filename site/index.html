@@ -112,6 +112,45 @@ button,input,select{font:inherit;color:inherit}
 .fol svg{width:18px;height:18px}
 .fol[aria-pressed=true]{background:#14121a}
 .fol[aria-pressed=true] svg{fill:#fff;stroke:#fff}
+[hidden]{display:none!important}
+/* Toolbar: sort menu, view toggle, copy link */
+.top .meta{flex-wrap:wrap}
+.tbtn{height:40px;min-width:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:0 12px;font-weight:600;font-size:14px;cursor:pointer}
+.tbtn.ic{padding:0;width:40px}
+.tbtn svg{width:18px;height:18px}
+.tbtn .chev{width:16px;height:16px;transition:transform .15s}
+.tbtn[aria-expanded=true] .chev{transform:rotate(180deg)}
+.tbtn.done{border-color:var(--ok);color:var(--ok)}
+.sortw{position:relative}
+#sortBtn{min-width:190px;justify-content:space-between}
+.smenu{position:absolute;right:0;top:46px;z-index:20;min-width:240px;padding:6px;border-radius:12px;border:1px solid var(--line);background:var(--card);box-shadow:0 12px 30px rgba(0,0,0,.25);display:grid;gap:2px}
+.smenu button{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 34px;border:0;border-radius:8px;background:none;color:var(--ink);font:600 15px Inter,sans-serif;text-align:left;cursor:pointer;position:relative}
+.smenu button svg{width:18px;height:18px;color:var(--soft)}
+.smenu button:hover,.smenu button:focus-visible{background:var(--panel);outline:none}
+.smenu button[aria-selected=true]{background:var(--panel)}
+.smenu button[aria-selected=true]::before{content:"✓";position:absolute;left:12px;color:var(--red);font-weight:800}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px;background:var(--card)}
+.seg .tbtn{border:0;height:34px;width:36px;border-radius:8px}
+.seg .tbtn[aria-pressed=true]{background:var(--panel);color:var(--ink)}
+.seg .tbtn[aria-pressed=false]{color:var(--soft)}
+/* Compact list view */
+.grid.list{grid-template-columns:1fr;gap:8px}
+.row{display:grid;grid-template-columns:132px 1fr auto;gap:16px;align-items:center;padding:10px 14px 10px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card);cursor:pointer;transition:border-color .15s}
+.row:hover{border-color:color-mix(in srgb,var(--ink) 25%,transparent)}
+.rp{aspect-ratio:16/9;border-radius:8px;overflow:hidden}
+.rp svg{display:block;width:100%;height:100%}
+.rm{min-width:0;display:grid;gap:4px}
+.rn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn b{font:700 16px/1.25 Inter,sans-serif}
+.rm p{margin:0;font-size:14px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc{display:flex;gap:6px;flex-wrap:wrap}
+.rc span{font-size:12px;padding:3px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--soft)}
+.rr{display:grid;justify-items:end;gap:4px;font-size:13px;position:relative;padding-right:44px;min-width:150px}
+.rr .pl{color:var(--soft)}
+.ms{display:none}
+.ms::before{flex:none}
+.fol.sm{top:50%;right:0;transform:translateY(-50%);width:34px;height:34px;border:1px solid var(--line)}
+@media (max-width:640px){.row{grid-template-columns:88px 1fr auto;gap:10px;padding:8px}.rm p,.rc,.rr .pl,.rr .v{display:none}.rn{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.rn .by{display:block;font-size:12px}.rr{min-width:0;padding-right:36px}.rr .st{display:none}.ms{display:flex;font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rn b{font-size:15px}#sortBtn{min-width:0}}
 .empty{grid-column:1/-1;padding:44px 16px;text-align:center;color:var(--soft);border:1px dashed var(--line);border-radius:12px}
 .btn{min-height:44px;border-radius:10px;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:15px;text-decoration:none;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .btn.go{background:var(--red);border-color:var(--red);color:#fff}
@@ -119,14 +158,21 @@ button,input,select{font:inherit;color:inherit}
 </style>
 <main class="wrap lib" id="library">
  <aside class="side" id="side" aria-label="Filters">
+  <div><h3>Play</h3><label class="opt"><input type="checkbox" id="onlyBrowser">Plays in your browser<small id="brN"></small></label></div>
   <div><h3>Status</h3><div id="fStatus"></div></div>
   <div><h3>Runs on</h3><div id="fPlat"></div></div>
+  <div><h3>Engine</h3><div id="fEng"></div></div>
   <div><h3>Features</h3><div id="fFeat"></div></div>
   <div><h3>Your library</h3><label class="opt"><input type="checkbox" id="onlyFol">Following<small id="folN"></small></label></div>
   <button class="reset" id="reset">Clear all filters</button>
  </aside>
  <div>
-  <div class="top"><h2 id="ttl">All games</h2><div class="meta"><button class="btn mobf" id="mobf" aria-expanded="false">Filters</button><span id="count"></span><label for="sort" style="display:flex;align-items:center;gap:8px">Sort <select id="sort"><option value="ver">Recently updated</option><option value="name">A to Z</option><option value="status">Status</option></select></label></div></div>
+  <div class="top"><h2 id="ttl">All games</h2><div class="meta"><button class="btn mobf" id="mobf" aria-expanded="false">Filters</button><span id="count"></span>
+   <div class="sortw"><button class="tbtn" id="sortBtn" aria-haspopup="listbox" aria-expanded="false"><span id="sortLbl">Featured</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="smenu" id="sortMenu" role="listbox" aria-label="Sort games" hidden></div></div>
+   <div class="seg" role="group" aria-label="View"><button class="tbtn ic" id="vGrid" aria-pressed="true" aria-label="Grid view" title="Grid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button><button class="tbtn ic" id="vList" aria-pressed="false" aria-label="List view" title="List"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>
+   <button class="tbtn ic" id="copyLink" aria-label="Copy a link to this view" title="Copy link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div></div>
   <div class="grid" id="grid"></div>
  </div>
 </main>
@@ -269,7 +315,23 @@ const PALS=[["#1f3a5f","#4d7ea8"],["#5b1a2e","#b23a48"],["#1e4d3a","#3f8f6b"],["
 let fol=new Set();
 try{fol=new Set(JSON.parse(localStorage.getItem("fandex-follow")||"[]"))}catch(e){}
 const saveFol=()=>{try{localStorage.setItem("fandex-follow",JSON.stringify([...fol]))}catch(e){}};
-const st={q:"",status:new Set(),plat:new Set(),feat:new Set(),only:false,sort:"ver"};
+const st={q:"",status:new Set(),plat:new Set(),feat:new Set(),eng:new Set(),only:false,browser:false,sort:"featured",view:"grid"};
+// Engine families for the filter (every Essentials version counts as Essentials).
+const engOf=g=>/Essentials/.test(g.engine||"")?"Pokémon Essentials":(g.engine&&!/^not listed/i.test(g.engine)?g.engine:"Not listed");
+const ENG=[...new Set(GAMES.map(engOf))].sort((a,b)=>(b=="Pokémon Essentials")-(a=="Pokémon Essentials")||(a=="Not listed")-(b=="Not listed")||a.localeCompare(b));
+// The browser player runs Essentials (RPG Maker XP) games; Pokémon SDK is a different engine.
+const browserOk=g=>INSTANT.has(g.id)||/Essentials/.test(g.engine||"");
+const ORDER=new Map(GAMES.map((g,i)=>[g.id,i]));
+// Sorts FanDex has real data for (no fake download counts).
+const SORTS=[
+ ["featured","Featured","M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",(a,b)=>ORDER.get(a.id)-ORDER.get(b.id)],
+ ["ver","Recently updated","M20 11a8 8 0 1 1-2.3-5.7M20 4v5h-5",(a,b)=>(b.upd||"").localeCompare(a.upd||"")],
+ ["browser","Plays in your browser","M4 5h16v11H4zM9 20h6M12 16v4",(a,b)=>browserOk(b)-browserOk(a)||INSTANT.has(b.id)-INSTANT.has(a.id)],
+ ["status","Complete first","M5 12l5 5L20 7",(a,b)=>STATUS.indexOf(a.status)-STATUS.indexOf(b.status)],
+ ["follow","Following first","M6 3h12v18l-6-4-6 4z",(a,b)=>fol.has(b.id)-fol.has(a.id)],
+ ["name","A–Z","M4 18 8 6l4 12M5.5 14h5M14 6h6l-6 12h6",(a,b)=>a.name.localeCompare(b.name)],
+ ["za","Z–A","M4 6h6L4 18h6M14 18l4-12 4 12M15.5 14h5",(a,b)=>b.name.localeCompare(a.name)],
+];
 const hash=s=>{let h=7;for(const c of s)h=(h*31+c.charCodeAt(0))%2147483647;return h};
 const plate=(g,wide)=>{
  const h=hash(g.id),[a,b]=PALS[h%PALS.length],vb=wide?"0 0 630 210":"0 0 320 180",W=wide?630:320,H=wide?210:180;
@@ -282,8 +344,11 @@ const stc=s=>s=="Complete"?"":"p";
 
 const opts=(el,list,key)=>{document.getElementById(el).innerHTML=list.map(v=>`<label class="opt"><input type="checkbox" data-k="${key}" value="${esc(v)}">${esc(v)}<small>${GAMES.filter(g=>key=="status"?g.status==v:g[key].includes(v)).length}</small></label>`).join("")};
 opts("fStatus",STATUS,"status");opts("fPlat",PLAT,"plat");opts("fFeat",FEAT,"feat");
+document.getElementById("fEng").innerHTML=ENG.map(v=>`<label class="opt"><input type="checkbox" data-k="eng" value="${esc(v)}">${esc(v)}<small>${GAMES.filter(g=>engOf(g)==v).length}</small></label>`).join("");
 
 const match=g=>{
+ if(st.eng.size&&!st.eng.has(engOf(g)))return false;
+ if(st.browser&&!browserOk(g))return false;
  if(st.status.size&&!st.status.has(g.status))return false;
  for(const p of st.plat)if(!g.plat.includes(p))return false;
  for(const f of st.feat)if(!g.feat.includes(f))return false;
@@ -291,18 +356,55 @@ const match=g=>{
  if(st.q){const t=[g.name,g.by,g.region,g.engine,g.blurb,g.lang,...g.feat,...g.plat].join(" ").toLowerCase();if(!st.q.split(/\s+/).every(w=>t.includes(w)))return false}
  return true;
 };
-const render=()=>{
- document.getElementById("folN").textContent=fol.size||"";
- const list=GAMES.filter(match);
- const so={ver:(a,b)=>(b.upd||"").localeCompare(a.upd||""),name:(a,b)=>a.name.localeCompare(b.name),status:(a,b)=>STATUS.indexOf(a.status)-STATUS.indexOf(b.status)}[st.sort];
- list.sort((a,b)=>so(a,b)||a.name.localeCompare(b.name));
- const any=st.q||st.status.size||st.plat.size||st.feat.size;
- document.getElementById("ttl").textContent=st.only?"Following":any?"Results":"All games";
- document.getElementById("count").textContent=list.length+" of "+GAMES.length;
- document.getElementById("grid").innerHTML=list.length?list.map(g=>`<article class="tile" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
+const tileHtml=g=>`<article class="tile" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
   <div class="plate">${plate(g)}<button class="fol" data-f="${g.id}" aria-pressed="${fol.has(g.id)}" aria-label="Follow ${esc(g.name)}">${star}</button></div>
   <div class="tb"><h3>${esc(g.name)}</h3><span class="by">${esc(g.by)}</span><p>${esc(g.blurb)}</p>
-  <div class="foot"><span class="st ${stc(g.status)}">${esc(g.status)}</span><span class="v">${INSTANT.has(g.id)?"Play instantly · ":""}${esc(g.ver)}</span></div></div></article>`).join(""):`<div class="empty">${st.only?"You are not following any games yet. Use the star on a game to follow it.":"No games match these filters."}</div>`;
+  <div class="foot"><span class="st ${stc(g.status)}">${esc(g.status)}</span><span class="v">${INSTANT.has(g.id)?"Play instantly · ":""}${esc(g.ver)}</span></div></div></article>`;
+// Compact list row: small picture, name and maker, one-line blurb, feature chips; status, version and platform on the right.
+const rowHtml=g=>`<article class="row" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
+  <div class="rp">${plate(g)}</div>
+  <div class="rm"><div class="rn"><b>${esc(g.name)}</b> <span class="by">by ${esc(g.by)}</span></div><span class="ms st ${stc(g.status)}">${INSTANT.has(g.id)?"Play instantly":browserOk(g)?"Plays in browser":esc(g.status)} · ${esc(g.ver)}</span><p>${esc(g.blurb)}</p>
+   ${g.feat.length?`<div class="rc">${g.feat.slice(0,4).map(f=>`<span>${esc(f)}</span>`).join("")}</div>`:""}</div>
+  <div class="rr"><span class="st ${stc(g.status)}">${INSTANT.has(g.id)?"Play instantly":browserOk(g)?"Plays in browser":esc(g.status)}</span><span class="v">${esc(g.ver)}</span><span class="pl">${esc(g.plat.slice(0,2).join(", "))}</span>
+   <button class="fol sm" data-f="${g.id}" aria-pressed="${fol.has(g.id)}" aria-label="Follow ${esc(g.name)}">${star}</button></div></article>`;
+const render=()=>{
+ document.getElementById("folN").textContent=fol.size||"";
+ document.getElementById("brN").textContent=GAMES.filter(browserOk).length;
+ const list=GAMES.filter(match);
+ const so=(SORTS.find(x=>x[0]==st.sort)||SORTS[0])[3];
+ list.sort((a,b)=>so(a,b)||a.name.localeCompare(b.name));
+ const any=st.q||st.status.size||st.plat.size||st.feat.size||st.eng.size||st.browser;
+ document.getElementById("ttl").textContent=st.only?"Following":any?"Results":"All games";
+ document.getElementById("count").textContent=list.length+" of "+GAMES.length;
+ const grid=document.getElementById("grid");
+ grid.classList.toggle("list",st.view=="list");
+ grid.innerHTML=list.length?list.map(st.view=="list"?rowHtml:tileHtml).join(""):`<div class="empty">${st.only?"You are not following any games yet. Use the star on a game to follow it.":"No games match these filters."}</div>`;
+ document.getElementById("sortLbl").textContent=(SORTS.find(x=>x[0]==st.sort)||SORTS[0])[1];
+ document.getElementById("vGrid").setAttribute("aria-pressed",st.view=="grid");
+ document.getElementById("vList").setAttribute("aria-pressed",st.view=="list");
+ saveUrl();
+};
+// ---- The view lives in the address, so a copied link opens the same view ----
+const saveUrl=()=>{
+ const u=new URL(location.href),p=u.searchParams;
+ for(const k of ["q","sort","view","status","plat","feat","eng","browser","following"])p.delete(k);
+ if(st.q)p.set("q",st.q);
+ if(st.sort!="featured")p.set("sort",st.sort);
+ if(st.view!="grid")p.set("view",st.view);
+ for(const k of ["status","plat","feat","eng"])if(st[k].size)p.set(k,[...st[k]].join("|"));
+ if(st.browser)p.set("browser","1");
+ if(st.only)p.set("following","1");
+ history.replaceState(null,"",u.pathname+(p.toString()?"?"+p:"")+location.hash);
+};
+const loadUrl=()=>{
+ const p=new URLSearchParams(location.search);
+ try{st.view=localStorage.getItem("fandex-view")||"grid"}catch(e){}
+ if(p.get("q")){st.q=p.get("q");document.getElementById("q").value=st.q}
+ if(p.get("sort")&&SORTS.some(x=>x[0]==p.get("sort")))st.sort=p.get("sort");
+ if(p.get("view")=="list"||p.get("view")=="grid")st.view=p.get("view");
+ for(const k of ["status","plat","feat","eng"])for(const v of (p.get(k)||"").split("|").filter(Boolean)){st[k].add(v);const i=[...document.querySelectorAll(`.side input[data-k="${k}"]`)].find(x=>x.value==v);if(i)i.checked=true}
+ if(p.get("browser")){st.browser=true;document.getElementById("onlyBrowser").checked=true}
+ if(p.get("following")){st.only=true;document.getElementById("onlyFol").checked=true}
 };
 document.getElementById("tally").innerHTML=`<div><b>${GAMES.length}</b><span>games</span></div><div><b>${GAMES.filter(g=>g.status=="Complete").length}</b><span>complete</span></div><div><b>${GAMES.filter(g=>/Essentials/.test(g.engine)).length}</b><span>browser-ready engine</span></div>`;
 
@@ -311,7 +413,7 @@ let back=null;
 const dlBtns=g=>g.dl?g.dl.map(([l,u],i)=>`<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${i?"":"1. "}Download: ${esc(l)} ↗</a>`).join(""):g.link?`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener">1. Get it from the developer's page ↗</a>`:`<span class="btn" aria-disabled="true">1. Download link not verified yet</span>`;
 let INSTANT=new Set();
 const playBox=g=>INSTANT.has(g.id)?`<div class="play"><h3>Play instantly</h3><p>The developer lets FanDex share this game, so it downloads straight into your browser and updates itself when a new version comes out. Your saves are kept.</p><div class="drop"><a class="btn go" href="./play.html?get=${esc(g.id)}">Play instantly</a></div></div>`:g.patch?`<div class="play"><h3>Play</h3><p>This is a GBA ROM hack. It needs your own legally dumped base game and a patcher, like HackDex. Browser play for these is planned later.</p><div class="drop">${dlBtns(g)}</div></div>`
- :/Essentials|SDK/.test(g.engine)?`<div class="play"><h3>Play in your browser in two steps</h3><p>FanDex doesn't store games, so the download comes from the developer. After that, the player picks it up from your Downloads folder and nothing is uploaded.</p><div class="drop">${dlBtns(g)}<a class="btn go" href="./play.html">2. Add it to My games</a></div>${g.dl&&g.dl.some(d=>/\.rar/i.test(d[0]+d[1]))?`<p class="src" style="margin:10px 0 0">This download is a .rar file. On Windows, right-click it and choose Extract All, then add the folder.</p>`:""}</div>`
+ :/Essentials/.test(g.engine)?`<div class="play"><h3>Play in your browser in two steps</h3><p>FanDex doesn't store games, so the download comes from the developer. After that, the player picks it up from your Downloads folder and nothing is uploaded.</p><div class="drop">${dlBtns(g)}<a class="btn go" href="./play.html">2. Add it to My games</a></div>${g.dl&&g.dl.some(d=>/\.rar/i.test(d[0]+d[1]))?`<p class="src" style="margin:10px 0 0">This download is a .rar file. Add it as it is with Add .zip or .rar.</p>`:""}</div>`
  :g.engine=="Web"?`<div class="play"><h3>Play</h3><p>This game already runs in the browser on its official site.</p></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
 const open=id=>{const g=GAMES.find(x=>x.id==id);if(!g){close(false);return}
  back=document.activeElement;
@@ -330,23 +432,37 @@ const open=id=>{const g=GAMES.find(x=>x.id==id);if(!g){close(false);return}
 const close=(c=true)=>{ov.classList.remove("open");if(c&&location.hash)history.replaceState(null,"",location.pathname+location.search);if(back)back.focus()};
 const toggle=id=>{fol.has(id)?fol.delete(id):fol.add(id);saveFol();render()};
 
-document.addEventListener("change",e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){e.target.checked?st[k].add(e.target.value):st[k].delete(e.target.value);render()}else if(e.target.id=="onlyFol"){st.only=e.target.checked;render()}});
+document.addEventListener("change",e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){e.target.checked?st[k].add(e.target.value):st[k].delete(e.target.value);render()}else if(e.target.id=="onlyFol"){st.only=e.target.checked;render()}else if(e.target.id=="onlyBrowser"){st.browser=e.target.checked;render()}});
 document.addEventListener("click",e=>{
  const f=e.target.closest(".fol");if(f){e.stopPropagation();toggle(f.dataset.f);return}
- if(e.target.id=="reset"){["status","plat","feat"].forEach(k=>st[k].clear());st.only=false;st.q="";document.getElementById("q").value="";document.querySelectorAll(".side input").forEach(i=>i.checked=false);render();return}
+ if(e.target.id=="reset"){["status","plat","feat","eng"].forEach(k=>st[k].clear());st.only=false;st.browser=false;st.q="";document.getElementById("q").value="";document.querySelectorAll(".side input").forEach(i=>i.checked=false);render();return}
  if(e.target.id=="mobf"){const s=document.getElementById("side"),on=s.classList.toggle("show");e.target.setAttribute("aria-expanded",on);return}
  if(e.target.id=="x"||e.target===ov){close();return}
- const t=e.target.closest(".tile");if(t)open(t.dataset.id);
+ const t=e.target.closest(".tile,.row");if(t)open(t.dataset.id);
 });
 document.addEventListener("keydown",e=>{
  if(e.key=="Escape"&&ov.classList.contains("open"))close();
- if((e.key=="Enter"||e.key==" ")&&e.target.classList&&e.target.classList.contains("tile")){e.preventDefault();open(e.target.dataset.id)}
+ if((e.key=="Enter"||e.key==" ")&&e.target.classList&&(e.target.classList.contains("tile")||e.target.classList.contains("row"))){e.preventDefault();open(e.target.dataset.id)}
 });
 document.getElementById("q").addEventListener("input",e=>{st.q=e.target.value.trim().toLowerCase();render()});
-document.getElementById("sort").addEventListener("change",e=>{st.sort=e.target.value;render()});
+// Sort menu
+const sortBtn=document.getElementById("sortBtn"),sortMenu=document.getElementById("sortMenu");
+const drawSort=()=>{sortMenu.innerHTML=SORTS.map(([k,l,d])=>`<button role="option" data-sort="${k}" aria-selected="${st.sort==k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${esc(l)}</button>`).join("")};
+const setSortOpen=o=>{sortMenu.hidden=!o;sortBtn.setAttribute("aria-expanded",o);if(o){drawSort();(sortMenu.querySelector('[aria-selected="true"]')||sortMenu.firstChild).focus()}};
+sortBtn.onclick=e=>{e.stopPropagation();setSortOpen(sortMenu.hidden)};
+sortMenu.onclick=e=>{const b=e.target.closest("[data-sort]");if(!b)return;st.sort=b.dataset.sort;setSortOpen(false);sortBtn.focus();render()};
+sortMenu.onkeydown=e=>{const items=[...sortMenu.querySelectorAll("button")],i=items.indexOf(document.activeElement);
+ if(e.key=="ArrowDown"){e.preventDefault();items[(i+1)%items.length].focus()}else if(e.key=="ArrowUp"){e.preventDefault();items[(i-1+items.length)%items.length].focus()}else if(e.key=="Escape"){setSortOpen(false);sortBtn.focus()}};
+document.addEventListener("click",e=>{if(!sortMenu.hidden&&!e.target.closest(".sortw"))setSortOpen(false)});
+// Grid / list
+const setView=v=>{st.view=v;try{localStorage.setItem("fandex-view",v)}catch(e){}render()};
+document.getElementById("vGrid").onclick=()=>setView("grid");
+document.getElementById("vList").onclick=()=>setView("list");
+// Copy link
+document.getElementById("copyLink").onclick=async e=>{const b=e.currentTarget;saveUrl();try{await navigator.clipboard.writeText(location.href.split("#")[0]);b.classList.add("done");b.title="Link copied";setTimeout(()=>{b.classList.remove("done");b.title="Copy link"},1600)}catch(err){prompt("Copy this link:",location.href.split("#")[0])}};
 const fromHash=()=>{const h=location.hash.slice(1);if(GAMES.some(g=>g.id==h))open(h);else if(ov.classList.contains("open"))close(false)};
 window.addEventListener("hashchange",fromHash);
-render();fromHash();
+loadUrl();render();fromHash();
 fetch('./instant.json').then(r=>r.ok?r.json():{games:[]}).then(j=>{INSTANT=new Set((j.games||[]).map(x=>x.id));render()}).catch(()=>{});
 }
 </script>
