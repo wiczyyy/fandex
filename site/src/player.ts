@@ -714,6 +714,28 @@ const fitScreen = () => {
   document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === current!.screen)));
 };
 addEventListener("resize", () => fitScreen());
+// Keys only reach the game while its canvas has focus, so clicking the black
+// bars (or anywhere in the play area that isn't a FanDex button) keeps it focused.
+const focusGame = () => {
+  const cv = (engine as unknown as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ?? document.querySelector<HTMLCanvasElement>(".stage canvas");
+  if (!cv) return;
+  if (!cv.hasAttribute("tabindex")) cv.tabIndex = 0;
+  cv.focus({ preventScroll: true });
+};
+$("stage").addEventListener("pointerdown", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest("button, select, input, .smenu, .playlog, .pad")) return;
+  e.preventDefault();
+  focusGame();
+});
+$("stage").addEventListener("pointerup", (e) => {
+  if (!(e.target as HTMLElement).closest("button, select, input, .smenu, .playlog, .pad")) setTimeout(focusGame, 0);
+});
+// After using a FanDex button or menu, hand the keys back to the game.
+document.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  if (!$("stage").hidden && t.closest(".hud button, .smenu button, #closeLog")) setTimeout(focusGame, 0);
+});
 document.addEventListener("fullscreenchange", () => setTimeout(fitScreen, 50));
 $("screenBtn").onclick = () => {
   $("screenMenu").hidden = !$("screenMenu").hidden;
@@ -894,6 +916,7 @@ const play = async (g: MyGame) => {
     addLog("engine: started");
     playing = true;
     engine = nostalgist as unknown as typeof engine;
+    focusGame();
     try {
       fitScreen();
     } catch (e) {
