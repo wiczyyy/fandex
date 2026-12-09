@@ -495,7 +495,15 @@ if (!("webkitdirectory" in document.createElement("input"))) document.querySelec
 // ---- Engine files (cached per build) ----------------------------------------
 // ---- Start-up log: shown on screen if a game is slow to start -------------------
 const log: string[] = [];
+// When a game quits itself (its own Quit option), RetroArch would show its menu.
+// Go back to My games instead; saves are already written to storage.
+let playing = false;
+const QUIT_RE = /Unloading (game|core)|Content ran for a total of/i;
 const addLog = (line: string) => {
+  if (playing && QUIT_RE.test(line)) {
+    playing = false;
+    setTimeout(() => (location.href = "./play.html"), 300);
+  }
   log.push(`[${((performance.now() - pageStart) / 1000).toFixed(1)}s] ${line}`);
   if (log.length > 400) log.splice(0, log.length - 400);
   if (!$("logBox").hidden) $("logText").textContent = log.slice(-60).join("\n");
@@ -714,7 +722,9 @@ const play = async (g: MyGame) => {
         video_smooth: g.smooth,
         video_scale_integer: false,
         input_toggle_fast_forward: "space",
-        input_menu_toggle: "f1",
+        // RetroArch's own menu is never useful here, so keep it closed.
+        input_menu_toggle: "nul",
+        input_menu_toggle_gamepad_combo: 0,
         input_save_state: "f2",
         input_load_state: "f4",
         input_player1_a: "c",
@@ -809,6 +819,7 @@ const play = async (g: MyGame) => {
     loadText("Opening " + g.title);
     await nostalgist.start();
     addLog("engine: started");
+    playing = true;
     $("loading").hidden = true;
   } catch (e) {
     console.error(e);

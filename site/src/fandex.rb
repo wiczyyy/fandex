@@ -11,7 +11,7 @@ module FanDex
   WIDE_RATIO = 16.0 / 9
 
   def self.log(msg)
-    print("[FanDex] #{msg}\n")
+    puts("[FanDex] #{msg}")
   rescue StandardError
     nil
   end
