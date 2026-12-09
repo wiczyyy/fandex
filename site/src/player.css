@@ -136,3 +136,14 @@ kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bot
 
 /* The game canvas keeps focus for keys; no focus outline around it */
 .stage canvas:focus,.stage canvas:focus-visible{outline:none}
+
+/* Game card: name and Play on top, settings in the middle, other actions below */
+.game{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"gi play" "opts opts" "acts acts";gap:14px 16px;align-items:center}
+.game .gi{grid-area:gi;min-width:0}
+.game .play{grid-area:play;min-width:120px;min-height:48px;font-size:17px}
+.game .opts{grid-area:opts;display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.game .opts label{display:flex;align-items:center;gap:8px}
+.game .acts{grid-area:acts;display:flex;flex-wrap:wrap;gap:8px}
+.game .acts .btn{min-height:38px;font-size:14px;padding:0 12px}
+.game .acts .remove{margin-left:auto}
+@media (max-width:520px){.game{grid-template-areas:"gi gi" "play play" "opts opts" "acts acts"}.game .play{width:100%}.game .acts .remove{margin-left:0}}
