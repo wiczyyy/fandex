@@ -4,7 +4,7 @@
 // https://github.com/white-axe/mkxp-z-libretro-emscripten (public domain).
 import { Nostalgist } from "nostalgist";
 import { zipSync } from "fflate";
-import { inspectFolder, inspectZip, packFolder, packZip, type Detected, type PackProgress } from "./pack";
+import { inspectFolder, inspectRar, inspectZip, isRar, packFolder, packRar, packZip, type Detected, type PackProgress } from "./pack";
 
 type Screen = "fit" | "stretch" | "wide";
 type MyGame = {
@@ -192,13 +192,20 @@ const add = async (source: { files: File[] } | { zip: File }, opts: { replace?: 
   bar.style.width = "0%";
   text.textContent = "";
   try {
-    const det: Detected | null = "files" in source ? inspectFolder(source.files) : await inspectZip(source.zip);
-    if (!det) {
+    const rar = "zip" in source && isRar(source.zip);
+    if (rar && source.zip.size > 1.5e9) {
       box.hidden = true;
-      notice("That doesn't look like an RPG Maker game. Choose the folder that has <b>Game.exe</b> and <b>Game.ini</b> in it, or a .zip of that folder.", true);
+      notice("This .rar is too big to open in the browser. Extract it on your computer first (right-click, Extract All), then choose <b>Add game folder</b>.", true);
       return;
     }
-    const guess = ("files" in source ? det.root.replace(/\/$/, "").split("/").pop() : source.zip.name.replace(/\.zip$/i, "")) || "My game";
+    if (rar) $("packTitle").textContent = "Opening the .rar file";
+    const det: Detected | null = "files" in source ? inspectFolder(source.files) : rar ? await inspectRar(source.zip) : await inspectZip(source.zip);
+    if (!det) {
+      box.hidden = true;
+      notice("That doesn't look like an RPG Maker game. Choose the folder that has <b>Game.exe</b> and <b>Game.ini</b> in it, or a .zip or .rar of that folder.", true);
+      return;
+    }
+    const guess = ("files" in source ? det.root.replace(/\/$/, "").split("/").pop() : source.zip.name.replace(/\.(zip|rar)$/i, "")) || "My game";
     let id = opts.replace?.id ?? slug(opts.instant?.id ?? guess);
     while (!opts.replace && games.some((g) => g.id === id)) id += "-2";
     const est = await navigator.storage.estimate().catch(() => null);
@@ -214,7 +221,7 @@ const add = async (source: { files: File[] } | { zip: File }, opts: { replace?: 
       bar.style.width = (100 * p.done) / Math.max(1, p.total) + "%";
       text.textContent = `${p.done.toLocaleString()} of ${p.total.toLocaleString()} files`;
     };
-    const res = "files" in source ? await packFolder(source.files, det, dest, onP) : await packZip(source.zip, det, dest, onP);
+    const res = "files" in source ? await packFolder(source.files, det, dest, onP) : rar ? await packRar(source.zip, det, dest, onP) : await packZip(source.zip, det, dest, onP);
     const title = opts.instant?.title || res.title || guess;
     if (opts.replace) {
       // An update: same id, so settings and saves carry over.
@@ -262,7 +269,7 @@ if (pw.showOpenFilePicker) {
       const [h] = await pw.showOpenFilePicker!({
         startIn: "downloads",
         id: "fandex-downloads",
-        types: [{ description: "Game download (.zip)", accept: { "application/zip": [".zip"] } }],
+        types: [{ description: "Game download (.zip or .rar)", accept: { "application/zip": [".zip"], "application/vnd.rar": [".rar"] } }],
       });
       if (h) add({ zip: await h.getFile() });
     } catch {

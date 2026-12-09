@@ -6,6 +6,8 @@
 // archive constantly, and compressed archives cause heavy in-game lag.
 import { Unzip, UnzipInflate, Zip, ZipPassThrough } from "fflate";
 import fandexRb from "./fandex.rb?raw";
+import { createExtractorFromData } from "node-unrar-js";
+import unrarWasmUrl from "node-unrar-js/dist/js/unrar.wasm?url";
 
 export type PackProgress = { done: number; total: number; label: string };
 
@@ -282,6 +284,53 @@ export const packZip = async (
       };
     }
     await pump;
+  }
+  return writeArchive(dest, gen(), det.files, onProgress);
+};
+
+// ---- .rar support ---------------------------------------------------------------
+// Many fan games are shared as .rar. The whole .rar is read into memory, then
+// each file is unpacked one at a time straight into the new archive.
+const openRar = async (file: File) => {
+  const wasmBinary = await (await fetch(unrarWasmUrl)).arrayBuffer();
+  const data = await file.arrayBuffer();
+  return createExtractorFromData({ data, wasmBinary });
+};
+const rarName = (n: string) => n.replace(/\\/g, "/");
+
+export const isRar = (file: File) => /\.rar$/i.test(file.name);
+
+export const inspectRar = async (file: File): Promise<Detected | null> => {
+  const ex = await openRar(file);
+  const heads = [...ex.getFileList().fileHeaders].filter((h) => !h.flags.directory);
+  const names = heads.map((h) => rarName(h.name));
+  const root = findRoot(names);
+  if (root === null) return null;
+  const inRoot = heads.filter((h) => rarName(h.name).startsWith(root));
+  return {
+    root,
+    hasScripts: names.some((n) => /data\/scripts\.(rxdata|rvdata2?)$/i.test(n)),
+    title: null,
+    files: inRoot.length,
+    bytes: inRoot.reduce((t, h) => t + h.unpSize, 0),
+  };
+};
+
+export const packRar = async (
+  file: File,
+  det: Detected,
+  dest: FileSystemFileHandle,
+  onProgress: (p: PackProgress) => void,
+) => {
+  const ex = await openRar(file);
+  async function* gen(): AsyncIterable<Entry> {
+    const { files } = ex.extract();
+    for (const f of files) {
+      const name = rarName(f.fileHeader.name);
+      if (f.fileHeader.flags.directory || !name.startsWith(det.root) || !f.extraction) continue;
+      const data = f.extraction;
+      yield { path: name.slice(det.root.length), size: data.length, open: () => streamOf(data) };
+    }
   }
   return writeArchive(dest, gen(), det.files, onProgress);
 };

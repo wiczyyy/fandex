@@ -16,6 +16,7 @@
   "dependencies": {
     "coi-serviceworker": "^0.1.7",
     "fflate": "^0.8.2",
+    "node-unrar-js": "^2.0.2",
     "nostalgist": "^0.20.2"
   }
 }
