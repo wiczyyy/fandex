@@ -274,6 +274,9 @@ jobs:
 
   deploy:
     needs: build-site
+    # Run whenever the site built, even when the engine steps were skipped
+    # because a saved engine was reused (otherwise GitHub skips this too).
+    if: always() && needs.build-site.result == 'success'
     name: Publish to GitHub Pages
     concurrency:
       group: pages
