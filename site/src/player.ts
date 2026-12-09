@@ -5,7 +5,7 @@
 import { Nostalgist } from "nostalgist";
 import { unzipSync, zipSync } from "fflate";
 import { bindingConfig, openButtons, startBindings, touchButtons, type Bind, type Fire } from "./buttons";
-import { scanGame, type ScanResult } from "./scan";
+import { SCAN_VERSION, scanGame, type ScanResult } from "./scan";
 import { keyBySdl } from "./keys";
 import { FriendlyError, startPacker, type Detected, type Progress, type Source } from "./packclient";
 
@@ -123,7 +123,7 @@ const render = () => {
     el.querySelector<HTMLButtonElement>(".saves")!.onclick = () => backupSaves(g);
     el.querySelector<HTMLButtonElement>(".importSaves")!.onclick = () => importSaves(g);
     const kb = el.querySelector<HTMLButtonElement>(".keys")!;
-    kb.textContent = g.binds?.length ? `Buttons (${g.binds.length})` : "Buttons";
+    kb.textContent = g.binds?.length ? `Extra buttons (${g.binds.length})` : "Extra buttons";
     kb.onclick = () => openButtons(g, () => ensureScan(g), () => save(games));
     const latest = instant.find((i) => i.id === g.instantId);
     if (latest && latest.version !== g.version) {
@@ -188,7 +188,7 @@ const backupSaves = async (g: MyGame) => {
 
 // Look through a game's scripts for extra keys (once; redone after an update).
 const ensureScan = async (g: MyGame) => {
-  if (!g.scan) {
+  if (g.scan?.v !== SCAN_VERSION) {
     const file = await (await (await opfsDir("games")).getFileHandle(g.id + ".mkxpz")).getFile();
     g.scan = await scanGame(file);
     save(games);
@@ -412,7 +412,7 @@ const add = async (source: { files: File[] } | { zip: File } | { dir: FileSystem
     const added = games.find((x) => x.id === id)!;
     added.scan = undefined;
     const scan = await ensureScan(added).catch(() => undefined);
-    const extra = scan?.keys.length ? ` It uses extra keys (${scan.keys.slice(0, 6).map((k) => keyBySdl.get(k.sdl)?.label).join(", ")}${scan.keys.length > 6 ? "…" : ""}). Press <b>Buttons</b> to put them on a controller or the screen.` : "";
+    const extra = scan?.keys.length ? ` It uses extra keys (${scan.keys.slice(0, 6).map((k) => keyBySdl.get(k.sdl)?.label).join(", ")}${scan.keys.length > 6 ? "…" : ""}). Press <b>Extra buttons</b> to put them on a controller or the screen.` : "";
     notice((opts.replace ? `<b>${escapeHtml(title)}</b> is updated to ${escapeHtml(opts.instant?.version ?? "the latest version")}. Your saves are kept.` : `<b>${escapeHtml(title)}</b> is ready. Press Play.`) + extra);
     render();
   } catch (e) {
@@ -488,7 +488,49 @@ if (pw.showOpenFilePicker) {
 if (!("webkitdirectory" in document.createElement("input"))) document.querySelector<HTMLElement>('label[for="pickFolder"]')!.hidden = true;
 
 // ---- Engine files (cached per build) ----------------------------------------
-const loadText = (t: string) => ($("loadText").textContent = t);
+// ---- Start-up log: shown on screen if a game is slow to start -------------------
+const log: string[] = [];
+const addLog = (line: string) => {
+  log.push(`[${((performance.now() - pageStart) / 1000).toFixed(1)}s] ${line}`);
+  if (log.length > 400) log.splice(0, log.length - 400);
+  if (!$("logBox").hidden) $("logText").textContent = log.slice(-60).join("\n");
+};
+const pageStart = performance.now();
+for (const level of ["error", "warn"] as const) {
+  const orig = console[level].bind(console);
+  console[level] = (...a: unknown[]) => {
+    addLog(level + ": " + a.map(String).join(" "));
+    orig(...a);
+  };
+}
+addEventListener("error", (e) => addLog("error: " + (e.message || String(e.error))));
+addEventListener("unhandledrejection", (e) => addLog("error: " + String(e.reason)));
+
+let stepAt = 0;
+const loadText = (t: string) => {
+  $("loadText").textContent = t;
+  stepAt = performance.now();
+  addLog("step: " + t);
+};
+setInterval(() => {
+  if ($("stage").hidden || $("loading").hidden) return;
+  const secs = (performance.now() - stepAt) / 1000;
+  if (secs > 20) {
+    $("loadSlow").hidden = false;
+    $("loadSlow").textContent = `Still on this step after ${Math.floor(secs)} seconds. Big games can take a minute the first time.`;
+    $("loadDetails").hidden = !$("logBox").hidden;
+  }
+}, 1000);
+$("loadDetails").onclick = () => {
+  $("logBox").hidden = false;
+  $("loadDetails").hidden = true;
+  $("logText").textContent = log.slice(-60).join("\n");
+};
+$("copyLog").onclick = async () => {
+  const text = [`FanDex ${navigator.userAgent}`, `isolated=${crossOriginIsolated} threads=${typeof SharedArrayBuffer !== "undefined"}`, ...log].join("\n");
+  await navigator.clipboard.writeText(text).catch(() => undefined);
+  $("copyLog").textContent = "Copied";
+};
 const cached = async (name: string) => {
   const cache = await caches.open("fandex-engine-" + BUILD).catch(() => null);
   const url = ENGINE + name;
@@ -598,6 +640,20 @@ const play = async (g: MyGame) => {
     const [js, wasm] = await Promise.all([cached("mkxp-z_libretro.js"), cached("mkxp-z_libretro.wasm"), ensureRtp()]);
     await opfsDir("saves/" + g.id);
     await opfsDir("states/" + g.id);
+    addLog(`game ${g.id} ${fmtSize(g.bytes)} screen=${g.screen} isolated=${crossOriginIsolated}`);
+    // The engine needs the browser's isolated mode (for threads). The helper script
+    // turns it on with one reload; if it still isn't on, say so instead of hanging.
+    if (!crossOriginIsolated) {
+      if (sessionStorage.getItem("fandex-coi-retry") !== "1") {
+        sessionStorage.setItem("fandex-coi-retry", "1");
+        location.reload();
+        return;
+      }
+      loadText("This browser didn't switch on the mode games need. Close this tab and open FanDex again. Private or incognito windows don't work.");
+      $("loading").querySelector(".spin")?.remove();
+      return;
+    }
+    sessionStorage.removeItem("fandex-coi-retry");
     loadText("Starting " + g.title);
     const binds = g.binds ?? [];
     let fireKey: Fire | null = null;
@@ -606,15 +662,22 @@ const play = async (g: MyGame) => {
       core: { name: "mkxp-z", js, wasm },
       element: $<HTMLCanvasElement>("screen"),
       emscriptenModule: {
+        print: (t: string) => addLog(t),
+        printErr: (t: string) => addLog(t),
         preRun: [
           (module: { ENV: Record<string, string>; arguments?: string[] }) => {
+            addLog("engine: setting up");
             module.ENV.OPFS_MOUNT = PERSIST; // the browser's private storage
             module.ENV.FANDEX_SCREEN = g.screen; // read by the FanDex compatibility script
             module.arguments = [...(module.arguments ?? []), `${PERSIST}/games/${g.id}.mkxpz`];
           },
         ],
       },
+      // Keep the engine's own messages for the start-up log.
       retroarchConfig: {
+        log_verbosity: true,
+        frontend_log_level: 1,
+        libretro_log_level: 1,
         savefile_directory: `${PERSIST}/saves/${g.id}`,
         savestate_directory: `${PERSIST}/states/${g.id}`,
         system_directory: `${PERSIST}/system`,
@@ -714,10 +777,14 @@ const play = async (g: MyGame) => {
     };
     $("sstate").onclick = () => nostalgist.sendCommand("SAVE_STATE");
     $("lstate").onclick = () => nostalgist.sendCommand("LOAD_STATE");
+    loadText("Opening " + g.title);
     await nostalgist.start();
+    addLog("engine: started");
     $("loading").hidden = true;
   } catch (e) {
     console.error(e);
+    $("loadDetails").hidden = false;
+    $("loading").querySelector<HTMLElement>(".spin")?.setAttribute("hidden", "");
     loadText("The game couldn't start. Press ✕ to go back, and check that this browser is Chrome, Edge or Firefox.");
   }
 };

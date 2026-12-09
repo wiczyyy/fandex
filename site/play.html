@@ -60,7 +60,7 @@
           <div>
             <h3>Keyboard</h3>
             <p>Arrows move. <kbd>C</kbd> confirms. <kbd>X</kbd> goes back and opens the menu. <kbd>Z</kbd> is the action button. <kbd>Space</kbd> toggles fast-forward. <kbd>F2</kbd> saves a state and <kbd>F4</kbd> loads it.</p>
-            <p>Games with extra features (a quest log on <kbd>Q</kbd>, the Ready menu on <kbd>F5</kbd> …) work with their own keys. Press <b>Buttons</b> on a game to give them another key, a controller button or an on-screen button.</p>
+            <p>Games with extra features (a quest log on <kbd>Q</kbd>, the Ready menu on <kbd>F5</kbd> …) work with their own keys. Press <b>Extra buttons</b> on a game to put them on a controller or the screen.</p>
           </div>
           <div>
             <h3>Controller</h3>
@@ -80,7 +80,11 @@
 
     <div id="stage" class="stage" hidden>
       <canvas id="screen"></canvas>
-      <div id="loading" class="loading"><div class="spin"></div><span id="loadText">Loading the engine</span></div>
+      <div id="loading" class="loading"><div class="spin"></div><span id="loadText">Loading the engine</span>
+        <span id="loadSlow" class="slow" hidden></span>
+        <button id="loadDetails" class="btn" hidden>Show details</button>
+        <div id="logBox" class="logbox" hidden><pre id="logText"></pre><button id="copyLog" class="btn">Copy details</button></div>
+      </div>
       <div class="hud">
         <button id="exit" class="hbtn" aria-label="Exit game">✕</button>
         <button id="full" class="hbtn" aria-label="Fullscreen">⛶</button>
@@ -125,7 +129,7 @@
           <button class="btn go play">Play</button>
           <button class="btn saves">Back up saves</button>
           <button class="btn importSaves">Import saves</button>
-          <button class="btn keys">Buttons</button>
+          <button class="btn keys">Extra buttons</button>
           <button class="btn danger remove">Remove</button>
         </div>
       </article>

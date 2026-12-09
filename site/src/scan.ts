@@ -5,7 +5,9 @@
 import { unzlibSync } from "fflate";
 import { keyBySym, RGSS_F, sdlFromVk } from "./keys";
 
+export const SCAN_VERSION = 2;
 export type ScanResult = {
+  v?: number;
   keys: { sdl: number; where: string[] }[]; // keys the game reads, with the scripts that read them
   controlsMenu: boolean; // the game has its own controls / key settings screen
   scripts: number;
@@ -167,6 +169,18 @@ export const scriptsOf = (data: RVal) => {
 // ---- Finding key checks ---------------------------------------------------------
 const num = (s: string) => (s.startsWith("0x") || s.startsWith("0X") ? parseInt(s, 16) : parseInt(s, 10));
 
+const STOCK_SCRIPT = /debug|editor|text ?entry|messages|anim|map ?connection|compiler|^input$|main script|switches and variables|scene ?elements|controls ?buttons|^ui[ _]|^\[\[/i;
+// Keys that already reach the game from a controller (the engine links them to its
+// standard buttons), basic typing keys, and Essentials' own screenshot/debug keys.
+// prettier-ignore
+const NOT_EXTRA = new Set([
+  4, 7, 20, 22, 26, 27, 29, // A D Q S W X Z
+  40, 41, 44, 79, 80, 81, 82, // Enter Esc Space and arrows
+  224, 225, 226, 228, 229, 230, // Ctrl Shift Alt
+  42, 43, 73, 74, 75, 76, 77, 78, // Backspace Tab Insert Home PageUp Delete End PageDown
+  65, 66, 69, // F8 screenshot, F9 debug, F12 reset
+]);
+
 export const findKeys = (scripts: [string, string][]): ScanResult => {
   const found = new Map<number, Set<string>>();
   const note = (sdl: number, where: string) => {
@@ -176,8 +190,8 @@ export const findKeys = (scripts: [string, string][]): ScanResult => {
   };
   let controlsMenu = false;
   for (const [name, code] of scripts) {
-    // Stock Essentials debug tools aren't game features.
-    if (/debug/i.test(name)) continue;
+    // Essentials' own editors, debug tools, text entry and message code aren't game features.
+    if (STOCK_SCRIPT.test(name)) continue;
     if (/set the controls|controls? ?(screen|config|menu)|keybind|key ?config/i.test(name + "\n" + code.slice(0, 4000))) controlsMenu = true;
     const lines = code.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
     // mkxp-z: Input.triggerex?(:Q), Input.pressex?(0x51) ...
@@ -190,7 +204,9 @@ export const findKeys = (scripts: [string, string][]): ScanResult => {
     // RGSS's F5–F9 buttons
     for (const m of lines.matchAll(/Input::(F[5-9])\b/g)) note(RGSS_F[m[1]], name);
   }
+  for (const k of NOT_EXTRA) found.delete(k);
   return {
+    v: SCAN_VERSION,
     keys: [...found].map(([sdl, w]) => ({ sdl, where: [...w].slice(0, 3) })).sort((a, b) => a.sdl - b.sdl),
     controlsMenu,
     scripts: scripts.length,

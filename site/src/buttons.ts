@@ -2,7 +2,7 @@
 // on F5, a run toggle on R ...) be pressed from a remapped keyboard key, a spare
 // controller button or an on-screen button. Everything ends up as the game's own
 // keyboard key, which the engine passes straight to the game's scripts.
-import { ALL_KEYS, keyByCode, keyBySdl, PAD_BUTTONS } from "./keys";
+import { ALL_KEYS, keyBySdl, PAD_BUTTONS } from "./keys";
 import type { ScanResult } from "./scan";
 
 export type Bind = {
@@ -16,95 +16,75 @@ export type Bind = {
 type GameLike = { title: string; binds?: Bind[]; scan?: ScanResult };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const tidy = (w: string) => w.replace(/\.rb$/i, "").replace(/^\d+_/, "").replace(/_/g, " ");
 const keyLabel = (sdl: number) => keyBySdl.get(sdl)?.label ?? "Key " + sdl;
 export const bindLabel = (b: Bind) => b.name?.trim() || keyLabel(b.sdl);
 
 // ---- The Buttons screen ---------------------------------------------------------
+// One row per extra key: pick a controller button and/or show it on screen.
+const tidy = (w: string) =>
+  w.replace(/\.rb$/i, "").replace(/^\d+_/, "").replace(/[_\[\]]+/g, " ").replace(/\s+/g, " ").trim();
+const PAD_SHORT: Record<number, string> = { 8: "Select", 9: "Start", 6: "LT / L2", 7: "RT / R2", 10: "L3 (stick)", 11: "R3 (stick)", 4: "LB / L1", 5: "RB / R1" };
+
 export const openButtons = async (g: GameLike, ensureScan: () => Promise<ScanResult | undefined>, onChange: () => void) => {
   const dlg = document.getElementById("keysDlg") as HTMLDialogElement;
   const body = dlg.querySelector<HTMLElement>(".kbody")!;
-  dlg.querySelector("h2")!.textContent = "Buttons for " + g.title;
-  body.innerHTML = `<p class="soft">Looking through the game's scripts…</p>`;
+  dlg.querySelector("h2")!.textContent = "Extra buttons";
+  body.innerHTML = `<p class="soft">Looking through the game…</p>`;
   if (!dlg.open) dlg.showModal();
   const scan = await ensureScan().catch(() => undefined);
   g.binds ??= [];
-  let capturing: ((e: KeyboardEvent) => void) | null = null;
-  const stopCapture = () => {
-    if (capturing) window.removeEventListener("keydown", capturing, true);
-    capturing = null;
-  };
-  dlg.onclose = stopCapture;
+  const binds = g.binds;
 
   const draw = () => {
-    stopCapture();
-    const binds = g.binds!;
-    const have = new Set(binds.map((b) => b.sdl));
-    const todo = (scan?.keys ?? []).filter((k) => !have.has(k.sdl));
+    // Rows: every key the game uses, plus any key added by hand.
+    const rows = new Map<number, string>();
+    for (const k of scan?.keys ?? []) rows.set(k.sdl, tidy(k.where[0] ?? ""));
+    for (const b of binds) if (!rows.has(b.sdl)) rows.set(b.sdl, b.name ?? "");
     const usedPads = new Set(binds.map((b) => b.pad).filter((p) => p !== undefined));
-    let h = "";
-    h += `<p class="soft">On a keyboard, a game's own keys already work. Add them here to give them a different keyboard key, a controller button, or an on-screen button for phones.</p>`;
-    if (scan?.controlsMenu)
-      h += `<p class="tip">This game has its own controls screen, usually under Options. Keys you change there work here too. Add them below so controllers and phones can reach them.</p>`;
-    h += `<h3>Keys this game uses</h3>`;
-    if (!scan) h += `<p class="soft">The game's scripts couldn't be read, so add keys by hand below.</p>`;
-    else if (!scan.keys.length) h += `<p class="soft">No extra keys found in its ${scan.scripts} scripts. The usual buttons cover it. You can still add a key below.</p>`;
-    else if (!todo.length) h += `<p class="soft">All of them are set up below.</p>`;
+    let h = `<p class="soft">Some games use extra keys for features. Choose how to press them with a controller or on a phone. On a keyboard they already work.</p>`;
+    if (scan?.controlsMenu) h += `<p class="tip">This game also has its own controls screen in its Options menu.</p>`;
+    if (!rows.size) h += `<p class="empty">No extra keys needed. The normal buttons cover everything in this game.</p>`;
     else {
-      h += `<div class="chips">` + todo.map((k) => `<button class="chip" data-add="${k.sdl}"><b>${esc(keyLabel(k.sdl))}</b> <span>${esc(k.where.map(tidy).join(", "))}</span> +</button>`).join("") + `</div>`;
-      if (todo.length > 1) h += `<button class="btn" data-addall>Add all ${todo.length}</button>`;
+      h += `<div class="krows">`;
+      for (const [sdl, what] of rows) {
+        const b = binds.find((x) => x.sdl === sdl);
+        h += `<div class="krow" data-sdl="${sdl}">
+          <span class="gk">${esc(keyLabel(sdl))}</span>
+          <span class="what">${esc(what || "Extra key")}</span>
+          <select class="padsel" aria-label="Controller button for ${esc(keyLabel(sdl))}"><option value="">No controller button</option>${PAD_BUTTONS.map((p) => `<option value="${p.index}" ${b?.pad === p.index ? "selected" : ""} ${usedPads.has(p.index) && b?.pad !== p.index ? "disabled" : ""}>${esc(PAD_SHORT[p.index] ?? p.label)}</option>`).join("")}</select>
+          <label class="ck"><input type="checkbox" class="touch" ${b?.touch ? "checked" : ""}> On screen</label>
+        </div>`;
+      }
+      h += `</div>`;
     }
-    h += `<h3>Your buttons</h3>`;
-    if (!binds.length) h += `<p class="soft">None yet.</p>`;
-    for (const [i, b] of binds.entries()) {
-      const k = keyLabel(b.sdl);
-      h += `<div class="bind" data-i="${i}">
-        <div class="brow"><span class="gk">${esc(k)}</span>
-          <input class="bname" placeholder="What it does (optional)" value="${esc(b.name ?? "")}" maxlength="24">
-          <button class="x" data-del title="Remove">✕</button></div>
-        <div class="brow">
-          <label>Keyboard <button class="btn kb">${b.kb && b.kb !== keyBySdl.get(b.sdl)?.code ? esc(keyByCode.get(b.kb)?.label ?? b.kb) : "Same key (" + esc(k) + ")"}</button></label>
-          <label>Controller <select class="padsel"><option value="">None</option>${PAD_BUTTONS.map((p) => `<option value="${p.index}" ${b.pad === p.index ? "selected" : ""} ${usedPads.has(p.index) && b.pad !== p.index ? "disabled" : ""}>${esc(p.label)}</option>`).join("")}</select></label>
-          <label class="ck"><input type="checkbox" class="touch" ${b.touch ? "checked" : ""}> On screen</label>
-        </div></div>`;
-    }
-    h += `<div class="brow addrow"><select class="addkey"><option value="">Add another key…</option>${ALL_KEYS.filter((k) => !have.has(k.sdl)).map((k) => `<option value="${k.sdl}">${esc(k.label)}</option>`).join("")}</select></div>`;
-    h += `<p class="soft small">A controller button you pick stops doing its usual job in this game, so one press doesn't do two things.</p>`;
+    h += `<details class="more"><summary>Add a key that's missing</summary>
+      <select class="addkey"><option value="">Choose a key…</option>${ALL_KEYS.filter((k) => !rows.has(k.sdl)).map((k) => `<option value="${k.sdl}">${esc(k.label)}</option>`).join("")}</select></details>`;
     body.innerHTML = h;
 
-    const nameFor = (sdl: number) => scan?.keys.find((k) => k.sdl === sdl)?.where[0] && tidy(scan!.keys.find((k) => k.sdl === sdl)!.where[0]).slice(0, 24);
-    const addKey = (sdl: number) => binds.push({ sdl, name: nameFor(sdl), touch: true });
-    for (const c of body.querySelectorAll<HTMLElement>("[data-add]")) c.onclick = () => { addKey(+c.dataset.add!); onChange(); draw(); };
-    body.querySelector<HTMLElement>("[data-addall]")?.addEventListener("click", () => { todo.forEach((k) => addKey(k.sdl)); onChange(); draw(); });
-    body.querySelector<HTMLSelectElement>(".addkey")!.onchange = (e) => {
-      const v = (e.target as HTMLSelectElement).value;
-      if (v) { binds.push({ sdl: +v, touch: true }); onChange(); draw(); }
+    const update = (sdl: number, change: Partial<Bind>) => {
+      let b = binds.find((x) => x.sdl === sdl);
+      if (!b) {
+        b = { sdl, name: rows.get(sdl) || undefined, touch: false };
+        binds.push(b);
+      }
+      Object.assign(b, change);
+      // A key with nothing set is simply not listed as a button.
+      if (b.pad === undefined && !b.touch && !b.kb) binds.splice(binds.indexOf(b), 1);
+      onChange();
+      draw();
     };
-    for (const row of body.querySelectorAll<HTMLElement>(".bind")) {
-      const b = binds[+row.dataset.i!];
-      row.querySelector<HTMLInputElement>(".bname")!.oninput = (e) => { b.name = (e.target as HTMLInputElement).value; onChange(); };
-      row.querySelector<HTMLElement>("[data-del]")!.onclick = () => { binds.splice(binds.indexOf(b), 1); onChange(); draw(); };
+    for (const row of body.querySelectorAll<HTMLElement>(".krow")) {
+      const sdl = +row.dataset.sdl!;
       row.querySelector<HTMLSelectElement>(".padsel")!.onchange = (e) => {
         const v = (e.target as HTMLSelectElement).value;
-        b.pad = v === "" ? undefined : +v;
-        onChange();
-        draw();
+        update(sdl, { pad: v === "" ? undefined : +v });
       };
-      row.querySelector<HTMLInputElement>(".touch")!.onchange = (e) => { b.touch = (e.target as HTMLInputElement).checked; onChange(); };
-      const kbBtn = row.querySelector<HTMLButtonElement>(".kb")!;
-      kbBtn.onclick = () => {
-        stopCapture();
-        kbBtn.textContent = "Press a key… (Esc: same key)";
-        capturing = (e: KeyboardEvent) => {
-          e.preventDefault();
-          e.stopPropagation();
-          b.kb = e.code === "Escape" ? undefined : e.code;
-          onChange();
-          draw();
-        };
-        window.addEventListener("keydown", capturing, true);
-      };
+      row.querySelector<HTMLInputElement>(".touch")!.onchange = (e) => update(sdl, { touch: (e.target as HTMLInputElement).checked });
     }
+    body.querySelector<HTMLSelectElement>(".addkey")!.onchange = (e) => {
+      const v = (e.target as HTMLSelectElement).value;
+      if (v) update(+v, { touch: true });
+    };
   };
   draw();
 };
