@@ -21,6 +21,8 @@ vm.runInNewContext(code, ctx);
 const { GAMES, TESTED, ART } = ctx.result;
 
 const site = "https://wiczyyy.github.io/fandex/";
+// Backup addresses of this list, for the app to remember (see Catalog.kt).
+const MIRRORS = [];
 const url = (id, f) => (/^https?:/.test(f) ? f : `${site}art/${id}/${f}`);
 const games = GAMES.filter((g) => g.engine !== "Web").map((g) => ({
   id: g.id, name: g.name, by: g.by, engine: g.engine, status: g.status, ver: g.ver,
@@ -33,5 +35,5 @@ const games = GAMES.filter((g) => g.engine !== "Web").map((g) => ({
   shots: (ART[g.id]?.shots || []).slice(0, 4).map((f) => url(g.id, f)),
 }));
 mkdirSync(new URL("../dist/", import.meta.url), { recursive: true });
-writeFileSync(new URL("../dist/catalog.json", import.meta.url), JSON.stringify({ version: 1, made: new Date().toISOString(), games }));
+writeFileSync(new URL("../dist/catalog.json", import.meta.url), JSON.stringify({ version: 1, made: new Date().toISOString(), mirrors: MIRRORS, games }));
 console.log(`catalog.json: ${games.length} games`);

@@ -62,16 +62,37 @@ object Catalog {
     fun cached(ctx: Context): List<CatGame> =
         runCatching { parse(cacheFile(ctx).readText()) }.getOrDefault(emptyList())
 
-    // Fetch the latest list from the website and keep a copy.
-    fun fetch(ctx: Context): List<CatGame>? = runCatching {
-        val c = URL(URL_LIST).openConnection() as HttpURLConnection
-        c.connectTimeout = 10_000
-        c.readTimeout = 20_000
-        val text = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-        val list = parse(text)
-        cacheFile(ctx).writeText(text)
-        list
-    }.getOrNull()
+    // Backup copies of the list. The list itself names its backups ("mirrors"),
+    // and the app remembers them, so if the main website ever goes away the app
+    // keeps finding the list at a backup address.
+    private val BUILT_IN_MIRRORS = listOf<String>()
+    private fun mirrorFile(ctx: Context) = File(ctx.filesDir, "catalog-mirrors.txt")
+
+    private fun addresses(ctx: Context): List<String> {
+        val saved = runCatching { mirrorFile(ctx).readLines() }.getOrDefault(emptyList())
+        return (listOf(URL_LIST) + BUILT_IN_MIRRORS + saved).map { it.trim() }.filter { it.startsWith("https://") }.distinct()
+    }
+
+    // Fetch the latest list (the website first, then any backup) and keep a copy.
+    fun fetch(ctx: Context): List<CatGame>? {
+        for (address in addresses(ctx)) {
+            val list = runCatching {
+                val c = URL(address).openConnection() as HttpURLConnection
+                c.connectTimeout = 10_000
+                c.readTimeout = 20_000
+                val text = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                val list = parse(text)
+                cacheFile(ctx).writeText(text)
+                runCatching {
+                    val m = JSONObject(text).optJSONArray("mirrors")
+                    if (m != null && m.length() > 0) mirrorFile(ctx).writeText((0 until m.length()).joinToString("\n") { m.getString(it) })
+                }
+                list
+            }.getOrNull()
+            if (list != null) return list
+        }
+        return null
+    }
 
     // ---- Cover pictures: memory and disk cache ----
     private val mem = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
