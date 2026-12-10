@@ -179,6 +179,7 @@ module Graphics
       if FanDex::MODE == "wide"
         FanDex.hook_map_scene
         FanDex.start_wide_mid_scene if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map) && FanDex.playing?
+        FanDex.check_wide_map
         FanDex.follow_camera
         FanDex.hook_battles
         FanDex.hook_menus
@@ -452,7 +453,7 @@ module FanDex
   end
 
   def self.start_wide
-    return if @wide_on || MODE != "wide"
+    return if @wide_on || @wide_failed || MODE != "wide"
     w, h = @base_size || [Graphics.width, Graphics.height]
     return if w * 9 >= h * 16 - 8 # already wide
     @wide_on = true
@@ -481,6 +482,33 @@ module FanDex
     end
   rescue StandardError => e
     log("Widescreen refresh skipped: #{e.class}")
+  end
+
+  # Some games draw their map at a fixed width of their own. If the map still
+  # doesn't fill the wider screen, go back to the game's shape (centred).
+  def self.check_wide_map
+    return unless @wide_on && !@wide_checked
+    sc = $scene
+    return unless defined?(::Scene_Map) && sc.is_a?(::Scene_Map)
+    ss = sc.instance_variable_get(:@spriteset)
+    return unless ss
+    vp = ss.instance_variable_get(:@viewport1)
+    return unless vp && vp.respond_to?(:rect)
+    @wide_checked = true
+    return if vp.rect.width >= Graphics.width - 8
+    log("Widescreen: this game's map stays #{vp.rect.width} wide; using its own shape")
+    @wide_on = false
+    @wide_failed = true
+    w, h = @base_size || [@original_width, Graphics.height]
+    Graphics.fandex_original_resize_screen(w, h)
+    widen_settings(Graphics.width, w) rescue nil
+    report_size(w, h)
+    if sc.respond_to?(:disposeSpritesets) && sc.respond_to?(:createSpritesets)
+      sc.disposeSpritesets
+      sc.createSpritesets
+    end
+  rescue StandardError => e
+    log("Widescreen check skipped: #{e.class}")
   end
 
   def self.hook_map_scene
