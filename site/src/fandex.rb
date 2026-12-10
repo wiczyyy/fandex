@@ -902,6 +902,36 @@ module FanDex
 end
 FanDex.fix_caller(true)
 
+# Downloads (mkxp-z's HTTPLite, used by games like Infinite Fusion to check
+# for updates and fetch sprites) aren't available here. Answer every request
+# as "no connection", so games carry on offline.
+unless defined?(::HTTPLite)
+  module HTTPLite
+    def self.fandex_offline(*_args)
+      r = { :status => 0, :body => "", :headers => {} }
+      r["status"] = 0
+      r["body"] = ""
+      r["headers"] = {}
+      r
+    end
+
+    class << self
+      %w[get post post_body post_json put delete].each do |name|
+        define_method(name) { |*a| fandex_offline(*a) }
+      end
+
+      def method_missing(_name, *a)
+        fandex_offline(*a)
+      end
+
+      def respond_to_missing?(*_a)
+        true
+      end
+    end
+  end
+  FanDex.log("Downloads answered offline (HTTPLite stand-in)")
+end
+
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
 # Windows calls some games make to find their own game window ("RGSS Player"),
