@@ -94,7 +94,28 @@ module FanDex
       center = ((new_width / 2) - (::Game_Map::TILE_WIDTH / 2)) * subpixels
       replace_const(::Game_Player, :SCREEN_CENTER_X, center)
     end
+    widen_class_viewports(old_width, new_width)
     log("Widescreen: #{old_width} -> #{new_width} pixels wide")
+  end
+
+  # Essentials v19+ makes the map's viewports once, when its scripts load
+  # (class variables such as Spriteset_Map's @@viewport1), at the normal width.
+  # Widen those too, or only the old 4:3 part of the map draws.
+  def self.widen_class_viewports(old_width, new_width)
+    %w[Spriteset_Map Spriteset_Global Scene_Map].each do |name|
+      next unless Object.const_defined?(name)
+      k = Object.const_get(name)
+      next unless k.respond_to?(:class_variables)
+      k.class_variables.each do |cv|
+        v = k.class_variable_get(cv)
+        next unless v.is_a?(::Viewport) && !(v.disposed? rescue false)
+        r = v.rect
+        next unless r.width == old_width
+        v.rect = ::Rect.new(r.x, r.y, new_width, r.height)
+      end
+    end
+  rescue StandardError => e
+    log("Widescreen viewports skipped: #{e.class}")
   end
 
   def self.wide_width(width, height)
@@ -500,6 +521,9 @@ module FanDex
     ss = sc.instance_variable_get(:@spriteset)
     return unless ss
     vp = ss.instance_variable_get(:@viewport1)
+    if vp.nil? && ss.class.class_variable_defined?(:@@viewport1)
+      vp = ss.class.class_variable_get(:@@viewport1)
+    end
     return unless vp && vp.respond_to?(:rect)
     @wide_checked = true
     return if vp.rect.width >= Graphics.width - 8
