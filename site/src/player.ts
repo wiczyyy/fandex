@@ -509,6 +509,7 @@ let playing = false;
 const QUIT_RE = /Unloading (game|core)|Content ran for a total of/i;
 // The game's real shape, reported by the compatibility script ("[FanDex] size 684x384").
 let gameRatio = 4 / 3;
+let lastEngineError = "";
 const addLog = (line: string) => {
   const m = /\[FanDex\] size (\d+)x(\d+)/.exec(line);
   if (m && +m[2] > 0) {
@@ -518,6 +519,16 @@ const addLog = (line: string) => {
   if (playing && QUIT_RE.test(line)) {
     playing = false;
     setTimeout(() => (location.href = "./play.html"), 300);
+  }
+  if (/\[libretro ERROR\]/.test(line)) lastEngineError = line.replace(/^.*\] /, "");
+  if (/Failed to load content/.test(line)) {
+    setTimeout(() => {
+      try {
+        loadText("The game couldn't start: " + (lastEngineError || "the engine couldn't open it") + ". Tap the ? button and copy the details for Claude.");
+        $("loading").hidden = false;
+        $("loading").querySelector(".spin")?.remove();
+      } catch { /* page changed */ }
+    }, 0);
   }
   log.push(`[${((performance.now() - pageStart) / 1000).toFixed(1)}s] ${line}`);
   if (log.length > 400) log.splice(0, log.length - 400);
@@ -794,6 +805,19 @@ const play = async (g: MyGame) => {
       g.cfgv = 1;
       save(games);
     }
+    // Check the game's stored package is really there before starting the engine.
+    let stored = -1;
+    try {
+      stored = (await (await (await opfsDir("games")).getFileHandle(g.id + ".mkxpz")).getFile()).size;
+    } catch (e) {
+      addLog("package: missing (" + String(e) + ")");
+    }
+    if (stored <= 0) {
+      loadText("This game's files are no longer saved in this browser (browser storage may have been cleared). Remove it from My games and add it again; your saves are kept separately.");
+      $("loading").querySelector(".spin")?.remove();
+      return;
+    }
+    addLog(`package: ${fmtSize(stored)} stored`);
     addLog(`game ${g.id} ${fmtSize(g.bytes)} screen=${g.screen} isolated=${crossOriginIsolated}`);
     // The engine needs the browser's isolated mode (for threads). The helper script
     // turns it on with one reload; if it still isn't on, say so instead of hanging.
