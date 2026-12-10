@@ -31,4 +31,30 @@ object Setup {
         val script = ctx.assets.open("fandex.rb").bufferedReader().readText().replace("%FANDEX_SCREEN%", screen)
         File(preload, "fandex.rb").writeText(script)
     }
+
+    // Games with huge sprite folders (Infinite Fusion and its relatives) take
+    // many minutes to index on Android storage. Games made for this engine use
+    // exact file names, so switch the index off in their own settings file.
+    private val hugeFolders = listOf("Graphics/CustomBattlers", "Graphics/Battlers/CustomBattlers")
+
+    fun fastStart(gameDir: File): Boolean {
+        if (hugeFolders.none { File(gameDir, it).isDirectory }) return false
+        val conf = File(gameDir, "mkxp.json")
+        if (!conf.isFile) return false
+        return runCatching {
+            val text = conf.readText()
+            val key = Regex("\"pathCache\"\\s*:\\s*(true|false)")
+            val updated = when {
+                key.containsMatchIn(text) -> key.replace(text, "\"pathCache\": false")
+                text.contains("{") -> text.replaceFirst("{", "{\n  \"pathCache\": false,")
+                else -> return@runCatching false
+            }
+            if (updated != text) {
+                val backup = File(gameDir, "mkxp.json.fandex-backup")
+                if (!backup.exists()) conf.copyTo(backup)
+                conf.writeText(updated)
+            }
+            true
+        }.getOrDefault(false)
+    }
 }

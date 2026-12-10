@@ -83,7 +83,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         })
 
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) { Setup.prepare(this@GameActivity, game.screen) }
+            withContext(Dispatchers.IO) {
+                Setup.prepare(this@GameActivity, game.screen)
+                Setup.fastStart(File(game.dir))
+            }
             startGame()
         }
     }
