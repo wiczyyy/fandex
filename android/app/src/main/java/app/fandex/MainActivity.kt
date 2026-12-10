@@ -263,7 +263,7 @@ class MainActivity : AppCompatActivity() {
 
     private var catalog: List<CatGame> = emptyList()
     private var query = ""
-    private val filters = HashSet<String>()
+    private val chipFilters = HashSet<String>()
     private lateinit var browseGrid: GridView
     private lateinit var browseNote: TextView
 
@@ -310,7 +310,7 @@ class MainActivity : AppCompatActivity() {
                 text = label; textSize = 12f
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 fun paint() {
-                    val on = key in filters
+                    val on = key in chipFilters
                     setTextColor(if (on) Color.parseColor("#8fe3d2") else soft)
                     background = GradientDrawable().apply {
                         cornerRadius = dp(14).toFloat()
@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 paint()
-                setOnClickListener { if (!filters.add(key)) filters.remove(key); paint(); showCatalog() }
+                setOnClickListener { if (!chipFilters.add(key)) chipFilters.remove(key); paint(); showCatalog() }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
         }
         box.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
@@ -342,10 +342,10 @@ class MainActivity : AppCompatActivity() {
         val recent = java.time.LocalDate.now().minusDays(60).toString()
         val shown = catalog.filter { g ->
             (query.isEmpty() || g.name.lowercase().contains(query) || g.by.lowercase().contains(query)) &&
-                ("tested" !in filters || g.tested?.first == "works") &&
-                ("plays" !in filters || g.plays) &&
-                ("complete" !in filters || g.status == "Complete") &&
-                ("recent" !in filters || (g.upd ?: "") >= recent)
+                ("tested" !in chipFilters || g.tested?.first == "works") &&
+                ("plays" !in chipFilters || g.plays) &&
+                ("complete" !in chipFilters || g.status == "Complete") &&
+                ("recent" !in chipFilters || (g.upd ?: "") >= recent)
         }.sortedWith(compareByDescending<CatGame> { it.tested?.first == "works" }.thenByDescending { it.upd ?: "" })
         browseNote.text = if (catalog.isEmpty()) "Loading games…" else "${shown.size} games"
         browseGrid.adapter = object : BaseAdapter() {
