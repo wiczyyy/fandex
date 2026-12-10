@@ -41,6 +41,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var started = false
     private var created = false
     private var fast = false
+    private lateinit var loading: TextView
+    private var attached = false
     private val held = HashSet<Int>()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -61,7 +63,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         CrashReport.gameStarted(this, game.title)
 
         frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        val loading = TextView(this).apply {
+        loading = TextView(this).apply {
             text = "Starting ${game.title}…"
             setTextColor(Color.rgb(200, 200, 210))
             textSize = 16f
@@ -76,7 +78,6 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
         lifecycleScope.launch {
             withContext(Dispatchers.IO) { Setup.prepare(this@GameActivity, game.screen) }
-            frame.removeView(loading)
             startGame()
         }
     }
@@ -107,8 +108,22 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
         frame.addView(surface, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         session.create(config)
-        session.attach(surface)
         created = true
+        // The engine reads the game's files before the first frame. For big games
+        // (thousands of pictures) that can take minutes. Show the game only once
+        // it has loaded, so the screen keeps responding meanwhile.
+        lifecycleScope.launch {
+            val slow = launch {
+                kotlinx.coroutines.delay(6000)
+                loading.text = "Loading ${game.title}…\n\nBig games can take a few minutes the first time."
+            }
+            runCatching { session.getControllers() }
+            slow.cancel()
+            if (isFinishing || isDestroyed) return@launch
+            session.attach(surface)
+            attached = true
+            frame.removeView(loading)
+        }
         lifecycleScope.launch {
             session.errors.collect { err ->
                 CrashReport.note(this@GameActivity, "${game.title}: " + android.util.Log.getStackTraceString(err))
@@ -140,7 +155,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     override fun onDestroy() {
         if (created) {
             (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(this)
-            session.detach()
+            if (attached) session.detach()
             session.destroy()
             CrashReport.gameEnded(this)
         }
