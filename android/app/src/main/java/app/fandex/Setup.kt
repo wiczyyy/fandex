@@ -37,10 +37,17 @@ object Setup {
     // exact file names, so switch the index off in their own settings file.
     private val hugeFolders = listOf("Graphics/CustomBattlers", "Graphics/Battlers/CustomBattlers", "Graphics/Battlers/spritesheets", "Graphics/Battlers/special")
 
+    var lastFastStart = "not run"
+
+    private fun note(msg: String) {
+        lastFastStart = msg
+        android.util.Log.i("FanDex", "fast start: $msg")
+    }
+
     fun fastStart(gameDir: File): Boolean {
         val huge = hugeFolders.firstOrNull { File(gameDir, it).isDirectory }
         if (huge == null) {
-            android.util.Log.i("FanDex", "fast start: not needed (no huge sprite folder in ${gameDir.name})")
+            note("not needed (no huge sprite folder in ${gameDir.name}; has Graphics: ${File(gameDir, "Graphics").list()?.take(12)?.joinToString(",")})")
             return false
         }
         val conf = File(gameDir, "mkxp.json")
@@ -49,7 +56,7 @@ object Setup {
                 // No settings file: make one with the same old-Ruby mode the engine
                 // uses for games without one, plus the faster start.
                 conf.writeText("{\n  \"pathCache\": false,\n  \"syntaxTransform\": 2\n}\n")
-                android.util.Log.i("FanDex", "fast start: created mkxp.json ($huge)")
+                note("created mkxp.json ($huge)")
                 return@runCatching true
             }
             val text = conf.readText()
@@ -67,10 +74,11 @@ object Setup {
                 if (!backup.exists()) conf.copyTo(backup)
                 conf.writeText(updated)
             }
-            android.util.Log.i("FanDex", "fast start: file index off ($huge)")
+            val check = conf.readText().lines().filter { it.contains("pathCache") }.joinToString(" | ") { it.trim() }
+            note("file index off ($huge); settings now: $check")
             true
         }.getOrElse { e ->
-            android.util.Log.w("FanDex", "fast start failed: $e")
+            note("failed: $e")
             false
         }
     }

@@ -53,6 +53,8 @@ object CrashReport {
     }
 
     // From the in-game menu: what the engine is doing right now, no crash needed.
+    var loadingShown = false
+
     fun copyNow(ctx: Context, title: String) {
         val log = runCatching {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "5000"))
@@ -68,7 +70,10 @@ object CrashReport {
         val report = buildString {
             append("FanDex ${runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()}")
             append(" · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n")
-            append("Game: $title (report from menu, $mem)\n\nLog:\n$log\n")
+            append("Game: $title (report from menu, $mem)\n")
+            append("Fast start: ${Setup.lastFastStart}\n")
+            append("Loading screen still up: ${loadingShown}\n")
+            append("\nLog:\n${log.ifBlank { "(the app couldn't read its log)" }}\n")
         }
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("FanDex report", report))

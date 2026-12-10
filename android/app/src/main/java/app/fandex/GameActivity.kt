@@ -126,7 +126,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 kotlinx.coroutines.delay(6000)
                 loading.text = "Loading ${game.title}…\n\nBig games can take a few minutes the first time."
             }
+            CrashReport.loadingShown = true
             runCatching { session.getControllers() }
+            CrashReport.loadingShown = false
             slow.cancel()
             if (isFinishing || isDestroyed) return@launch
             session.attach(surface)
