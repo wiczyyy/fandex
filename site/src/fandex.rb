@@ -331,6 +331,49 @@ class << Dir
   end
 end
 
+# Fix 6: stand-ins for Ruby 1.8 commands that old games use and newer Ruby
+# removed. Only added when missing, so nothing a game defines is replaced.
+class Thread
+  class << self
+    unless method_defined?(:critical)
+      def critical
+        @fandex_critical || false
+      end
+    end
+    unless method_defined?(:critical=)
+      def critical=(value)
+        @fandex_critical = value
+      end
+    end
+  end
+end
+
+class Hash
+  alias_method :index, :key unless method_defined?(:index)
+end
+
+class String
+  unless method_defined?(:each)
+    def each(*args, &block)
+      each_line(*args, &block)
+    end
+  end
+end
+
+class Array
+  unless method_defined?(:nitems)
+    def nitems
+      count { |x| !x.nil? }
+    end
+  end
+  unless method_defined?(:indexes)
+    def indexes(*idx)
+      idx.map { |i| self[i] }
+    end
+    alias_method :indices, :indexes unless method_defined?(:indices)
+  end
+end
+
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
 # Windows calls some games make to find their own game window ("RGSS Player"),
