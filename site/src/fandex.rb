@@ -709,6 +709,32 @@ if defined?(::Zlib::Deflate)
   end
 end
 
+# Tracer, part 2: oversized-image steps (Essentials TilesetWrapper), with a
+# "done" line after each so the step that crashes is the last one without it.
+class Bitmap
+  if method_defined?(:blt)
+    alias_method :fandex_trace_blt, :blt
+    def blt(x, y, src, rect, *rest)
+      big = (src.respond_to?(:mega?) && src.mega?) rescue false
+      FanDex.trace("Bitmap#blt from mega", "#{FanDex.trace_size(src)} rect #{rect.x},#{rect.y},#{rect.width},#{rect.height} into #{FanDex.trace_size(self)}") if big
+      r = fandex_trace_blt(x, y, src, rect, *rest)
+      FanDex.trace("Bitmap#blt from mega done") if big
+      r
+    end
+  end
+end
+
+class << Bitmap
+  alias_method :fandex_trace_new, :new
+  def new(*a, &b)
+    big = a.length >= 2 && a[0].is_a?(Integer) && (a[0] * a[1] >= 4_000_000)
+    FanDex.trace("Bitmap.new big", "#{a[0]}x#{a[1]}") if big
+    r = fandex_trace_new(*a, &b)
+    FanDex.trace("Bitmap.new big done") if big
+    r
+  end
+end
+
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
 # Windows calls some games make to find their own game window ("RGSS Player"),
