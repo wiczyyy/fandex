@@ -1,0 +1,12 @@
+diff --git a/binding-sandbox/wasm-rt.cpp b/binding-sandbox/wasm-rt.cpp
+index 4ea2f88..0536137 100644
+--- a/binding-sandbox/wasm-rt.cpp
++++ b/binding-sandbox/wasm-rt.cpp
+@@ -152,6 +152,7 @@ extern "C" uint32_t wasm_rt_grow_memory(wasm_rt_memory_t *memory, uint32_t pages
+         LOG_PRINTF(RETRO_LOG_DEBUG, "VM memory reallocation changed memory capacity from %llu bytes to %llu bytes\n", (unsigned long long)memory->capacity, (unsigned long long)new_capacity);
+         uint8_t *new_private_data = (uint8_t *)std::realloc(memory->private_data, new_capacity);
+         if (new_private_data == nullptr) {
++            LOG_PRINTF(RETRO_LOG_ERROR, "[FanDex] Game memory could not grow from %llu to %llu bytes\n", (unsigned long long)memory->capacity, (unsigned long long)new_capacity);
+             return -1;
+         }
+ #ifdef MKXPZ_BIG_ENDIAN
