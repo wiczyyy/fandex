@@ -30,7 +30,7 @@
    COLOUR white ground, ink #14121a, one red #c8243a for actions, quiet greys; night #0f0e13
    TYPE Inter Tight 800 for titles, Inter for everything else
    LAYOUT slim top bar; intro with search and tallies; sidebar + grid; how-it-works band; footer */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0e13);--ink:light-dark(#14121a,#f1eff5);--soft:light-dark(#5f5a68,#a9a3b3);--line:light-dark(#e7e4ec,#26232d);--panel:light-dark(#f7f6f9,#17151c);--card:light-dark(#ffffff,#16141b);--red:#c8243a;--ok:#16884e;--warn:#b86b00;--link:light-dark(#1d4fc0,#93b2ff)}
+:root{color-scheme:light dark;--alt:light-dark(#f1eef6,#1c1a23);--bg:light-dark(#ffffff,#0f0e13);--ink:light-dark(#14121a,#f1eff5);--soft:light-dark(#5f5a68,#a9a3b3);--line:light-dark(#e7e4ec,#26232d);--panel:light-dark(#f7f6f9,#17151c);--card:light-dark(#ffffff,#16141b);--red:#c8243a;--ok:#16884e;--warn:#b86b00;--link:light-dark(#1d4fc0,#93b2ff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -158,7 +158,7 @@ button,input,select{font:inherit;color:inherit}
 </style>
 <main class="wrap lib" id="library">
  <aside class="side" id="side" aria-label="Filters">
-  <div><h3>Play</h3><label class="opt"><input type="checkbox" id="onlyBrowser">Plays in your browser<small id="brN"></small></label></div>
+  <div><h3>Play</h3><label class="opt"><input type="checkbox" id="onlyBrowser">Plays in the FanDex player<small id="brN"></small></label></div>
   <div><h3>Status</h3><div id="fStatus"></div></div>
   <div><h3>Runs on</h3><div id="fPlat"></div></div>
   <div><h3>Engine</h3><div id="fEng"></div></div>
@@ -177,6 +177,7 @@ button,input,select{font:inherit;color:inherit}
   <div class="grid" id="grid"></div>
  </div>
 </main>
+<section class="websec" aria-labelledby="railT"><div class="wrap" id="rail"></div></section>
 
 <style>
 .how{background:var(--panel);border-block:1px solid var(--line)}
@@ -246,14 +247,25 @@ dd{margin:0;font-weight:500;font-size:15px}
 .res.no{color:var(--warn)}
 .src{font-size:13px;color:var(--soft)}
 @media(max-width:560px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.pi{position:relative;width:100%;height:100%}.pi>svg{display:block;width:100%;height:100%}.cv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:#111;image-rendering:pixelated}
+.pi{position:relative;width:100%;height:100%}.pi>svg{display:block;width:100%;height:100%}.cv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;image-rendering:pixelated}
 .cv.ct{object-fit:contain;background:#16141c;padding:8%;box-sizing:border-box;image-rendering:auto}
 .credit{font-size:12.5px;color:var(--soft);margin:10px 0 0}.credit a{color:inherit}
 .shots:empty{display:none}.shots{display:flex;gap:8px;overflow-x:auto;margin:0 0 14px}.shots img{height:130px;border-radius:8px;flex:none}
-.shelf{margin:0 0 30px}.shelf[hidden]{display:none}
-.shead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}.shead h2{margin:0}
-.shelf h3{font-size:15px;margin:16px 0 10px}.shelf h3 small{font-weight:400;color:var(--soft);margin-left:6px}
-.srow{display:grid;grid-auto-flow:column;grid-auto-columns:210px;gap:14px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x mandatory}.srow>.tile{scroll-snap-align:start}
+.websec{padding:8px 0 48px}.websec h2{font-size:22px;margin:0 0 4px}.rail h2{font-size:18px;margin:4px 0 2px}.rs{font-size:13px;color:var(--soft);margin:0 0 12px}
+.rlist{display:grid;gap:6px}
+.rlist{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}#rail{border-top:1px solid var(--line);padding-top:28px}
+.ritem{display:flex;align-items:center;gap:6px;border-radius:10px;padding:4px;background:var(--card)}.ritem:nth-child(even){background:var(--alt)}
+.ritem .mini{flex:1;min-width:0}
+.rgo{font-size:13px;font-weight:600;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:6px 9px;white-space:nowrap;background:var(--card)}.rgo:hover{border-color:var(--ink)}
+.mini{display:flex;align-items:center;gap:10px;border:0;background:none;padding:2px;text-align:left;cursor:pointer;color:var(--ink);font:inherit;min-width:0}
+.mt{flex:none;width:56px;height:36px;border-radius:7px;overflow:hidden;display:block}.mt svg,.mt .pi,.mt img{width:100%;height:100%;display:block}.mt text{display:none}
+.mn{min-width:0;display:grid}.mn b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mn small{font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shelf{margin:0 0 22px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel)}
+.shelf .shead{margin:0 0 8px;font-size:14px}.shelf .shead small{color:var(--soft);margin-left:6px}
+.lnk{border:0;background:none;color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.mrow{display:grid;grid-auto-flow:column;grid-auto-columns:200px;gap:8px;overflow-x:auto;padding-bottom:4px}
+.mrow .mini{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:5px}.mrow .mini:hover{border-color:var(--ink)}
+.grid:not(.list)>.tile:nth-child(even),.grid.list>.row:nth-child(even){background:var(--alt)}
 .tchip{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;margin:0 0 8px;background:#e6f4ec;color:#16703f}.tchip.issues{background:#fdf0e1;color:#8a4b08}
 .dt{display:block;font-size:12.5px;color:var(--soft);margin:-4px 0 8px}
 </style>
@@ -350,8 +362,11 @@ const VER={"hero-legacy": "3.1 (Challenge 1.0.1)", "eternal-emerald": "2.4.2", "
 const UPD={"miragea": "2026-11-04", "citrus-orange": "2026-11-25", "cryptids": "2026-12-02", "hero-legacy": "2026-10-28", "eternal-emerald": "2026-09-25", "plague-heart": "2026-05-07", "hydro-bliss": "2026-09-09", "dark-rising": "2026-10-04", "solar-eclipse": "2026-12-02", "necrozma-rising": "2026-10-30", "farmville": "2022-06-14", "sunday": "2026-10-30", "resolute": "2026-07-22", "tempered": "2026-09-06", "paradise": "2026-08-17", "snowlight": "2026-06-22", "megatournament": "2026-11-17", "scorpio": "2026-10-15", "lethalmon": "2026-07-18", "vanguard": "2026-10-07", "sharp-smooth": "2026-11-24", "kiki-bouba": "2026-11-29", "unchained": "2026-11-15", "plasma": "2026-09-07", "adventure": "2026-07-06", "plastic-pyrite": "2026-10-09", "repudiation": "2026-03-15", "conviction": "2026-09-17", "lost-world": "2026-07-03", "chaos-origins": "2026-11-16", "extreme-epsilon": "2026-01-20", "compact": "2026-11-15", "fire-ash": "2026-08-08", "alden": "2025-11-06", "awakening": "2025-04-16", "flux": "2025-12-21", "xenoverse": "2022-05-19", "hollow-woods": "2026-08-20", "soulstones-2": "2026-09-23", "eon-guardians": "2025-07-30", "otherside": "2026-10-31", "gs-vitro": "2026-10-30", "reborn": "2022-05-20"};
 const REL={"reborn": "2012-09-29", "rejuvenation": "2014-08-15", "uranium": "2016-08-06", "infinite-fusion": "2015", "hero-legacy": "2025-10-12p", "survivor-burst": "2026-08-23p", "eternal-emerald": "2022-03-10p", "plague-heart": "2025-08-30p", "hydro-bliss": "2025-09-26p", "dark-rising": "2026-08-05", "solar-eclipse": "2026-04-24", "necrozma-rising": "2026-09-15p", "farmville": "2022-06-13p", "sunday": "2019-04-22", "resolute": "2026-07-06p", "tempered": "2026-08-04p", "paradise": "2026-08-11p", "snowlight": "2025-12-26p", "megatournament": "2026-11-11p", "scorpio": "2026-08-16", "lethalmon": "2026-05-20", "cryptids": "2026-09-28p", "vanguard": "2020-11-30p", "sharp-smooth": "2025-02-24p", "kiki-bouba": "2026-04-21p", "unchained": "2026-10-31", "plasma": "2024-10-15", "adventure": "2026-04-12p", "plastic-pyrite": "2026-07-01p", "citrus-orange": "2025-11-03", "repudiation": "2025-04-26p", "miragea": "2025-05-10p", "conviction": "2026-05-23p", "lost-world": "2025-02-23p", "chaos-origins": "2025-08-09", "extreme-epsilon": "2026-01-19p", "compact": "2026-11-15", "fire-ash": "2026-05-09p", "alden": "2024-06-11p", "xenoverse": "2021-02-10p", "flux": "2021-08-07p", "awakening": "2025-04-16", "keishou": "2023-11-09p", "hollow-woods": "2024-01-21p", "soulstones-2": "2023-09-19p", "eon-guardians": "2024-04-15p", "chaos-vesita": "2023-02-17", "anil": "2023-03-23", "gadir-deluxe": "2025-12-12", "nova": "2026-06-20", "showdown": "2011", "pokeclicker": "2016", "fan-dungeon": "2020-07-12", "karpe-diem": "2024-08-03", "pokemon-overlord": "2025-12-29p", "poke-merge": "2021-09"};
 for(const g of GAMES){if(DL[g.id])g.dl=DL[g.id];if(VER[g.id])g.ver=VER[g.id];if(UPD[g.id])g.upd=UPD[g.id];if(REL[g.id]){g.rel=REL[g.id].replace("p","");g.relPosted=REL[g.id].endsWith("p");}if(g.id==='insurgence'&&!g.plat.includes('Linux'))g.plat.push('Linux');if(g.id==='sunday')g.plat=['Windows','Mac','Linux','Android'];}
+// Web games live in their own section at the bottom, apart from the catalog.
+const WEBG=GAMES.filter(g=>g.engine=="Web");for(const g of WEBG)GAMES.splice(GAMES.indexOf(g),1);
+const ALLG=[...GAMES,...WEBG];
 const STATUS=["Complete","Playable"];
-const PLAT=["Windows","Mac","Linux","Android","Web"];
+const PLAT=["Windows","Mac","Linux","Android"];
 const FEAT=[...new Set(GAMES.flatMap(g=>g.feat))].sort();
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -367,7 +382,7 @@ const st={q:"",status:new Set(),plat:new Set(),feat:new Set(),eng:new Set(),only
 const engOf=g=>/Essentials/.test(g.engine||"")?"Pokémon Essentials":(g.engine&&!/^not listed/i.test(g.engine)?g.engine:"Not listed");
 const ENG=[...new Set(GAMES.map(engOf))].sort((a,b)=>(b=="Pokémon Essentials")-(a=="Pokémon Essentials")||(a=="Not listed")-(b=="Not listed")||a.localeCompare(b));
 // The browser player runs Essentials (RPG Maker XP) games; Pokémon SDK is a different engine.
-const browserOk=g=>INSTANT.has(g.id)||g.engine=="Web"||/Essentials/.test(g.engine||"");
+const browserOk=g=>INSTANT.has(g.id)||/Essentials/.test(g.engine||"");
 // Games tried in the FanDex player. "works" or "issues", plus a short note.
 const TESTED={"miragea":["works","Plays well, with saves and widescreen. It's a big game, so the first start takes about 2 minutes."]};
 const testedOk=g=>!!(TESTED[g.id]&&TESTED[g.id][0]=="works");
@@ -378,7 +393,7 @@ const SORTS=[
  ["featured","Featured","M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",(a,b)=>ORDER.get(a.id)-ORDER.get(b.id)],
  ["ver","Recently updated","M20 11a8 8 0 1 1-2.3-5.7M20 4v5h-5",(a,b)=>(b.upd||"").localeCompare(a.upd||"")],
  ["new","Newest releases","M12 3v18M5 10l7-7 7 7",(a,b)=>(b.rel||"").localeCompare(a.rel||"")],
- ["browser","Plays in your browser","M4 5h16v11H4zM9 20h6M12 16v4",(a,b)=>browserOk(b)-browserOk(a)||INSTANT.has(b.id)-INSTANT.has(a.id)],
+ ["browser","Plays in the FanDex player","M4 5h16v11H4zM9 20h6M12 16v4",(a,b)=>browserOk(b)-browserOk(a)||INSTANT.has(b.id)-INSTANT.has(a.id)],
  ["status","Complete first","M5 12l5 5L20 7",(a,b)=>STATUS.indexOf(a.status)-STATUS.indexOf(b.status)],
  ["follow","Following first","M6 3h12v18l-6-4-6 4z",(a,b)=>fol.has(b.id)-fol.has(a.id)],
  ["name","A–Z","M4 18 8 6l4 12M5.5 14h5M14 6h6l-6 12h6",(a,b)=>a.name.localeCompare(b.name)],
@@ -777,9 +792,9 @@ const tileHtml=g=>`<article class="tile" data-id="${g.id}" tabindex="0" aria-lab
 // Compact list row: small picture, name and maker, one-line blurb, feature chips; status, version and platform on the right.
 const rowHtml=g=>`<article class="row" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
   <div class="rp">${plate(g)}</div>
-  <div class="rm"><div class="rn"><b>${esc(g.name)}</b> <span class="by">by ${esc(g.by)}</span></div><span class="ms st ${stc(g.status)}">${INSTANT.has(g.id)?"Play instantly":browserOk(g)?"Plays in browser":esc(g.status)} · ${esc(g.ver)}</span><p>${esc(g.blurb)}</p>${dates(g)?`<span class="dt">${dates(g)}</span>`:""}
+  <div class="rm"><div class="rn"><b>${esc(g.name)}</b> <span class="by">by ${esc(g.by)}</span></div><span class="ms st ${stc(g.status)}">${INSTANT.has(g.id)?"Play instantly":browserOk(g)?"Plays in FanDex":esc(g.status)} · ${esc(g.ver)}</span><p>${esc(g.blurb)}</p>${dates(g)?`<span class="dt">${dates(g)}</span>`:""}
    ${g.feat.length?`<div class="rc">${g.feat.slice(0,4).map(f=>`<span>${esc(f)}</span>`).join("")}</div>`:""}</div>
-  <div class="rr"><span class="st ${stc(g.status)}">${INSTANT.has(g.id)?"Play instantly":browserOk(g)?"Plays in browser":esc(g.status)}</span><span class="v">${esc(g.ver)}</span><span class="pl">${esc(g.plat.slice(0,2).join(", "))}</span>
+  <div class="rr"><span class="st ${stc(g.status)}">${INSTANT.has(g.id)?"Play instantly":browserOk(g)?"Plays in FanDex":esc(g.status)}</span><span class="v">${esc(g.ver)}</span><span class="pl">${esc(g.plat.slice(0,2).join(", "))}</span>
    <button class="fol sm" data-f="${g.id}" aria-pressed="${fol.has(g.id)}" aria-label="Follow ${esc(g.name)}">${star}</button></div></article>`;
 const render=()=>{
  document.getElementById("folN").textContent=fol.size||"";
@@ -790,13 +805,13 @@ const render=()=>{
  const any=st.q||st.status.size||st.plat.size||st.feat.size||st.eng.size||st.browser;
  document.getElementById("ttl").textContent=st.only?"Following":any?"Results":"All games";
  const shelf=document.getElementById("shelf");shelf.hidden=!!(any||st.only);
+ const mini=g=>`<button class="mini" data-id="${g.id}" type="button"><span class="mt">${plate(g)}</span><span class="mn"><b>${esc(g.name)}</b><small>${testedOk(g)?"✓ Tested":esc(g.by)}</small></span></button>`;
  if(!shelf.hidden){
-  const web=GAMES.filter(g=>g.engine=="Web").sort((a,b)=>!!ART[b.id]-!!ART[a.id]||a.name.localeCompare(b.name));
-  const pl=GAMES.filter(g=>g.engine!="Web"&&browserOk(g)).sort((a,b)=>INSTANT.has(b.id)-INSTANT.has(a.id)||testedOk(b)-testedOk(a)||!!ART[b.id]-!!ART[a.id]||(b.upd||"").localeCompare(a.upd||"")).slice(0,12);
-  shelf.innerHTML=`<div class="shead"><h2 id="shelfT">Play in your browser</h2><button class="btn" id="seeBrowser">See all ${GAMES.filter(browserOk).length}</button></div>
-  <h3>Play now on the web <small>Nothing to download</small></h3><div class="srow">${web.map(tileHtml).join("")}</div>
-  <h3>Load into the FanDex player <small>Download the game, then add it here</small></h3><div class="srow">${pl.map(tileHtml).join("")}</div>`;
+  const pl=GAMES.filter(g=>g.engine!="Web"&&browserOk(g)).sort((a,b)=>INSTANT.has(b.id)-INSTANT.has(a.id)||testedOk(b)-testedOk(a)||!!ART[b.id]-!!ART[a.id]||(b.upd||"").localeCompare(a.upd||"")).slice(0,14);
+  shelf.innerHTML=`<div class="shead"><span id="shelfT"><b>Load into the FanDex player</b> <small>Download a game, then add it in My games</small></span><button class="lnk" id="seeBrowser" type="button">See all ${GAMES.filter(g=>g.engine!="Web"&&browserOk(g)).length}</button></div><div class="mrow">${pl.map(mini).join("")}</div>`;
  }
+ const web=WEBG.slice().sort((a,b)=>!!ART[b.id]-!!ART[a.id]||a.name.localeCompare(b.name));
+ document.getElementById("rail").innerHTML=`<h2 id="railT">Web games</h2><p class="rs">Fan games that run on their own websites, not in the FanDex player. Nothing to download.</p><div class="rlist">${web.map(g=>`<div class="ritem">${mini(g)}<a class="rgo" href="${esc(g.link)}" target="_blank" rel="noopener" aria-label="Play ${esc(g.name)} on its website">Play ↗</a></div>`).join("")}</div>`;
  document.getElementById("count").textContent=list.length+" of "+GAMES.length;
  const grid=document.getElementById("grid");
  grid.classList.toggle("list",st.view=="list");
@@ -828,7 +843,7 @@ const loadUrl=()=>{
  if(p.get("browser")){st.browser=true;document.getElementById("onlyBrowser").checked=true}
  if(p.get("following")){st.only=true;document.getElementById("onlyFol").checked=true}
 };
-document.getElementById("tally").innerHTML=`<div><b>${GAMES.length}</b><span>games</span></div><div><b>${GAMES.filter(g=>g.status=="Complete").length}</b><span>complete</span></div><div><b>${GAMES.filter(g=>/Essentials/.test(g.engine)).length}</b><span>browser-ready engine</span></div>`;
+document.getElementById("tally").innerHTML=`<div><b>${GAMES.length}</b><span>games</span></div><div><b>${GAMES.filter(g=>g.status=="Complete").length}</b><span>complete</span></div><div><b>${GAMES.filter(g=>/Essentials/.test(g.engine)).length}</b><span>play in FanDex</span></div>`;
 
 const ov=document.getElementById("ov"),sheet=document.getElementById("sheet");
 let back=null;
@@ -837,7 +852,7 @@ let INSTANT=new Set();
 const playBox=g=>INSTANT.has(g.id)?`<div class="play"><h3>Play instantly</h3><p>The developer lets FanDex share this game, so it downloads straight into your browser and updates itself when a new version comes out. Your saves are kept.</p><div class="drop"><a class="btn go" href="./play.html?get=${esc(g.id)}">Play instantly</a></div></div>`
  :/Essentials/.test(g.engine)?`<div class="play"><h3>Play in your browser in two steps</h3><p>FanDex doesn't store games, so the download comes from the developer. After that, the player picks it up from your Downloads folder and nothing is uploaded.</p><div class="drop">${dlBtns(g)}<a class="btn go" href="./play.html">2. Add it to My games</a></div>${g.dl&&g.dl.some(d=>/\.rar/i.test(d[0]+d[1]))?`<p class="src" style="margin:10px 0 0">This download is a .rar file. Add it as it is with Add .zip or .rar.</p>`:""}<p class="src" style="margin:10px 0 0">${TESTED[g.id]?`<b>${TESTED[g.id][0]=="works"?"Tested in FanDex:":"Known issues:"}</b> ${esc(TESTED[g.id][1])}`:"Not tested in FanDex yet. Most Essentials games work."} <a href="https://github.com/wiczyyy/fandex/issues/new?title=${encodeURIComponent("How it ran: "+g.name)}" target="_blank" rel="noopener">Tell us how it ran</a></p></div>`
  :g.engine=="Web"?`<div class="play"><h3>Play in your browser</h3><p>This game runs on its own website. Nothing to download.</p><div class="drop"><a class="btn go" href="${esc(g.link)}" target="_blank" rel="noopener">Play on its website ↗</a></div></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
-const open=id=>{const g=GAMES.find(x=>x.id==id);if(!g){close(false);return}
+const open=id=>{const g=ALLG.find(x=>x.id==id);if(!g){close(false);return}
  back=document.activeElement;
  sheet.innerHTML=`<div class="plate">${plate(g,true)}</div><div class="sb">${ART[g.id]?.shots?.length?`<div class="shots">${ART[g.id].shots.map(f=>`<img src="${esc(artUrl(g,f))}" alt="Screenshot of ${esc(g.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}</div>`:""}
  <div class="sh"><div><h2 id="sname">${esc(g.name)}</h2><div class="by" style="font-size:15px;margin-top:6px">by ${esc(g.by)}</div></div><button class="x" id="x" aria-label="Close">×</button></div>
@@ -860,8 +875,8 @@ document.addEventListener("click",e=>{
  if(e.target.id=="reset"){["status","plat","feat","eng"].forEach(k=>st[k].clear());st.only=false;st.browser=false;st.q="";document.getElementById("q").value="";document.querySelectorAll(".side input").forEach(i=>i.checked=false);render();return}
  if(e.target.id=="mobf"){const s=document.getElementById("side"),on=s.classList.toggle("show");e.target.setAttribute("aria-expanded",on);return}
  if(e.target.id=="x"||e.target===ov){close();return}
- if(e.target.id=="seeBrowser"){st.browser=true;document.getElementById("onlyBrowser").checked=true;render();document.getElementById("ttl").scrollIntoView({behavior:"smooth"});return}
- const t=e.target.closest(".tile,.row");if(t)open(t.dataset.id);
+ if(e.target.id=="seeBrowser"){st.browser=true;st.eng.clear();document.getElementById("onlyBrowser").checked=true;render();document.getElementById("ttl").scrollIntoView({behavior:"smooth"});return}
+ const t=e.target.closest(".tile,.row,.mini");if(t)open(t.dataset.id);
 });
 document.addEventListener("keydown",e=>{
  if(e.key=="Escape"&&ov.classList.contains("open"))close();

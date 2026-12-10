@@ -105,6 +105,11 @@ const render = () => {
   for (const g of [...games].sort((a, b) => (b.played ?? b.added) - (a.played ?? a.added))) {
     const el = tpl.content.firstElementChild!.cloneNode(true) as HTMLElement;
     el.querySelector("h3")!.textContent = g.title;
+    // A colour card with the game's initials, the same idea as the catalog.
+    let h = 0;
+    for (const c of g.title) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    (el.querySelector(".gthumb") as HTMLElement).style.setProperty("--hue", String(h % 360));
+    el.querySelector(".gini")!.textContent = g.title.replace(/^(Pokémon|Pokemon|Project)\s*:?\s+/i, "").replace(/[^A-Za-z0-9 ]/g, "").split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
     el.querySelector(".meta")!.textContent = `${fmtSize(g.bytes)} · ${g.played ? "last played " + new Date(g.played).toLocaleDateString() : "not played yet"}`;
     const sel = el.querySelector<HTMLSelectElement>(".screen")!;
     const perf = el.querySelector<HTMLInputElement>(".perf")!;

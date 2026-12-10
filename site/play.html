@@ -122,11 +122,14 @@
 
     <template id="gameTpl">
       <article class="game">
+        <div class="gthumb" aria-hidden="true"><span class="gini"></span></div>
         <div class="gi">
           <h3></h3>
           <span class="soft meta"></span>
         </div>
         <button class="btn go play">Play</button>
+        <details class="more">
+        <summary>Settings and saves</summary>
         <div class="opts">
           <label>Screen
             <select class="screen">
@@ -144,6 +147,7 @@
           <button class="btn keys">Extra buttons</button>
           <button class="btn danger remove">Remove</button>
         </div>
+        </details>
       </article>
     </template>
 
