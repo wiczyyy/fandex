@@ -17,7 +17,7 @@ object Setup {
     fun systemDir(ctx: Context) = File(ctx.filesDir, "system")
     fun savesDir(ctx: Context, game: Game) = File(ctx.filesDir, "saves/${game.id}").apply { mkdirs() }
 
-    fun prepare(ctx: Context, screen: String) {
+    fun prepare(ctx: Context, screen: String, still: Boolean = false) {
         val mk = File(systemDir(ctx), "mkxp-z")
         val rtp = File(mk, "RTP").apply { mkdirs() }
         val rtpFile = File(rtp, "Standard.mkxpz")
@@ -28,7 +28,7 @@ object Setup {
             tmp.renameTo(rtpFile)
         }
         val preload = File(mk, "Scripts/Preload").apply { mkdirs() }
-        val script = ctx.assets.open("fandex.rb").bufferedReader().readText().replace("%FANDEX_SCREEN%", screen)
+        val script = ctx.assets.open("fandex.rb").bufferedReader().readText().replace("%FANDEX_SCREEN%", screen).replace("%FANDEX_STILL_TILES%", if (still) "yes" else "no")
         File(preload, "fandex.rb").writeText(script)
     }
 

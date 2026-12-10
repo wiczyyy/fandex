@@ -208,19 +208,39 @@ index c904491..3090c0d 100644
              LOGD("Called RETRO_ENVIRONMENT_GET_VARIABLE");
              return environment_handle_get_variable(static_cast<struct retro_variable*>(data));
 diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
-index 3dd77c1..3460f98 100644
+index 3dd77c1..34d01d5 100644
 --- a/libretrodroid/src/main/cpp/libretrodroid.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
-@@ -38,6 +38,8 @@
+@@ -38,6 +38,13 @@
  #include "utils/javautils.h"
  #include "environment.h"
  #include "renderers/es3/framebufferrenderer.h"
 +
 +retro_audio_callback_t fandex_get_audio_callback(); // in environment.cpp
++
++// FanDex: "stretch to fill" sets a picture shape (width / height) to use
++// instead of the game's own; 0 means the game's shape.
++static float fandex_aspect_override = 0.0f;
++void fandex_set_aspect_override(float v) { fandex_aspect_override = v; }
  #include "renderers/es2/imagerendereres2.h"
  #include "renderers/es3/imagerendereres3.h"
  #include "utils/utils.h"
-@@ -628,6 +630,11 @@ void LibretroDroid::afterGameLoad() {
+@@ -519,12 +526,13 @@ void LibretroDroid::renderScreenshot(unsigned framebuffer, unsigned width, unsig
+ }
+ 
+ float LibretroDroid::getAspectRatio() {
++    if (fandex_aspect_override > 0.0f) return fandex_aspect_override;
+     float gameAspectRatio = Environment::getInstance().retrieveGameSpecificAspectRatio();
+     return gameAspectRatio > 0 ? gameAspectRatio : defaultAspectRatio;
+ }
+ 
+ void LibretroDroid::refreshAspectRatio() {
+-    video->updateAspectRatio(getAspectRatio());
++    if (video) video->updateAspectRatio(getAspectRatio());
+ }
+ 
+ void LibretroDroid::setRumbleEnabled(bool enabled) {
+@@ -628,6 +636,11 @@ void LibretroDroid::afterGameLoad() {
  
      updateAudioSampleRateMultiplier();
  
@@ -233,22 +253,32 @@ index 3dd77c1..3460f98 100644
  }
  
 diff --git a/libretrodroid/src/main/cpp/libretrodroidjni.cpp b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
-index a57de3e..a63a842 100644
+index a57de3e..b86c758 100644
 --- a/libretrodroid/src/main/cpp/libretrodroidjni.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
-@@ -43,6 +43,8 @@
+@@ -43,6 +43,9 @@
  #include "renderers/es3/imagerendereres3.h"
  #include "utils/jnistring.h"
  
 +void fandex_send_keyboard(bool down, unsigned keycode, uint32_t character, uint16_t mods); // in environment.cpp
++void fandex_set_aspect_override(float v); // in libretrodroid.cpp
 +
  namespace libretrodroid {
  
  extern "C" {
-@@ -315,6 +317,17 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyEvent
+@@ -315,6 +318,26 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyEvent
      LibretroDroid::getInstance().onKeyEvent(port, action, keyCode);
  }
  
++JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setAspectOverride(
++    JNIEnv* env,
++    jclass obj,
++    jfloat ratio
++) {
++    ::fandex_set_aspect_override(ratio);
++    LibretroDroid::getInstance().refreshAspectRatio();
++}
++
 +JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyboardEvent(
 +    JNIEnv* env,
 +    jclass obj,
@@ -264,26 +294,33 @@ index a57de3e..a63a842 100644
      JNIEnv* env,
      jclass obj,
 diff --git a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
-index 7f7da44..cb6f4bc 100644
+index 7f7da44..e076bec 100644
 --- a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
 +++ b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
-@@ -147,6 +147,8 @@ public class LibretroDroid {
+@@ -147,6 +147,10 @@ public class LibretroDroid {
  
      public static native void onKeyEvent(int port, int action, int keyCode);
  
 +    public static native void onKeyboardEvent(boolean down, int keyCode, int character, int modifiers);
 +
++    public static native void setAspectOverride(float ratio);
++
      public static native void refreshAspectRatio();
  
      public static native Controller[][] getControllers();
 diff --git a/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt b/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
-index 10a9f2d..75c3028 100644
+index 10a9f2d..a87ae23 100644
 --- a/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
 +++ b/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
-@@ -195,6 +195,11 @@ object LibretroDroidSession {
+@@ -195,6 +195,16 @@ object LibretroDroidSession {
          send { LibretroDroid.onKeyEvent(port, action, keyCode) }
      }
  
++    // Picture shape to use instead of the game's (0 = the game's own).
++    fun setAspectOverride(ratio: Float) {
++        send { LibretroDroid.setAspectOverride(ratio) }
++    }
++
 +    // Keyboard keys (RETROK_* codes) for cores that read the keyboard.
 +    fun sendKeyboardEvent(down: Boolean, keyCode: Int, character: Int = 0, modifiers: Int = 0) {
 +        send { LibretroDroid.onKeyboardEvent(down, keyCode, character, modifiers) }

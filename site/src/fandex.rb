@@ -12,6 +12,7 @@ module FanDex
   # may run after this one and reset SCREEN, so the mode lives in MODE too.
   remove_const(:SCREEN) if const_defined?(:SCREEN, false)
   SCREEN = "%FANDEX_SCREEN%"
+  STILL_TILES = "%FANDEX_STILL_TILES%" == "yes"
   MODE = SCREEN.dup.freeze unless const_defined?(:MODE, false)
   WIDE_RATIO = 16.0 / 9
 
@@ -201,6 +202,7 @@ module Graphics
       FanDex.hook_tiles
       FanDex.hook_text_entry
       FanDex.hook_transfer
+      FanDex.hook_still_tiles
       FanDex.check_cheats
       FanDex.ensure_exists(true)
       FanDex.fix_caller(true)
@@ -855,6 +857,26 @@ module FanDex
         log("Cheat: money added")
       end
     end
+  end
+
+  # "Animated map tiles" off (app setting): water and flowers keep their first
+  # frame, so Essentials v20+ doesn't redraw them every few frames.
+  def self.hook_still_tiles
+    return if @still_hooked || !STILL_TILES
+    @still_tries = (@still_tries || 0) + 1
+    return unless @still_tries % 30 == 1
+    return unless defined?(::TilemapRenderer::AutotileBitmaps)
+    k = ::TilemapRenderer::AutotileBitmaps
+    return unless k.method_defined?(:set_current_frame)
+    @still_hooked = true
+    k.class_eval do
+      define_method(:set_current_frame) do |filename|
+        @current_frames[filename] = 0
+      end
+    end
+    log("Map tiles kept still")
+  rescue StandardError
+    @still_hooked = true
   end
 
   def self.hook_tiles

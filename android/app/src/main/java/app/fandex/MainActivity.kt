@@ -17,7 +17,9 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ListView
+import android.widget.FrameLayout
+import android.widget.GridView
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -33,7 +35,13 @@ import java.util.zip.ZipInputStream
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var list: ListView
+    private lateinit var list: GridView
+    private val settings by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
+    private var iconFor: Game? = null
+    private val pickIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val g = iconFor
+        if (uri != null && g != null) setIcon(g, uri)
+    }
     private lateinit var empty: TextView
     private var games: List<Game> = emptyList()
 
@@ -57,12 +65,24 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(8))
         }
-        root.addView(TextView(this).apply {
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(this).apply {
             text = "FanDex"
             textSize = 26f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(ink)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // Switch between a list and a grid of covers.
+        head.addView(TextView(this).apply {
+            fun label() { text = if (settings.getBoolean("grid", false)) "☰  List" else "▦  Grid" }
+            label()
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.TRANSPARENT); setStroke(dp(1), soft) }
+            setOnClickListener { settings.edit().putBoolean("grid", !settings.getBoolean("grid", false)).apply(); label(); refresh() }
         })
+        root.addView(head)
         root.addView(TextView(this).apply {
             text = "My games"
             textSize = 15f
@@ -107,11 +127,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(24), 0, 0)
         }
         root.addView(empty)
-        list = ListView(this).apply {
-            divider = null
-            dividerHeight = dp(8)
+        list = GridView(this).apply {
+            verticalSpacing = dp(8)
+            horizontalSpacing = dp(10)
             setPadding(0, dp(16), 0, 0)
             clipToPadding = false
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
         }
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -124,16 +145,119 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refresh()
         CrashReport.showIfAny(this)
+        offerRestoreOrBackUp()
+    }
+
+    // After a reinstall: bring back saves, games and settings. Otherwise keep
+    // the backup up to date.
+    private var restoreAsked = false
+    private fun offerRestoreOrBackUp() {
+        if (!Backup.hasAccess()) return
+        if (games.isEmpty() && Backup.exists() && !restoreAsked) {
+            restoreAsked = true
+            AlertDialog.Builder(this)
+                .setTitle("Bring back your games?")
+                .setMessage("FanDex found a backup of your saves, game list and settings on this device. Restore it?")
+                .setPositiveButton("Restore") { _, _ ->
+                    lifecycleScope.launch {
+                        val (back, missing) = withContext(Dispatchers.IO) { Backup.restore(this@MainActivity) }
+                        refresh()
+                        val extra = if (missing > 0) " $missing game(s) FanDex had unpacked itself need adding again (your saves for them are kept)." else ""
+                        Toast.makeText(this@MainActivity, "Restored $back game(s) and your saves.$extra", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("Not now", null).show()
+            return
+        }
+        if (games.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) { Backup.backup(this@MainActivity) }
+    }
+
+    // ---- Game pictures ----
+
+    private fun iconFile(g: Game) = File(filesDir, "icons/${g.id}.png")
+
+    private fun setIcon(g: Game, uri: Uri) {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bmp = contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it) }
+                    val side = 384
+                    val scale = side.toFloat() / maxOf(bmp.width, bmp.height)
+                    val small = android.graphics.Bitmap.createScaledBitmap(bmp, maxOf(1, (bmp.width * scale).toInt()), maxOf(1, (bmp.height * scale).toInt()), true)
+                    iconFile(g).apply { parentFile!!.mkdirs() }.outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                }.isSuccess
+            }
+            if (!ok) Toast.makeText(this@MainActivity, "That picture couldn't be opened.", Toast.LENGTH_SHORT).show()
+            refresh()
+        }
+    }
+
+    // The game's picture, or a colour card with its initials.
+    private fun picture(g: Game, w: Int, h: Int, textSize: Float): View {
+        val f = iconFile(g)
+        if (f.isFile) {
+            android.graphics.BitmapFactory.decodeFile(f.path)?.let { bmp ->
+                return ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    clipToOutline = true
+                    background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.BLACK) }
+                    layoutParams = LinearLayout.LayoutParams(w, h)
+                }
+            }
+        }
+        var hsh = 0
+        g.title.forEach { hsh = (hsh * 31 + it.code) }
+        val hue = ((hsh % 360) + 360) % 360f
+        val initials = g.title.replace(Regex("^(Pokémon|Pokemon|Project)\\s*:?\\s+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[^A-Za-z0-9 ]"), "").split(" ").filter { it.isNotEmpty() }.take(2)
+            .joinToString("") { it.first().uppercase() }
+        return TextView(this).apply {
+            text = initials
+            setTextColor(Color.WHITE)
+            this.textSize = textSize
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.BOTTOM or Gravity.START
+            setPadding(dp(8), 0, 0, dp(4))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
+                Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.30f)), Color.HSVToColor(floatArrayOf(hue, 0.55f, 0.55f))
+            )).apply { cornerRadius = dp(10).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(w, h)
+        }
+    }
+
+    // Grid view: a cover card per game.
+    private fun cover(g: Game): View {
+        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat(); setColor(if (dark) Color.rgb(22, 20, 27) else Color.WHITE)
+                setStroke(dp(1), if (dark) Color.rgb(38, 35, 45) else Color.rgb(231, 228, 236))
+            }
+        }
+        box.addView(picture(g, ViewGroup.LayoutParams.MATCH_PARENT, dp(96), 26f))
+        box.addView(TextView(this).apply {
+            text = g.title; textSize = 14f; setTypeface(typeface, Typeface.BOLD); maxLines = 2
+            setTextColor(if (dark) Color.rgb(241, 239, 245) else Color.rgb(20, 18, 26))
+            setPadding(dp(2), dp(8), dp(2), 0)
+        })
+        return box
     }
 
     private fun refresh() {
+        val grid = settings.getBoolean("grid", false)
+        if (grid) { list.numColumns = GridView.AUTO_FIT; list.columnWidth = dp(150) } else list.numColumns = 1
         games = Library.load(this).sortedByDescending { it.played }
         empty.visibility = if (games.isEmpty()) View.VISIBLE else View.GONE
         list.adapter = object : BaseAdapter() {
             override fun getCount() = games.size
             override fun getItem(p: Int) = games[p]
             override fun getItemId(p: Int) = p.toLong()
-            override fun getView(p: Int, convert: View?, parent: ViewGroup): View = row(games[p], p)
+            override fun getView(p: Int, convert: View?, parent: ViewGroup): View =
+                if (settings.getBoolean("grid", false)) cover(games[p]) else row(games[p], p)
         }
     }
 
@@ -151,24 +275,7 @@ class MainActivity : AppCompatActivity() {
                 setStroke(dp(1), if (dark) Color.rgb(38, 35, 45) else Color.rgb(231, 228, 236))
             }
         }
-        // A colour card with the game's initials, like the website.
-        var h = 0
-        g.title.forEach { h = (h * 31 + it.code) }
-        val hue = ((h % 360) + 360) % 360f
-        val initials = g.title.replace(Regex("^(Pokémon|Pokemon|Project)\\s*:?\\s+", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("[^A-Za-z0-9 ]"), "").split(" ").filter { it.isNotEmpty() }.take(2)
-            .joinToString("") { it.first().uppercase() }
-        row.addView(TextView(this).apply {
-            text = initials
-            setTextColor(Color.WHITE)
-            textSize = 20f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.BOTTOM or Gravity.START
-            setPadding(dp(8), 0, 0, dp(4))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
-                Color.HSVToColor(floatArrayOf(hue, 0.6f, 0.30f)), Color.HSVToColor(floatArrayOf(hue, 0.55f, 0.55f))
-            )).apply { cornerRadius = dp(10).toFloat() }
-        }, LinearLayout.LayoutParams(dp(84), dp(54)))
+        row.addView(picture(g, dp(84), dp(54), 20f))
         val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(8), 0) }
         text.addView(TextView(this).apply {
             this.text = g.title; textSize = 16f; setTypeface(typeface, Typeface.BOLD)
@@ -194,6 +301,8 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "This game's folder can't be found. It may have been moved or deleted.", Toast.LENGTH_LONG).show()
             return
         }
+        // Keep the game's pictures out of the phone's photo gallery.
+        runCatching { File(g.dir, ".nomedia").let { if (!it.exists()) it.createNewFile() } }
         startActivity(Intent(this, GameActivity::class.java).putExtra("id", g.id))
     }
 
@@ -203,17 +312,57 @@ class MainActivity : AppCompatActivity() {
             .setTitle(g.title)
             .setItems(arrayOf(
                 if (wide) "Screen: switch to original shape" else "Screen: switch to widescreen (beta)",
+                "Rename",
+                "Change picture…",
+                "Add to home screen",
                 "Remove from My games",
             )) { _, which ->
                 when (which) {
                     0 -> { g.screen = if (wide) "fit" else "wide"; Library.update(this, g); refresh() }
-                    1 -> AlertDialog.Builder(this)
+                    1 -> rename(g)
+                    2 -> { iconFor = g; pickIcon.launch("image/*") }
+                    3 -> addShortcut(g)
+                    4 -> AlertDialog.Builder(this)
                         .setMessage(if (g.copied) "Remove ${g.title}? FanDex's copy of the game is deleted. Your saves are kept."
                             else "Remove ${g.title} from My games? The game's folder on your device isn't touched.")
                         .setPositiveButton("Remove") { _, _ -> Library.remove(this, g); refresh() }
                         .setNegativeButton("Cancel", null).show()
                 }
             }.show()
+    }
+
+    private fun rename(g: Game) {
+        val field = android.widget.EditText(this).apply { setText(g.title); setSelection(text.length) }
+        val pad = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(field) }
+        AlertDialog.Builder(this)
+            .setTitle("Rename")
+            .setView(pad)
+            .setPositiveButton("Save") { _, _ ->
+                val name = field.text.toString().trim()
+                if (name.isNotEmpty()) { Library.update(this, g.copy(title = name)); refresh() }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    // A home-screen icon that starts this game straight away.
+    private fun addShortcut(g: Game) {
+        val sm = getSystemService(android.content.pm.ShortcutManager::class.java)
+        if (sm == null || !sm.isRequestPinShortcutSupported) {
+            Toast.makeText(this, "Your home screen doesn't support adding shortcuts.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val v = picture(g, dp(96), dp(96), 34f)
+        v.measure(View.MeasureSpec.makeMeasureSpec(dp(96), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(dp(96), View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, dp(96), dp(96))
+        val bmp = android.graphics.Bitmap.createBitmap(dp(96), dp(96), android.graphics.Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(bmp))
+        val intent = Intent(this, GameActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("id", g.id)
+        val info = android.content.pm.ShortcutInfo.Builder(this, "game-${g.id}")
+            .setShortLabel(g.title.take(24))
+            .setIcon(android.graphics.drawable.Icon.createWithBitmap(bmp))
+            .setIntent(intent)
+            .build()
+        sm.requestPinShortcut(info, null)
     }
 
     // ---- Adding a game folder: needs access to all files so the game runs where it is ----

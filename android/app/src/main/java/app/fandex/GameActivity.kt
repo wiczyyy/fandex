@@ -72,6 +72,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
+        if (opt("portrait", false)) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         val id = intent.getStringExtra("id")
         game = Library.load(this).firstOrNull { it.id == id } ?: run { finish(); return }
         game.played = System.currentTimeMillis()
@@ -95,7 +96,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
-                Setup.prepare(this@GameActivity, game.screen)
+                Setup.prepare(this@GameActivity, game.screen, still = !opt("animTiles", true))
                 Setup.fastStart(File(game.dir))
                 Setup.rubyMode(File(game.dir), filesDir)
             }
@@ -121,6 +122,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             ),
             glesVersion = if (am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) SessionConfig.GlesVersion.GLES_3 else SessionConfig.GlesVersion.GLES_2,
             refreshRate = refresh,
+            // Portrait: the game at the top, buttons below it.
+            viewportAlignment = if (opt("portrait", false)) com.swordfish.libretrodroid.ViewportAlignment.TOP else com.swordfish.libretrodroid.ViewportAlignment.CENTER,
+            // A soft, blurred copy of the game fills the bars at the sides.
+            immersiveMode = if (opt("blurbg", false)) com.swordfish.libretrodroid.ImmersiveMode() else null,
         )
         val surface = SurfaceView(this)
         if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -151,6 +156,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             session.attach(surface)
             attached = true
             frame.removeView(loading)
+            applyStretch()
         }
         lifecycleScope.launch {
             session.errors.collect { err ->
@@ -416,21 +422,41 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     private fun showOptions() {
-        val names = arrayOf("Button vibration", "Show time, battery and speed", "Floating stick instead of D-pad", "Diagonal movement (floating stick)", "Auto-fire button")
-        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn")
-        val defs = booleanArrayOf(true, false, false, false, false)
+        val names = arrayOf("Button vibration", "Show time, battery and speed", "Floating stick instead of D-pad", "Diagonal movement (floating stick)", "Auto-fire button",
+            "Stretch the picture to fill the screen", "Portrait mode (game on top, buttons below)", "Blurred game picture in the side bars", "Animated map tiles (turn off for less lag)")
+        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn", "stretch", "portrait", "blurbg", "animTiles")
+        val defs = booleanArrayOf(true, false, false, false, false, false, false, false, true)
         val checked = BooleanArray(keys.size) { opt(keys[it], defs[it]) }
         AlertDialog.Builder(this)
             .setTitle("Controls and display")
             .setMultiChoiceItems(names, checked) { _, i, v -> checked[i] = v }
             .setPositiveButton("Done") { _, _ ->
+                val before = booleanArrayOf(opt("blurbg", false), opt("animTiles", true))
                 keys.forEachIndexed { i, k -> setOpt(k, checked[i]) }
+                requestedOrientation = if (opt("portrait", false)) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                session.viewportAlignment = if (opt("portrait", false)) com.swordfish.libretrodroid.ViewportAlignment.TOP else com.swordfish.libretrodroid.ViewportAlignment.CENTER
+                applyStretch()
                 rebuildPad()
                 updateInfo()
+                if (before[0] != opt("blurbg", false) || before[1] != opt("animTiles", true))
+                    Toast.makeText(this, "Background and map-tile changes apply the next time you start the game.", Toast.LENGTH_LONG).show()
             }
             .setNeutralButton("Button size…") { _, _ -> showButtonLook() }
             .setOnDismissListener { if (started) session.start() }
             .show()
+    }
+
+    // Stretch: use the screen's shape for the picture (landscape only).
+    private fun applyStretch() {
+        val dm = resources.displayMetrics
+        val landscape = dm.widthPixels > dm.heightPixels
+        session.setAspectOverride(if (opt("stretch", false) && landscape) dm.widthPixels.toFloat() / dm.heightPixels else 0f)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ui.post { applyStretch(); rebuildPad() }
     }
 
     private fun rebuildPad() {
@@ -487,13 +513,21 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             setPadding(dp(14), dp(6), dp(6), dp(6))
             background = glass(22, 200)
             tag = "editBar"
-            addView(TextView(this@GameActivity).apply { text = "Drag buttons to move them"; setTextColor(Color.WHITE); textSize = 13f })
+            addView(TextView(this@GameActivity).apply { text = "Drag to move · tap to change"; setTextColor(Color.WHITE); textSize = 13f })
             fun act(label: String, f: () -> Unit) = addView(TextView(this@GameActivity).apply {
                 text = label; setTextColor(Color.BLACK); textSize = 13f; setTypeface(typeface, Typeface.BOLD)
                 setPadding(dp(14), dp(6), dp(14), dp(6))
                 background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(235, 79, 209, 197)) }
                 setOnClickListener { f() }
             }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+            act("+ Button") {
+                pickAction("New button") { action, label ->
+                    val xid = "x" + System.currentTimeMillis().toString(36)
+                    prefs.edit().putString("extras", (extraIds() + xid).joinToString(","))
+                        .putString("map.$xid", action).putString("map.$xid.label", label).apply()
+                    rebuildPad()
+                }
+            }
             act("Reset") {
                 val e = prefs.edit(); prefs.all.keys.filter { it.startsWith("pos.") }.forEach { e.remove(it) }; e.apply()
                 rebuildPad()
@@ -503,6 +537,62 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         editBar = bar
         frame.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(10) })
         paintToolbar()
+    }
+
+    private fun extraIds(): List<String> =
+        (prefs.getString("extras", "") ?: "").split(",").filter { it.isNotBlank() }
+
+    // In move mode, tapping a button (without dragging) lets you change it.
+    private fun editButton(id: String) {
+        val extra = id in extraIds()
+        val items = mutableListOf("Change what it does…")
+        if (prefs.contains("map.$id") && !extra) items.add("Back to its usual job")
+        if (extra) items.add("Remove this button")
+        AlertDialog.Builder(this)
+            .setTitle("Button")
+            .setItems(items.toTypedArray()) { _, i ->
+                when (items[i]) {
+                    "Change what it does…" -> pickAction("This button presses…") { action, label ->
+                        prefs.edit().putString("map.$id", action).putString("map.$id.label", label).apply()
+                        rebuildPad()
+                    }
+                    "Back to its usual job" -> { prefs.edit().remove("map.$id").remove("map.$id.label").apply(); rebuildPad() }
+                    "Remove this button" -> {
+                        prefs.edit().putString("extras", extraIds().filter { it != id }.joinToString(","))
+                            .remove("map.$id").remove("map.$id.label").remove("pos.$id.x").remove("pos.$id.y").apply()
+                        rebuildPad()
+                    }
+                }
+            }.show()
+    }
+
+    // Choose a controller button or a keyboard key. Gives "p:code" (controller)
+    // or "k:code" (keyboard) and a short label.
+    private fun pickAction(title: String, done: (String, String) -> Unit) {
+        val pad = listOf(
+            "A" to KeyEvent.KEYCODE_BUTTON_A, "B" to KeyEvent.KEYCODE_BUTTON_B, "X" to KeyEvent.KEYCODE_BUTTON_X,
+            "Y" to KeyEvent.KEYCODE_BUTTON_Y, "L" to KeyEvent.KEYCODE_BUTTON_L1, "R" to KeyEvent.KEYCODE_BUTTON_R1,
+            "L2" to KeyEvent.KEYCODE_BUTTON_L2, "R2" to KeyEvent.KEYCODE_BUTTON_R2,
+            "Select" to KeyEvent.KEYCODE_BUTTON_SELECT, "Start" to KeyEvent.KEYCODE_BUTTON_START,
+            "▲" to KeyEvent.KEYCODE_DPAD_UP, "▼" to KeyEvent.KEYCODE_DPAD_DOWN,
+            "◀" to KeyEvent.KEYCODE_DPAD_LEFT, "▶" to KeyEvent.KEYCODE_DPAD_RIGHT,
+        )
+        val keys = listOf("Enter" to 13, "Esc" to 27, "Space" to 32, "Backspace" to 8, "Tab" to 9,
+            "Shift" to 304, "Ctrl" to 306, "Alt" to 308) +
+            (1..12).map { "F$it" to (281 + it) } +
+            ('A'..'Z').map { it.toString() to it.lowercaseChar().code } +
+            ('0'..'9').map { it.toString() to it.code }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(arrayOf("A controller button", "A keyboard key")) { _, which ->
+                val list = if (which == 0) pad else keys
+                AlertDialog.Builder(this)
+                    .setTitle(if (which == 0) "Controller button" else "Keyboard key")
+                    .setItems(list.map { it.first }.toTypedArray()) { _, i ->
+                        val (label, c) = list[i]
+                        done((if (which == 0) "p:" else "k:") + c, label)
+                    }.show()
+            }.show()
     }
 
     private fun stopEditing() {
@@ -717,20 +807,20 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun key(label: String, code: Int, size: Int = 58): TextView = TextView(this).apply {
-        val id = "k$code"
-        text = label
-        textSize = (if (label.length > 2) 12f else 18f) * prefs.getInt("padScale", 100) / 100f
+    private fun key(label: String, code: Int, size: Int = 58, id: String = "k$code"): TextView = TextView(this).apply {
+        val shown = prefs.getString("map.$id.label", null) ?: label
+        text = shown
+        textSize = (if (shown.length > 2) 12f else 18f) * prefs.getInt("padScale", 100) / 100f
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(Color.argb(230, 255, 255, 255))
         gravity = Gravity.CENTER
         background = GradientDrawable().apply {
-            shape = if (label.length > 2) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+            shape = if (shown.length > 2) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
             cornerRadius = pd(17).toFloat()
             setColor(Color.argb(80, 18, 20, 28))
             setStroke(dp(2), Color.argb(150, 255, 255, 255))
         }
-        layoutParams = FrameLayout.LayoutParams(pd(size), pd(if (label.length > 2) 34 else size))
+        layoutParams = FrameLayout.LayoutParams(pd(if (shown.length > 2) maxOf(size, 70) else size), pd(if (shown.length > 2) 34 else size))
         applySavedPos(this, id)
         var sx = 0f; var sy = 0f; var tx = 0f; var ty = 0f
         setOnTouchListener { v, e ->
@@ -738,18 +828,34 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; tx = v.translationX; ty = v.translationY; v.alpha = 0.7f }
                     MotionEvent.ACTION_MOVE -> { v.translationX = tx + e.rawX - sx; v.translationY = ty + e.rawY - sy }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.alpha = 1f; savePos(v, id) }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.alpha = 1f
+                        val moved = Math.abs(e.rawX - sx) + Math.abs(e.rawY - sy)
+                        if (moved < dp(8) && e.actionMasked == MotionEvent.ACTION_UP) editButton(id) else savePos(v, id)
+                    }
                 }
                 return@setOnTouchListener true
             }
+            // What this button does: its own button, or what the player chose.
+            val act = prefs.getString("map.$id", null)
+            val kb = act?.startsWith("k:") == true
+            val c = act?.substring(2)?.toIntOrNull() ?: code
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.alpha = 0.6f; buzz(v)
-                    if (autoFire && code in fireCodes) startFire(code) else session.sendKeyEvent(KeyEvent.ACTION_DOWN, code)
+                    when {
+                        kb -> session.sendKeyboardEvent(true, c, 0)
+                        autoFire && c in fireCodes -> startFire(c)
+                        else -> session.sendKeyEvent(KeyEvent.ACTION_DOWN, c)
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.alpha = 1f
-                    if (firing.containsKey(code)) stopFire(code) else session.sendKeyEvent(KeyEvent.ACTION_UP, code)
+                    when {
+                        kb -> session.sendKeyboardEvent(false, c, 0)
+                        firing.containsKey(c) -> stopFire(c)
+                        else -> session.sendKeyEvent(KeyEvent.ACTION_UP, c)
+                    }
                 }
             }
             true
@@ -860,12 +966,19 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         place(p, key("Start", KeyEvent.KEYCODE_BUTTON_START, 70), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 14)
         (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { leftMargin = dp(84); rightMargin = 0 }
         place(p, key("L", KeyEvent.KEYCODE_BUTTON_L1, 58), Gravity.TOP or Gravity.START, 18, 0)
-        (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(18) }
+        (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(56) }
         place(p, key("R", KeyEvent.KEYCODE_BUTTON_R1, 58), Gravity.TOP or Gravity.END, 70, 0)
         (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(18) }
         if (opt("autofireBtn", false)) {
             place(p, toggle("Auto A", { autoFire }, { autoFire = !autoFire }), Gravity.TOP or Gravity.END, 70, 0)
             (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(84) }
+        }
+        // Buttons the player added (start in the middle; move them with ✥).
+        for (xid in extraIds()) {
+            val label = prefs.getString("map.$xid.label", "?") ?: "?"
+            val v = key(label, 0, 58, xid)
+            (v.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
+            p.addView(v)
         }
         return p
     }
