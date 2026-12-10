@@ -178,7 +178,7 @@ module Graphics
       FanDex.hook_events
       if FanDex::MODE == "wide"
         FanDex.hook_map_scene
-        FanDex.start_wide if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map)
+        FanDex.start_wide_mid_scene if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map) && FanDex.playing?
         FanDex.follow_camera
         FanDex.hook_battles
         FanDex.hook_menus
@@ -461,6 +461,28 @@ module FanDex
     log("Widescreen start skipped: #{e.class}")
   end
 
+  # A player exists only after New Game or loading a save. Intro scenes some
+  # games play on a map before their title screen have none yet.
+  def self.playing?
+    (defined?($Trainer) && $Trainer) || (defined?($player) && $player) ? true : false
+  rescue StandardError
+    false
+  end
+
+  # New Game starts on a map that is already showing: widen, then rebuild its
+  # sprites so they fill the new width.
+  def self.start_wide_mid_scene
+    start_wide
+    return unless @wide_on
+    sc = $scene
+    if sc.respond_to?(:disposeSpritesets) && sc.respond_to?(:createSpritesets)
+      sc.disposeSpritesets
+      sc.createSpritesets
+    end
+  rescue StandardError => e
+    log("Widescreen refresh skipped: #{e.class}")
+  end
+
   def self.hook_map_scene
     return if @map_scene_hooked
     @map_scene_tries = (@map_scene_tries || 0) + 1
@@ -469,7 +491,7 @@ module FanDex
     ::Scene_Map.class_eval do
       alias_method :fandex_main, :main
       def main(*a, &b)
-        FanDex.start_wide
+        FanDex.start_wide if FanDex.playing?
         fandex_main(*a, &b)
       end
     end
