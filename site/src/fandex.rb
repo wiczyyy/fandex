@@ -176,6 +176,7 @@ module Graphics
         FanDex.report_size
       end
       FanDex.hook_events
+      FanDex.hook_blur
       if FanDex::MODE == "wide"
         FanDex.hook_map_scene
         FanDex.start_wide_mid_scene if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map) && FanDex.playing?
@@ -590,6 +591,37 @@ module FanDex
     vp.ox = -((Graphics.width - @original_width) / 2)
   rescue StandardError
     nil
+  end
+end
+
+# Fix 9: Elite Battle DX's blur_sprite (used behind menus in many games) crashes
+# when its sprite has no picture yet. Give it a snapshot of the screen, or skip
+# the blur, instead of closing the game.
+module FanDex
+  def self.hook_blur
+    return if @blur_hooked
+    @blur_tries = (@blur_tries || 0) + 1
+    return unless @blur_tries % 30 == 1
+    return unless Object.private_method_defined?(:blur_sprite) || Object.method_defined?(:blur_sprite)
+    Object.class_eval do
+      alias_method :fandex_blur_sprite, :blur_sprite
+      define_method(:blur_sprite) do |*args, &blk|
+        spr = args[0]
+        return nil if spr.nil? || (spr.respond_to?(:disposed?) && spr.disposed?)
+        if spr.respond_to?(:bitmap) && spr.bitmap.nil?
+          snap = (Graphics.snap_to_bitmap rescue nil)
+          return nil unless snap
+          spr.bitmap = snap
+        end
+        fandex_blur_sprite(*args, &blk)
+      end
+      private :blur_sprite
+    end
+    @blur_hooked = true
+    log("Menu blur guard ready")
+  rescue StandardError => e
+    @blur_hooked = true
+    log("Menu blur guard skipped: #{e.class}")
   end
 end
 
