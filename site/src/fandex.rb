@@ -598,27 +598,47 @@ end
 # when its sprite has no picture yet. Give it a snapshot of the screen, or skip
 # the blur, instead of closing the game.
 module FanDex
+  def self.blur_fix_sprite(spr)
+    return false if spr.nil? || (spr.respond_to?(:disposed?) && spr.disposed?)
+    if spr.respond_to?(:bitmap) && spr.bitmap.nil?
+      snap = (Graphics.snap_to_bitmap rescue nil)
+      return false unless snap
+      spr.bitmap = snap
+    end
+    true
+  end
+
+  # blur_sprite lives in different places depending on the game: a plain
+  # method, a Sprite method, or a module function (EliteBattle).
   def self.hook_blur
     return if @blur_hooked
     @blur_tries = (@blur_tries || 0) + 1
     return unless @blur_tries % 30 == 1
-    return unless Object.private_method_defined?(:blur_sprite) || Object.method_defined?(:blur_sprite)
-    Object.class_eval do
-      alias_method :fandex_blur_sprite, :blur_sprite
-      define_method(:blur_sprite) do |*args, &blk|
-        spr = args[0]
-        return nil if spr.nil? || (spr.respond_to?(:disposed?) && spr.disposed?)
-        if spr.respond_to?(:bitmap) && spr.bitmap.nil?
-          snap = (Graphics.snap_to_bitmap rescue nil)
-          return nil unless snap
-          spr.bitmap = snap
+    done = []
+    owners = []
+    owners << Object
+    owners << ::Sprite if defined?(::Sprite)
+    owners << ::EliteBattle.singleton_class if defined?(::EliteBattle)
+    owners << ::EliteBattle if defined?(::EliteBattle) && ::EliteBattle.is_a?(Module)
+    owners.each do |owner|
+      next unless owner.method_defined?(:blur_sprite, false) || owner.private_method_defined?(:blur_sprite, false)
+      next if owner.method_defined?(:fandex_blur_sprite, false) || owner.private_method_defined?(:fandex_blur_sprite, false)
+      priv = owner.private_method_defined?(:blur_sprite, false)
+      sprite_method = defined?(::Sprite) && owner == ::Sprite
+      owner.class_eval do
+        alias_method :fandex_blur_sprite, :blur_sprite
+        define_method(:blur_sprite) do |*args, &blk|
+          target = sprite_method ? self : args[0]
+          return nil unless FanDex.blur_fix_sprite(target)
+          fandex_blur_sprite(*args, &blk)
         end
-        fandex_blur_sprite(*args, &blk)
+        private :blur_sprite if priv
       end
-      private :blur_sprite
+      done << owner.to_s
     end
+    return if done.empty?
     @blur_hooked = true
-    log("Menu blur guard ready")
+    log("Menu blur guard ready (#{done.join(', ')})")
   rescue StandardError => e
     @blur_hooked = true
     log("Menu blur guard skipped: #{e.class}")

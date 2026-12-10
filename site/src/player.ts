@@ -508,12 +508,10 @@ const log: string[] = [];
 let playing = false;
 const QUIT_RE = /Unloading (game|core)|Content ran for a total of/i;
 // The game's real shape, reported by the compatibility script ("[FanDex] size 684x384").
-let gameRatio = 4 / 3;
 let lastEngineError = "";
 const addLog = (line: string) => {
   const m = /\[FanDex\] size (\d+)x(\d+)/.exec(line);
   if (m && +m[2] > 0) {
-    gameRatio = +m[1] / +m[2];
     setTimeout(() => { try { fitScreen(); } catch { /* not playing */ } }, 0);
   }
   if (playing && QUIT_RE.test(line)) {
@@ -522,8 +520,6 @@ const addLog = (line: string) => {
   }
   // The engine rebuilds its display when the game changes shape; fit and centre
   // the picture again once it has.
-  const av = /SET_SYSTEM_AV_INFO: (\d+)x(\d+)/.exec(line);
-  if (av && +av[2] > 0) gameRatio = +av[1] / +av[2];
   if (/SET_SYSTEM_AV_INFO|\[Display\] Found display driver|Set video size/.test(line)) {
     for (const ms of [50, 300, 1000]) setTimeout(() => { try { fitScreen(); } catch { /* not playing */ } }, ms);
   }
@@ -717,15 +713,10 @@ const fitScreen = () => {
   const stage = $("stage");
   const W = stage.clientWidth;
   const H = stage.clientHeight;
-  let w = W;
-  let h = H;
-  if (current.screen !== "stretch") {
-    // The game's own shape (4:3 for most, wider once widescreen has widened it),
-    // so the picture is never stretched.
-    const ratio = gameRatio;
-    if (W / H > ratio) w = Math.round(H * ratio);
-    else h = Math.round(W / ratio);
-  }
+  // The canvas fills the play area; the engine keeps the game's shape and
+  // centres it (aspect_ratio_index 22), even when the game changes size.
+  const w = W;
+  const h = H;
   // The engine may swap or rename its canvas, so ask it for the current one.
   const cv = (engine as unknown as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ?? document.querySelector<HTMLCanvasElement>(".stage canvas");
   if (!cv) return;
@@ -771,7 +762,8 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-
   b.onclick = () => {
     if (!current) return;
     const mode = b.dataset.mode as Screen;
-    const needsRestart = (mode === "wide") !== (current.screen === "wide");
+    // Widescreen changes the game itself, and stretch/shape is set when the engine starts.
+    const needsRestart = mode !== current.screen;
     current.screen = mode;
     save(games);
     $("screenMenu").hidden = true;
@@ -865,10 +857,9 @@ const play = async (g: MyGame) => {
         savefile_directory: `${PERSIST}/saves/${g.id}`,
         savestate_directory: `${PERSIST}/states/${g.id}`,
         system_directory: `${PERSIST}/system`,
-        // Screen: 22 = the game's own shape, 24 = fill the whole screen.
-        // The engine fills the canvas; FanDex gives the canvas its shape (see fitScreen),
-        // so the screen mode can change while playing.
-        aspect_ratio_index: 24,
+        // Screen: 22 = the game's own shape (centred, follows the game when it
+        // changes size), 24 = fill the whole screen.
+        aspect_ratio_index: g.screen === "stretch" ? 24 : 22,
         video_smooth: g.smooth,
         video_scale_integer: false,
         input_toggle_fast_forward: "tilde", // the ` key, which games rarely use
