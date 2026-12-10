@@ -54,71 +54,119 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    // ---- Look: dark glass, like the in-game controls ----
+    // The website's dark colours (site/index.html).
+    private val ink = Color.parseColor("#f1eff5")
+    private val soft = Color.parseColor("#a9a3b3")
+    private val red = Color.parseColor("#c8243a")
+    private val accent = Color.parseColor("#3fc2a8") // the site's teal
+    private val cardColor = Color.parseColor("#16141b")
+    private val panelColor = Color.parseColor("#17151c")
+    private val lineColor = Color.parseColor("#26232d")
+
+    private fun glass(radius: Int = 18) = GradientDrawable().apply {
+        cornerRadius = dp(radius).toFloat()
+        setColor(Color.argb(235, Color.red(cardColor), Color.green(cardColor), Color.blue(cardColor)))
+        setStroke(dp(1), lineColor)
+    }
+
+    private fun backdrop(): android.graphics.drawable.Drawable {
+        val base = GradientDrawable().apply { setColor(Color.parseColor("#0f0e13")) }
+        val glowTop = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = resources.displayMetrics.widthPixels * 0.9f
+            setGradientCenter(0.1f, 0.0f)
+            colors = intArrayOf(Color.argb(45, 63, 194, 168), Color.TRANSPARENT)
+        }
+        val glowBottom = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = resources.displayMetrics.widthPixels * 0.8f
+            setGradientCenter(1.0f, 1.0f)
+            colors = intArrayOf(Color.argb(40, 200, 36, 58), Color.TRANSPARENT)
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(base, glowTop, glowBottom))
+    }
+
+    // The FanDex mark and name, as on the website.
+    private fun logo(): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(ImageView(this).apply { setImageResource(R.drawable.fandex_logo) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        row.addView(TextView(this).apply {
+            text = "FanDex"
+            textSize = 26f
+            setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
+            setTextColor(ink)
+            setPadding(dp(12), 0, 0, 0)
+        })
+        return row
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Always the dark look, dialogs included.
+        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES)
         super.onCreate(savedInstanceState)
-        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val ink = if (dark) Color.rgb(241, 239, 245) else Color.rgb(20, 18, 26)
-        val soft = if (dark) Color.rgb(169, 163, 179) else Color.rgb(95, 90, 104)
+        window.statusBarColor = Color.parseColor("#0f0e13")
+        window.navigationBarColor = Color.parseColor("#0f0e13")
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(8))
+            setPadding(dp(20), dp(22), dp(20), dp(8))
+            background = backdrop()
         }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(TextView(this).apply {
-            text = "FanDex"
-            textSize = 26f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(ink)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(logo(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // Switch between a list and a grid of covers.
         head.addView(TextView(this).apply {
             fun label() { text = if (settings.getBoolean("grid", false)) "☰  List" else "▦  Grid" }
             label()
             textSize = 14f
             setTextColor(ink)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.TRANSPARENT); setStroke(dp(1), soft) }
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = glass(20)
             setOnClickListener { settings.edit().putBoolean("grid", !settings.getBoolean("grid", false)).apply(); label(); refresh() }
         })
         root.addView(head)
         root.addView(TextView(this).apply {
-            text = "My games"
-            textSize = 15f
+            text = "MY GAMES"
+            textSize = 12f
+            letterSpacing = 0.18f
             setTextColor(soft)
-            setPadding(0, dp(2), 0, dp(14))
+            setPadding(dp(2), dp(18), 0, dp(10))
         })
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun button(label: String, primary: Boolean, onClick: () -> Unit) = Button(this).apply {
+        fun button(label: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
             text = label
-            isAllCaps = false
             textSize = 15f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(if (primary) Color.WHITE else ink)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                if (primary) setColor(Color.rgb(200, 36, 58)) else { setColor(Color.TRANSPARENT); setStroke(dp(1), soft) }
-            }
-            setPadding(dp(16), 0, dp(16), 0)
+            background = if (primary) GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(red) } else glass(16)
             setOnClickListener { onClick() }
         }
-        buttons.addView(button("Add game folder", true) { startAddFolder() },
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(10) })
+        buttons.addView(button("+  Add game folder", true) { startAddFolder() },
+            LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(10) })
         buttons.addView(button("Add .zip", false) { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
-            LinearLayout.LayoutParams(0, dp(48), 1f))
+            LinearLayout.LayoutParams(0, dp(50), 1f))
         root.addView(buttons)
 
         // Performance mode, for every game (also in the in-game menu).
-        val settings = getSharedPreferences("fandex-settings", MODE_PRIVATE)
-        val perf = android.widget.Switch(this).apply {
-            text = "Performance mode — smoother busy scenes on slower devices"
-            textSize = 14f
-            setTextColor(ink)
-            isChecked = settings.getBoolean("perf", false)
-            setOnCheckedChangeListener { _, on -> settings.edit().putBoolean("perf", on).apply() }
-            setPadding(0, dp(14), 0, 0)
+        val perfRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(panelColor); setStroke(dp(1), lineColor) }
         }
-        root.addView(perf)
+        val perfText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        perfText.addView(TextView(this).apply { text = "Performance mode"; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(ink) })
+        perfText.addView(TextView(this).apply { text = "Smoother busy scenes on slower devices"; textSize = 12f; setTextColor(soft) })
+        perfRow.addView(perfText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        perfRow.addView(android.widget.Switch(this).apply {
+            isChecked = settings.getBoolean("perf", false)
+            thumbTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(accent, Color.rgb(200, 198, 206)))
+            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.argb(115, 63, 194, 168), Color.argb(60, 255, 255, 255)))
+            setOnCheckedChangeListener { _, on -> settings.edit().putBoolean("perf", on).apply() }
+        })
+        root.addView(perfRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
         empty = TextView(this).apply {
             text = "No games yet. Add the folder of a game you downloaded (the one with Game.ini in it), or its .zip file."
@@ -218,7 +266,7 @@ class MainActivity : AppCompatActivity() {
                     setImageBitmap(bmp)
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     clipToOutline = true
-                    background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.BLACK) }
+                    background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.BLACK) }
                     layoutParams = LinearLayout.LayoutParams(w, h)
                 }
             }
@@ -245,21 +293,16 @@ class MainActivity : AppCompatActivity() {
 
     // Grid view: a cover card per game.
     private fun cover(g: Game): View {
-        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat(); setColor(if (dark) Color.rgb(22, 20, 27) else Color.WHITE)
-                setStroke(dp(1), if (dark) Color.rgb(38, 35, 45) else Color.rgb(231, 228, 236))
-            }
+            setPadding(dp(8), dp(8), dp(8), dp(12))
+            background = glass(18)
         }
-        box.addView(picture(g, ViewGroup.LayoutParams.MATCH_PARENT, dp(96), 26f))
+        box.addView(picture(g, ViewGroup.LayoutParams.MATCH_PARENT, dp(100), 26f))
         box.addView(TextView(this).apply {
             text = g.title; textSize = 14f; setTypeface(typeface, Typeface.BOLD); maxLines = 2
-            setTextColor(if (dark) Color.rgb(241, 239, 245) else Color.rgb(20, 18, 26))
-            setPadding(dp(2), dp(8), dp(2), 0)
+            setTextColor(ink)
+            setPadding(dp(4), dp(10), dp(4), 0)
         })
         return box
     }
@@ -279,37 +322,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun row(g: Game, index: Int): View {
-        val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val card = if (index % 2 == 0) (if (dark) Color.rgb(22, 20, 27) else Color.WHITE)
-            else (if (dark) Color.rgb(28, 26, 35) else Color.rgb(241, 238, 246))
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat(); setColor(card)
-                setStroke(dp(1), if (dark) Color.rgb(38, 35, 45) else Color.rgb(231, 228, 236))
-            }
+            background = glass(18)
         }
         row.addView(picture(g, dp(84), dp(54), 20f))
         val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(8), 0) }
         text.addView(TextView(this).apply {
-            this.text = g.title; textSize = 16f; setTypeface(typeface, Typeface.BOLD)
-            setTextColor(if (dark) Color.rgb(241, 239, 245) else Color.rgb(20, 18, 26))
+            this.text = g.title; textSize = 16f; setTypeface(typeface, Typeface.BOLD); maxLines = 2
+            setTextColor(ink)
         })
         text.addView(TextView(this).apply {
             this.text = (if (g.played > 0) "Last played " + android.text.format.DateFormat.getDateFormat(this@MainActivity).format(g.played) else "Not played yet") +
                 (if (g.screen == "wide") " · Widescreen" else "")
             textSize = 13f
-            setTextColor(if (dark) Color.rgb(169, 163, 179) else Color.rgb(95, 90, 104))
+            setTextColor(soft)
         })
         row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(TextView(this).apply {
-            this.text = "Play"; setTextColor(Color.WHITE); textSize = 15f; setTypeface(typeface, Typeface.BOLD)
+            this.text = "▶  Play"; setTextColor(Color.WHITE); textSize = 14f; setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.rgb(200, 36, 58)) }
-        }, LinearLayout.LayoutParams(dp(76), dp(42)))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) }
+        }, LinearLayout.LayoutParams(dp(84), dp(40)))
         return row
     }
 
