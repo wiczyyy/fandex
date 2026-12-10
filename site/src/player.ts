@@ -828,6 +828,11 @@ const play = async (g: MyGame) => {
       core: { name: "mkxp-z", js, wasm },
       element: $<HTMLCanvasElement>("screen"),
       emscriptenModule: {
+        // The engine's "fullscreen" mode is what makes it use the whole canvas and
+        // centre the game; in window mode it forces its own fixed size. Run it in
+        // that mode, and tell it the page handles real fullscreen itself.
+        fullscreenEnter: () => undefined,
+        fullscreenExit: () => undefined,
         print: (t: string) => addLog(t),
         printErr: (t: string) => addLog(t),
         preRun: [
@@ -849,6 +854,7 @@ const play = async (g: MyGame) => {
         // Screen: 22 = the game's own shape (centred, follows the game when it
         // changes size), 24 = fill the whole screen.
         aspect_ratio_index: g.screen === "stretch" ? 24 : 22,
+        video_fullscreen: true,
         video_smooth: g.smooth,
         video_scale_integer: false,
         input_toggle_fast_forward: "tilde", // the ` key, which games rarely use
