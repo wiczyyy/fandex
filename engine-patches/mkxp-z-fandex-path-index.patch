@@ -1,0 +1,228 @@
+diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
+index 98890ba..b934e0f 100644
+--- a/src/filesystem/filesystem.cpp
++++ b/src/filesystem/filesystem.cpp
+@@ -49,6 +49,7 @@
+ #include <stdio.h>
+ #include <string.h>
+ #include <unistd.h>
++#include <sys/stat.h>
+ #include <vector>
+ 
+ #ifdef __APPLE__
+@@ -295,6 +296,9 @@ struct FileSystemPrivate {
+   /* This is for compatibility with games that take Windows'
+    * case insensitivity for granted */
+   bool havePathCache;
++
++  /* FanDex: the cache was read from the saved index rather than scanned */
++  bool pathCacheFromDisk = false;
+ };
+ 
+ static void throwPhysfsError(const char *desc) {
+@@ -475,14 +479,168 @@ static PHYSFS_EnumerateCallbackResult cacheEnumCB(void *d, const char *origdir,
+   return PHYSFS_ENUM_OK;
+ }
+ 
++/* FanDex: saved file index. Scanning every file of a big game can take minutes
++ * on phone storage, so the result is saved next to the game's saves and read
++ * back on the next start. The index records what was mounted (with sizes and
++ * times); if that differs, or a file the game asks for is missing from it, the
++ * game is scanned again. Any problem just means a normal scan. */
++static const char *FDX_INDEX_MAGIC = "FANDEX-PATH-INDEX 1";
++
++static std::string fdxIndexFile() {
++  const char *wd = PHYSFS_getWriteDir();
++  if (!wd || !*wd)
++    return std::string();
++  std::string f(wd);
++  if (f.back() != '/' && f.back() != '\\')
++    f += '/';
++  return f + "fandex-path-index.txt";
++}
++
++static std::string fdxIndexSignature() {
++  std::string sig;
++  const char *wd = PHYSFS_getWriteDir();
++  char **list = PHYSFS_getSearchPath();
++  if (!list)
++    return sig;
++  for (char **i = list; *i; ++i) {
++    if (wd && !strcmp(*i, wd))
++      continue; /* the save folder changes all the time */
++    struct stat st;
++    sig += *i;
++    if (::stat(*i, &st) == 0)
++      sig += "|" + std::to_string((long long)st.st_size) + "|" + std::to_string((long long)st.st_mtime);
++    sig += "\n";
++  }
++  PHYSFS_freeList(list);
++  return sig;
++}
++
++static bool fdxLoadIndex(FileSystemPrivate *p, const std::string &sig) {
++  std::string path = fdxIndexFile();
++  if (path.empty() || sig.empty())
++    return false;
++  FILE *f = fopen(path.c_str(), "rb");
++  if (!f)
++    return false;
++  std::string data;
++  char buf[65536];
++  size_t n;
++  while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
++    data.append(buf, n);
++  fclose(f);
++
++  size_t pos = 0;
++  auto line = [&](std::string &out) -> bool {
++    if (pos >= data.size())
++      return false;
++    size_t e = data.find('\n', pos);
++    if (e == std::string::npos)
++      return false;
++    out.assign(data, pos, e - pos);
++    pos = e + 1;
++    return true;
++  };
++
++  std::string l;
++  if (!line(l) || l != FDX_INDEX_MAGIC)
++    return false;
++  std::string fileSig;
++  for (;;) {
++    if (!line(l))
++      return false;
++    if (l == "--")
++      break;
++    fileSig += l + "\n";
++  }
++  if (fileSig != sig)
++    return false;
++
++  BoostHash<std::string, std::string> cache;
++  BoostHash<std::string, std::vector<std::string>> lists;
++  std::vector<std::string> *cur = &lists[""];
++  bool complete = false;
++  while (line(l)) {
++    if (l == "END") {
++      complete = true;
++      break;
++    }
++    if (l.size() < 2 || l[1] != '\t')
++      return false;
++    std::string rest = l.substr(2);
++    if (l[0] == 'D') {
++      cur = &lists[rest];
++    } else if (l[0] == 'F') {
++      cur->push_back(rest);
++    } else if (l[0] == 'P') {
++      size_t t = rest.find('\t');
++      if (t == std::string::npos)
++        return false;
++      cache.insert(rest.substr(0, t), rest.substr(t + 1));
++    } else {
++      return false;
++    }
++  }
++  if (!complete)
++    return false;
++
++  p->pathCache = std::move(cache);
++  p->fileLists = std::move(lists);
++  return true;
++}
++
++static void fdxSaveIndex(FileSystemPrivate *p, const std::string &sig) {
++  std::string path = fdxIndexFile();
++  if (path.empty() || sig.empty())
++    return;
++  std::string tmp = path + ".part";
++  FILE *f = fopen(tmp.c_str(), "wb");
++  if (!f)
++    return;
++  std::string out;
++  out.reserve(1 << 20);
++  out += FDX_INDEX_MAGIC;
++  out += "\n";
++  out += sig;
++  out += "--\n";
++  for (auto it = p->fileLists.cbegin(); it != p->fileLists.cend(); ++it) {
++    out += "D\t" + it->first + "\n";
++    for (const std::string &name : it->second)
++      out += "F\t" + name + "\n";
++  }
++  for (auto it = p->pathCache.cbegin(); it != p->pathCache.cend(); ++it)
++    out += "P\t" + it->first + "\t" + it->second + "\n";
++  out += "END\n";
++  bool ok = fwrite(out.data(), 1, out.size(), f) == out.size();
++  ok = (fclose(f) == 0) && ok;
++  if (ok)
++    ok = rename(tmp.c_str(), path.c_str()) == 0;
++  if (!ok)
++    remove(tmp.c_str());
++}
++
+ void FileSystem::createPathCache() {
++  std::string sig = fdxIndexSignature();
++  if (fdxLoadIndex(p, sig)) {
++    p->havePathCache = true;
++    p->pathCacheFromDisk = true;
++    Debug() << "Path cache loaded from saved index.";
++    return;
++  }
++
+   Debug() << "Loading path cache...";
+ 
++  p->fileLists.clear();
++  p->pathCache.clear();
+   CacheEnumData data(p);
+   data.fileLists.push(&p->fileLists[""]);
+   PHYSFS_enumerate("", cacheEnumCB, &data);
+ 
+   p->havePathCache = true;
++  p->pathCacheFromDisk = false;
++
++  /* Only save a complete scan (not one cut short by quitting) */
++  if (!(shState && shState->rtData().rqTerm))
++    fdxSaveIndex(p, sig);
+ 
+   Debug() << "Path cache completed.";
+ }
+@@ -492,6 +650,7 @@ void FileSystem::reloadPathCache() {
+     
+     p->fileLists.clear();
+     p->pathCache.clear();
++    /* A mount changed: scan for real (the signature will differ anyway). */
+     createPathCache();
+ }
+ 
+@@ -728,6 +887,28 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
+     PHYSFS_enumerate(dir, openReadEnumCB, &data);
+   }
+ 
++  /* FanDex: the saved index may be out of date (game updated). Scan for real
++   * once and look again before reporting the file as missing. */
++  if (p->havePathCache && p->pathCacheFromDisk && data.matchCount == 0 && !data.physfsError) {
++    Debug() << "Saved path index is out of date; scanning again.";
++    p->pathCacheFromDisk = false;
++    std::string idx = fdxIndexFile();
++    if (!idx.empty())
++      remove(idx.c_str());
++    p->fileLists.clear();
++    p->pathCache.clear();
++    {
++      std::string sig = fdxIndexSignature();
++      CacheEnumData scan(p);
++      scan.fileLists.push(&p->fileLists[""]);
++      PHYSFS_enumerate("", cacheEnumCB, &scan);
++      if (!(shState && shState->rtData().rqTerm))
++        fdxSaveIndex(p, sig);
++    }
++    openRead(handler, filename);
++    return;
++  }
++
+   if (data.physfsError)
+     handler.exception = Exception(Exception::PHYSFSError, "PhysFS: %s", data.physfsError);
+   else if (data.matchCount == 0)

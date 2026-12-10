@@ -125,6 +125,8 @@ jobs:
           path: mkxp-z/libretro/build/libretro-stage1
       - name: Add FanDex speed patch
         run: |
+          # FanDex saved file index (faster starts for big games)
+          git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-path-index.patch
           cp engine-patches/physfs-fandex-speed.patch mkxp-z/subprojects/packagefiles/
           sed -i 's/^diff_files = \(.*\)$/diff_files = \1, physfs-fandex-speed.patch/' mkxp-z/subprojects/physfs.wrap
           cat mkxp-z/subprojects/physfs.wrap
