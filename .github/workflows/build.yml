@@ -24,7 +24,7 @@ permissions:
 
 env:
   # Bump this to force the game engine to be rebuilt.
-  ENGINE_VERSION: "2"
+  ENGINE_VERSION: "3"
 
 jobs:
   # The engine takes a long time to build, so it is kept between runs and only
@@ -173,7 +173,7 @@ jobs:
           sed -i 's/^diff_files = \(.*\)$/diff_files = \1, physfs-fandex-speed.patch/' mkxp-z/subprojects/physfs.wrap
           cat mkxp-z/subprojects/physfs.wrap
           cd mkxp-z
-          CLICOLOR_FORCE=1 meson setup build --cross-file ${{ runner.temp }}/cross.ini --buildtype release -Db_lto=true -Dlibretro=true -Dlibretro_save_states=true -Demscripten_threaded=true
+          CLICOLOR_FORCE=1 meson setup build --cross-file ${{ runner.temp }}/cross.ini --buildtype release -Db_lto=true -Dlibretro=true -Dlibretro_save_states=true -Demscripten_threaded=true -Dcpp_args=-DWASM_RT_DEBUG -Dc_args=-DWASM_RT_DEBUG
 
       - name: Build core
         run: |
@@ -211,7 +211,7 @@ jobs:
         run: |
           mv mkxp-z/build/mkxp-z_libretro.a retroarch/libretro_emscripten.a
           cd retroarch
-          CLICOLOR_FORCE=1 emmake make -f Makefile.emscripten LIBRETRO=mkxp-z HAVE_THREADS=1 PROXY_TO_PTHREAD=1 HAVE_AUDIOWORKLET=1 HAVE_RWEBAUDIO=0 HAVE_AL=0 HAVE_WASMFS=1 HAVE_EXTRA_WASMFS=1
+          CLICOLOR_FORCE=1 emmake make -f Makefile.emscripten LIBRETRO=mkxp-z HAVE_THREADS=1 PROXY_TO_PTHREAD=1 HAVE_AUDIOWORKLET=1 HAVE_RWEBAUDIO=0 HAVE_AL=0 HAVE_WASMFS=1 HAVE_EXTRA_WASMFS=1 STACK_SIZE=33554432
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
