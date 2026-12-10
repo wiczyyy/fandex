@@ -1,0 +1,86 @@
+package app.fandex
+
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+// Downloads for games (mkxp-z's HTTPLite). The game's engine can't reach the
+// internet, so FanDex's game script leaves request notes in the game's
+// "fandex-http" folder; this downloads each one and leaves the answer there.
+class HttpBridge(gameDir: File) {
+    private val dir = File(gameDir, "fandex-http")
+    private val pool = Executors.newFixedThreadPool(4)
+    private val taken = HashSet<String>()
+    @Volatile private var running = false
+
+    fun start() {
+        runCatching {
+            dir.mkdirs()
+            dir.listFiles()?.forEach { it.delete() } // leftovers from last time
+            File(dir, ".nomedia").createNewFile()
+        }
+        if (!dir.isDirectory) return
+        running = true
+        Thread({
+            while (running) {
+                dir.listFiles { f -> f.name.startsWith("req-") && f.name.endsWith(".json") }?.forEach { f ->
+                    if (taken.add(f.name)) pool.execute { handle(f) }
+                }
+                Thread.sleep(15)
+            }
+        }, "fandex-http").apply { isDaemon = true }.start()
+    }
+
+    fun stop() {
+        running = false
+        pool.shutdownNow()
+    }
+
+    private fun handle(note: File) {
+        var id = note.name.removePrefix("req-").removeSuffix(".json")
+        var status = 0
+        var body = ByteArray(0)
+        val headers = JSONObject()
+        runCatching {
+            val req = JSONObject(note.readText())
+            id = req.optString("id", id)
+            note.delete()
+            val sent = File(dir, "req-$id.body")
+            val upload = if (req.optBoolean("hasBody") && sent.isFile) sent.readBytes() else null
+            sent.delete()
+            var url = URL(req.getString("url"))
+            var hops = 0
+            while (true) {
+                val c = url.openConnection() as HttpURLConnection
+                c.connectTimeout = 15_000
+                c.readTimeout = 60_000
+                c.instanceFollowRedirects = false
+                c.requestMethod = req.optString("method", "GET")
+                c.setRequestProperty("User-Agent", "FanDex (mkxp-z HTTPLite)")
+                if (upload != null) {
+                    c.doOutput = true
+                    req.optString("contentType").takeIf { it.isNotEmpty() }?.let { c.setRequestProperty("Content-Type", it) }
+                    c.outputStream.use { it.write(upload) }
+                }
+                status = c.responseCode
+                // Follow redirects, including http -> https, which Java won't by itself.
+                if (status in 300..399 && hops < 8) {
+                    val next = c.getHeaderField("Location")
+                    if (next != null) { url = URL(url, next); hops++; c.disconnect(); continue }
+                }
+                c.headerFields.forEach { (k, v) -> if (k != null && v.isNotEmpty()) headers.put(k, v.last()) }
+                body = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes() } ?: ByteArray(0)
+                c.disconnect()
+                break
+            }
+        }
+        runCatching {
+            File(dir, "res-$id.bin").writeBytes(body)
+            val tmp = File(dir, "res-$id.json.tmp")
+            tmp.writeText(JSONObject().put("status", status).put("headers", headers).toString())
+            tmp.renameTo(File(dir, "res-$id.json"))
+        }
+    }
+}

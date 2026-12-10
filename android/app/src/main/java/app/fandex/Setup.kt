@@ -28,7 +28,7 @@ object Setup {
             tmp.renameTo(rtpFile)
         }
         val preload = File(mk, "Scripts/Preload").apply { mkdirs() }
-        val script = ctx.assets.open("fandex.rb").bufferedReader().readText().replace("%FANDEX_SCREEN%", screen).replace("%FANDEX_STILL_TILES%", if (still) "yes" else "no")
+        val script = ctx.assets.open("fandex.rb").bufferedReader().readText().replace("%FANDEX_SCREEN%", screen).replace("%FANDEX_STILL_TILES%", if (still) "yes" else "no").replace("%FANDEX_PLATFORM%", "android")
         File(preload, "fandex.rb").writeText(script)
     }
 

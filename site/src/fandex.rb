@@ -1221,25 +1221,94 @@ if defined?(::Input)
 end
 
 # Downloads (mkxp-z's HTTPLite, used by games like Infinite Fusion to check
-# for updates and fetch sprites) aren't available here. Answer every request
-# as "no connection", so games carry on offline.
+# for updates and fetch sprites). The game's engine can't reach the internet
+# itself. In the FanDex app, the app does it: the game leaves a request note in
+# "fandex-http" in its folder, the app downloads and leaves the answer, and the
+# game reads it. Elsewhere (the web player) every request answers "no
+# connection", so games carry on offline.
+module FanDex
+  PLATFORM = "%FANDEX_PLATFORM%"
+  HTTP_DIR = "fandex-http"
+
+  def self.http_answer(status, body = "", headers = {})
+    r = { :status => status, :body => body, :headers => headers }
+    r["status"] = status
+    r["body"] = body
+    r["headers"] = headers
+    r
+  end
+
+  def self.http_online?
+    PLATFORM == "android" && File.directory?(HTTP_DIR)
+  rescue StandardError
+    false
+  end
+
+  def self.http(method, url, body = nil, content_type = nil, timeout = 30)
+    return http_answer(0) unless http_online?
+    @http_n = (@http_n || 0) + 1
+    id = "#{Time.now.to_i}-#{@http_n}"
+    req = { "id" => id, "method" => method, "url" => url.to_s,
+            "contentType" => content_type.to_s, "hasBody" => !body.nil? }
+    File.open("#{HTTP_DIR}/req-#{id}.body", "wb") { |f| f.write(body.to_s) } if body
+    File.open("#{HTTP_DIR}/req-#{id}.tmp", "wb") { |f| f.write(MiniJSON.write(req)) }
+    File.rename("#{HTTP_DIR}/req-#{id}.tmp", "#{HTTP_DIR}/req-#{id}.json")
+    meta = "#{HTTP_DIR}/res-#{id}.json"
+    started = Time.now
+    until File.exist?(meta)
+      return http_answer(0) if Time.now - started > timeout
+      (sleep(0.01) rescue nil)
+    end
+    info = MiniJSON.parse(File.read(meta))
+    data = File.exist?("#{HTTP_DIR}/res-#{id}.bin") ? File.binread("#{HTTP_DIR}/res-#{id}.bin") : ""
+    [meta, "#{HTTP_DIR}/res-#{id}.bin"].each { |f| File.delete(f) rescue nil }
+    http_answer(info["status"].to_i, data, info["headers"] || {})
+  rescue StandardError => e
+    log("Download failed: #{e.class}")
+    http_answer(0)
+  end
+
+  def self.form(data)
+    return data.to_s unless data.is_a?(Hash)
+    data.map { |k, v| "#{http_escape(k)}=#{http_escape(v)}" }.join("&")
+  end
+
+  def self.http_escape(s)
+    s.to_s.b.gsub(/[^A-Za-z0-9_.~-]/) { |c| format("%%%02X", c.ord) }
+  end
+end
+
 unless ::HTTPLite.respond_to?(:get)
   module HTTPLite
-    def self.fandex_offline(*_args)
-      r = { :status => 0, :body => "", :headers => {} }
-      r["status"] = 0
-      r["body"] = ""
-      r["headers"] = {}
-      r
-    end
-
     class << self
-      %w[get post post_body post_json put delete].each do |name|
-        define_method(name) { |*a| fandex_offline(*a) }
+      def get(url, *_a)
+        FanDex.http("GET", url)
+      end
+
+      def post(url, data = {}, *_a)
+        FanDex.http("POST", url, FanDex.form(data), "application/x-www-form-urlencoded")
+      end
+
+      def post_body(url, body, content_type = "application/octet-stream", *_a)
+        FanDex.http("POST", url, body, content_type)
+      end
+
+      def post_json(url, data, *_a)
+        FanDex.http("POST", url, HTTPLite::JSON.stringify(data), "application/json")
+      end
+
+      # JoiPlay's extra: download straight to a file. True when it worked.
+      def download(url, path, *_a)
+        r = FanDex.http("GET", url, nil, nil, 120)
+        return false unless r[:status].to_i == 200
+        File.open(path, "wb") { |f| f.write(r[:body]) }
+        true
+      rescue StandardError
+        false
       end
 
       def method_missing(_name, *a)
-        fandex_offline(*a)
+        FanDex.http_answer(0)
       end
 
       def respond_to_missing?(*_a)
@@ -1247,7 +1316,7 @@ unless ::HTTPLite.respond_to?(:get)
       end
     end
   end
-  FanDex.log("Downloads answered offline (HTTPLite stand-in)")
+  FanDex.log(FanDex.http_online? ? "Downloads go through the FanDex app" : "Downloads answered offline (HTTPLite stand-in)")
 end
 
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")

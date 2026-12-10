@@ -48,6 +48,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var editing = false
     private var editBar: View? = null
     private var muted = false
+    private var http: HttpBridge? = null
     private val prefs by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
     private fun opt(name: String, def: Boolean) = prefs.getBoolean(name, def)
     private fun setOpt(name: String, v: Boolean) = prefs.edit().putBoolean(name, v).apply()
@@ -97,6 +98,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 Setup.prepare(this@GameActivity, game.screen, still = !opt("animTiles", true))
+                http = HttpBridge(File(game.dir)).also { it.start() }
                 Setup.fastStart(File(game.dir))
                 Setup.rubyMode(File(game.dir), filesDir)
             }
@@ -196,6 +198,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
         ui.removeCallbacksAndMessages(null)
         android.view.Choreographer.getInstance().removeFrameCallback(pacer)
+        http?.stop()
         super.onDestroy()
     }
 
