@@ -178,6 +178,7 @@ module Graphics
       FanDex.hook_events
       FanDex.hook_blur
       FanDex.hook_tiles
+      FanDex.ensure_exists(true)
       if FanDex::MODE == "wide"
         FanDex.hook_map_scene
         FanDex.start_wide_mid_scene if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map) && FanDex.playing?
@@ -830,18 +831,22 @@ end
 
 
 # Ruby 3.2 removed File.exists? / Dir.exists? (old spellings of exist?).
-# Many games still use them.
-class << File
-  alias_method :exists?, :exist? unless method_defined?(:exists?)
-end
-class << Dir
-  alias_method :exists?, :exist? unless method_defined?(:exists?)
-end
-module FileTest
-  class << self
-    alias_method :exists?, :exist? unless method_defined?(:exists?)
+# Many games still use them. Added now, and again each frame if something
+# takes them away.
+module FanDex
+  def self.ensure_exists(log_it = false)
+    added = []
+    [[::File, "File"], [::Dir, "Dir"], [::FileTest, "FileTest"]].each do |mod, name|
+      next if mod.respond_to?(:exists?)
+      mod.define_singleton_method(:exists?) { |*a| exist?(*a) }
+      added << name
+    end
+    log("Re-added #{added.join(', ')}.exists?") if log_it && !added.empty?
+  rescue StandardError => e
+    log("exists? stand-in failed: #{e.class}") if log_it
   end
 end
+FanDex.ensure_exists
 
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
