@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The FanDex FD mark: a D with the F cut out, inside the safe zone -->
+    <group android:translateX="22" android:translateY="22">
+        <path android:fillColor="#FFFFFF" android:pathData="M14,13h28c7,0 12,8 12,19s-5,19 -12,19H14z"/>
+        <path android:fillColor="#C8243A" android:pathData="M21,19h20v6H27v4h11v6H27v10h-6z"/>
+    </group>
+</vector>

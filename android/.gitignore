@@ -1,0 +1,6 @@
+.gradle/
+build/
+local.properties
+libretrodroid-src/
+app/src/main/jniLibs/
+app/src/main/assets/

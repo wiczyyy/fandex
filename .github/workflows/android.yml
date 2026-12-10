@@ -1,0 +1,212 @@
+# Builds the FanDex Android app: the mkxp-z game engine for Android (arm64),
+# then the app around it (LibretroDroid), and publishes the APK as a release.
+name: Build FanDex Android app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'site/src/fandex.rb'
+      - 'engine-patches/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  # Bump to force the Android engine to be rebuilt.
+  CORE_VERSION: "1"
+  LIBRETRODROID_COMMIT: aa8a84c
+
+jobs:
+  core-cache:
+    name: Check for a saved Android engine
+    runs-on: ubuntu-latest
+    outputs:
+      hit: ${{ steps.lookup.outputs.cache-hit }}
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: key
+        run: echo "key=android-core-${CORE_VERSION}-$(git ls-tree HEAD mkxp-z | awk '{print $3}')-${{ hashFiles('engine-patches/**') }}" >> "$GITHUB_OUTPUT"
+      - id: lookup
+        uses: actions/cache/restore@v4
+        with:
+          path: android-core/libmkxp-z_libretro_android.so
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+  rtp:
+    name: Download RPG Maker XP run time package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
+          sudo apt update || true
+          sudo apt install -y curl python3-pip innoextract
+          pip3 install --break-system-packages rpzip || pip3 install rpzip
+      - name: Restore run time package from cache
+        id: cache-rtp
+        uses: actions/cache@v6
+        with:
+          key: xp_rtp104e.exe
+          path: xp_rtp104e.exe
+      - name: Download run time package if not cached
+        if: steps.cache-rtp.outputs.cache-hit != 'true'
+        run: |
+          curl -Lko xp_rtp104e.exe https://dl.komodo.jp/rpgmakerweb/run-time-packages/xp_rtp104e.exe
+          [ "$(sha256sum xp_rtp104e.exe | cut -d ' ' -f 1)" = 'b3bd20ad7f413b40ac233aafd2e061de1dc429c2eadb59d0b3157ba3c47f16b2' ]
+      - name: Pack run time package files
+        run: |
+          innoextract xp_rtp104e.exe
+          cd app
+          rpzip -r ../Standard.mkxpz *
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-Standard.mkxpz
+          path: Standard.mkxpz
+
+  stage1:
+    needs: core-cache
+    if: needs.core-cache.outputs.hit != 'true'
+    name: Build engine stage 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
+          sudo apt update || true
+          sudo apt install -y curl build-essential automake libtool zip universal-ctags ruby
+      - name: Set up WASI SDK
+        run: |
+          curl -Lo ${{ runner.temp }}/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-30/wasi-sdk-30.0-x86_64-linux.tar.gz
+          mkdir ${{ runner.temp }}/wasi-sdk
+          tar -xzf ${{ runner.temp }}/wasi-sdk.tar.gz -C ${{ runner.temp }}/wasi-sdk --strip-components=1
+      - name: Set up Binaryen
+        run: |
+          curl -Lo ${{ runner.temp }}/binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_126/binaryen-version_126-x86_64-linux.tar.gz
+          mkdir ${{ runner.temp }}/binaryen
+          tar -xzf ${{ runner.temp }}/binaryen.tar.gz -C ${{ runner.temp }}/binaryen --strip-components=1
+      - uses: actions/checkout@v7
+      - name: Get engine source
+        run: git submodule update --init --recursive mkxp-z
+      - name: Build stage 1
+        run: |
+          cd mkxp-z/libretro
+          CLICOLOR_FORCE=1 make -j $(nproc) WASI_SDK=${{ runner.temp }}/wasi-sdk WASM_OPT=${{ runner.temp }}/binaryen/bin/wasm-opt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-stage1
+          path: mkxp-z/libretro/build/libretro-stage1
+
+  core:
+    needs: [core-cache, stage1]
+    name: Build engine for Android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
+          sudo apt update || true
+          sudo apt install -y meson ninja-build cmake
+      - uses: actions/checkout@v7
+      - name: Get engine source
+        run: git submodule update --init --recursive mkxp-z
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-stage1
+          path: mkxp-z/libretro/build/libretro-stage1
+      - name: Add FanDex speed patch
+        run: |
+          cp engine-patches/physfs-fandex-speed.patch mkxp-z/subprojects/packagefiles/
+          sed -i 's/^diff_files = \(.*\)$/diff_files = \1, physfs-fandex-speed.patch/' mkxp-z/subprojects/physfs.wrap
+          cat mkxp-z/subprojects/physfs.wrap
+      - name: Build
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME"
+          echo "NDK: $NDK"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          cd mkxp-z
+          make -f Makefile.libretro platform=android-arm64 ANDROID_NDK_CLANG="$TC" ANDROID_NDK_LLVM="$TC" NUMPROC=$(nproc)
+          mkdir -p ../android-core
+          cp mkxp-z_libretro_android.so ../android-core/libmkxp-z_libretro_android.so
+          ls -la ../android-core
+      - name: Save engine for later runs
+        uses: actions/cache/save@v4
+        with:
+          path: android-core/libmkxp-z_libretro_android.so
+          key: ${{ needs.core-cache.outputs.key }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-core
+          path: android-core/libmkxp-z_libretro_android.so
+
+  app:
+    needs: [core-cache, core, rtp]
+    if: >-
+      always() && needs.rtp.result == 'success' &&
+      (needs.core.result == 'success' || needs.core-cache.outputs.hit == 'true')
+    name: Build the app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Saved engine
+        if: needs.core-cache.outputs.hit == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: android-core/libmkxp-z_libretro_android.so
+          key: ${{ needs.core-cache.outputs.key }}
+      - name: Freshly built engine
+        if: needs.core-cache.outputs.hit != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: android-core
+          path: android-core
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-Standard.mkxpz
+          path: android/app/src/main/assets
+      - name: Put files in place
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp android-core/libmkxp-z_libretro_android.so android/app/src/main/jniLibs/arm64-v8a/
+          cp site/src/fandex.rb android/app/src/main/assets/fandex.rb
+          git clone https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
+          cd android/libretrodroid-src
+          git checkout "$LIBRETRODROID_COMMIT"
+          git apply ../libretrodroid-gles-only.patch
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android build tools
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
+      - name: Build APK
+        env:
+          FANDEX_VERSION_CODE: ${{ github.run_number }}
+          FANDEX_VERSION_NAME: 0.1.${{ github.run_number }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../FanDex.apk
+          ls -la ../FanDex.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FanDex-apk
+          path: FanDex.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "app-0.1.${{ github.run_number }}" FanDex.apk \
+            --title "FanDex app 0.1.${{ github.run_number }} (test build)" \
+            --notes "Early test build of the FanDex Android app. Install FanDex.apk on an Android 8 or newer phone or handheld (64-bit)." \
+            --latest

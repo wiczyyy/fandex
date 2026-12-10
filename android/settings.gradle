@@ -1,0 +1,4 @@
+rootProject.name = "FanDex"
+include ':app', ':libretrodroid'
+// LibretroDroid is fetched by the build workflow (see .github/workflows/android.yml).
+project(':libretrodroid').projectDir = new File(rootDir, 'libretrodroid-src/libretrodroid')

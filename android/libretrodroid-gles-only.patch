@@ -1,0 +1,22 @@
+diff --git a/libretrodroid/src/main/cpp/environment.cpp b/libretrodroid/src/main/cpp/environment.cpp
+index c904491..54b8fd8 100644
+--- a/libretrodroid/src/main/cpp/environment.cpp
++++ b/libretrodroid/src/main/cpp/environment.cpp
+@@ -148,6 +148,17 @@ bool Environment::environment_handle_set_controller_info(const struct retro_cont
+ }
+ 
+ bool Environment::environment_handle_set_hw_render(struct retro_hw_render_callback* hw_render_callback) {
++    // FanDex: only accept OpenGL ES contexts. Cores such as mkxp-z ask for
++    // desktop OpenGL first and fall back to GLES only when that is refused.
++    if (hw_render_callback->context_type != RETRO_HW_CONTEXT_OPENGLES2 &&
++        hw_render_callback->context_type != RETRO_HW_CONTEXT_OPENGLES3 &&
++        hw_render_callback->context_type != RETRO_HW_CONTEXT_OPENGLES_VERSION) {
++        return false;
++    }
++    if (hw_render_callback->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION &&
++        hw_render_callback->version_major > 3) {
++        return false;
++    }
+     useHWAcceleration = true;
+     useDepth = hw_render_callback->depth;
+     useStencil = hw_render_callback->stencil;
