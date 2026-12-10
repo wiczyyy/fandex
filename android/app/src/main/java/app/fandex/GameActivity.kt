@@ -161,6 +161,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             if (wide) "Screen: original shape (restarts the game)" else "Screen: widescreen, beta (restarts the game)",
             if (pad != null) "Hide on-screen buttons" else "Show on-screen buttons",
             "Quit to My games",
+            "Copy report for Claude",
         )
         AlertDialog.Builder(this)
             .setTitle(game.title)
@@ -175,6 +176,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     }
                     3 -> { forcePad = if (pad != null) false else true; updatePad() }
                     4 -> { finish(); return@setItems }
+                    5 -> CrashReport.copyNow(this, game.title)
                 }
                 if (started) session.start()
             }

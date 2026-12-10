@@ -52,6 +52,29 @@ object CrashReport {
         return "reason ${e.reason}, status ${e.status}, ${e.description ?: ""}"
     }
 
+    // From the in-game menu: what the engine is doing right now, no crash needed.
+    fun copyNow(ctx: Context, title: String) {
+        val log = runCatching {
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "5000"))
+            p.inputStream.bufferedReader().readLines()
+                .filter { l -> keep.any { l.contains(it) } && !l.contains("InsetsController") && !l.contains("RETRO_ENVIRONMENT_GET_VARIABLE") && !l.contains("Variable requested") }
+                .takeLast(200).joinToString("\n")
+        }.getOrDefault("")
+        val mem = runCatching {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            "free memory ${mi.availMem / 1048576} MB of ${mi.totalMem / 1048576} MB"
+        }.getOrDefault("")
+        val report = buildString {
+            append("FanDex ${runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()}")
+            append(" · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n")
+            append("Game: $title (report from menu, $mem)\n\nLog:\n$log\n")
+        }
+        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+            .setPrimaryClip(ClipData.newPlainText("FanDex report", report))
+        android.widget.Toast.makeText(ctx, "Report copied. Paste it to Claude.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     // Called when the library screen opens.
     fun showIfAny(ctx: Context) {
         val crash = crashFile(ctx).takeIf { it.isFile }?.readText()
