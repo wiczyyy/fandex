@@ -73,6 +73,7 @@ module FanDex
 
   def self.widen_settings(old_width, new_width)
     return if old_width == new_width
+    @original_width = old_width
 
     # Essentials v19, v20 and v21
     if defined?(::Settings) && ::Settings.is_a?(Module) &&
@@ -172,6 +173,7 @@ module Graphics
       if FanDex::MODE == "wide"
         FanDex.follow_camera
         FanDex.hook_battles
+        FanDex.hook_menus
       end
       fandex_original_update(*args)
     end
@@ -246,6 +248,70 @@ module FanDex
   rescue StandardError => e
     @battles_hooked = true
     log("Widescreen battle hook skipped: #{e.class}")
+  end
+end
+
+# Fix 4: in widescreen, most menus (party, bag, summary, Pokedex, save/load...)
+# are drawn for the original width and sit on the left. Just before a menu fades
+# in, check its parts: if all of them fit inside the original width, slide the
+# menu to the middle. Menus that already use the full width are left alone.
+module FanDex
+  class << self
+    attr_reader :original_width
+  end
+
+  def self.part_right_edge(part)
+    return nil if part.nil? || (part.respond_to?(:disposed?) && part.disposed?)
+    return nil if part.respond_to?(:visible) && !part.visible
+    if part.is_a?(Window) || (part.respond_to?(:width) && !part.respond_to?(:bitmap))
+      return part.x + part.width
+    end
+    return nil unless part.respond_to?(:bitmap) && part.bitmap && !part.bitmap.disposed?
+    w = part.respond_to?(:src_rect) && part.src_rect.width > 0 ? part.src_rect.width : part.bitmap.width
+    ox = part.respond_to?(:ox) ? part.ox : 0
+    part.x - (ox * part.zoom_x) + (w * part.zoom_x)
+  end
+
+  def self.center_menu(sprites)
+    ow = @original_width
+    return unless ow && Graphics.width > ow + 8 && sprites.is_a?(Hash) && !sprites.empty?
+    viewports = []
+    widest = 0
+    sprites.each_value do |part|
+      right = part_right_edge(part)
+      next unless right
+      vp = part.respond_to?(:viewport) ? part.viewport : nil
+      return if vp.nil? # drawn straight on the screen; can't move it safely
+      return if vp.ox != 0 || vp.rect.x != 0 || vp.rect.width < Graphics.width - 2
+      viewports << vp unless viewports.include?(vp)
+      widest = right if right > widest
+    end
+    return if viewports.empty? || widest <= 0 || widest > ow + 2
+    shift = (Graphics.width - ow) / 2
+    viewports.each { |vp| vp.ox = -shift }
+  rescue StandardError => e
+    log("Widescreen menu centering skipped: #{e.class}")
+  end
+
+  # Essentials menus call pbFadeInAndShow(@sprites) when they open.
+  def self.hook_menus
+    return if @menus_hooked
+    @menu_hook_tries = (@menu_hook_tries || 0) + 1
+    return unless @menu_hook_tries % 30 == 1
+    return unless Object.private_method_defined?(:pbFadeInAndShow) || Object.method_defined?(:pbFadeInAndShow)
+    Object.class_eval do
+      alias_method :fandex_pbFadeInAndShow, :pbFadeInAndShow
+      define_method(:pbFadeInAndShow) do |sprites, *rest, &blk|
+        FanDex.center_menu(sprites)
+        fandex_pbFadeInAndShow(sprites, *rest, &blk)
+      end
+      private :pbFadeInAndShow
+    end
+    @menus_hooked = true
+    log("Widescreen: menu centering ready")
+  rescue StandardError => e
+    @menus_hooked = true
+    log("Widescreen menu hook skipped: #{e.class}")
   end
 end
 
