@@ -710,24 +710,13 @@ let current: MyGame | null = null;
 let engine: { resize: (s: { width: number; height: number }) => void } | null = null;
 const fitScreen = () => {
   if (!current || $("stage").hidden) return;
-  const stage = $("stage");
-  const W = stage.clientWidth;
-  const H = stage.clientHeight;
-  // The canvas fills the play area; the engine keeps the game's shape and
-  // centres it (aspect_ratio_index 22), even when the game changes size.
-  const w = W;
-  const h = H;
-  // The engine may swap or rename its canvas, so ask it for the current one.
+  // The canvas fills the play area (CSS). The engine measures it itself, sets
+  // its drawing size to match and centres the game in its own shape, so FanDex
+  // doesn't size the canvas (doing both made them fight and the picture drifted).
   const cv = (engine as unknown as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ?? document.querySelector<HTMLCanvasElement>(".stage canvas");
   if (!cv) return;
-  const dpr = devicePixelRatio || 1;
-  try {
-    engine?.resize({ width: Math.round(w * dpr), height: Math.round(h * dpr) });
-  } catch {
-    /* not started yet */
-  }
-  cv.style.width = w + "px";
-  cv.style.height = h + "px";
+  cv.style.removeProperty("width");
+  cv.style.removeProperty("height");
   document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === current!.screen)));
 };
 addEventListener("resize", () => fitScreen());
