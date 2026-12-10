@@ -148,9 +148,15 @@ module Graphics
 
     def resize_screen(width, height)
       if FanDex::MODE == "wide"
-        wide = FanDex.wide_width(width, height)
-        fandex_original_resize_screen(wide, height)
-        FanDex.widen_settings(width, wide)
+        FanDex.base_size = [width, height]
+        if FanDex.wide_on
+          wide = FanDex.wide_width(width, height)
+          fandex_original_resize_screen(wide, height)
+          FanDex.widen_settings(width, wide)
+        else
+          # Title and load screens stay at the game's own shape (centred).
+          fandex_original_resize_screen(width, height)
+        end
       else
         fandex_original_resize_screen(width, height)
       end
@@ -164,14 +170,13 @@ module Graphics
     def update(*args)
       unless @fandex_first_frame
         @fandex_first_frame = true
-        if FanDex::MODE == "wide" && width * 9 < height * 16 - 8
-          resize_screen(width, height)
-        else
-          FanDex.report_size
-        end
+        FanDex.base_size ||= [width, height]
+        FanDex.report_size
       end
       FanDex.hook_events
       if FanDex::MODE == "wide"
+        FanDex.hook_map_scene
+        FanDex.start_wide if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map)
         FanDex.follow_camera
         FanDex.hook_battles
         FanDex.hook_menus
@@ -423,6 +428,42 @@ module FanDex
   rescue StandardError => e
     @events_hooked = true
     log("Optional-script guard skipped: #{e.class}")
+  end
+end
+
+# Widescreen starts when the game world opens (Scene_Map), so the title and
+# load screens keep the game's own shape and sit in the middle of the screen.
+module FanDex
+  class << self
+    attr_accessor :base_size, :wide_on
+  end
+
+  def self.start_wide
+    return if @wide_on || MODE != "wide"
+    w, h = @base_size || [Graphics.width, Graphics.height]
+    return if w * 9 >= h * 16 - 8 # already wide
+    @wide_on = true
+    Graphics.resize_screen(w, h)
+  rescue StandardError => e
+    log("Widescreen start skipped: #{e.class}")
+  end
+
+  def self.hook_map_scene
+    return if @map_scene_hooked
+    @map_scene_tries = (@map_scene_tries || 0) + 1
+    return unless @map_scene_tries % 30 == 1
+    return unless defined?(::Scene_Map) && ::Scene_Map.method_defined?(:main)
+    ::Scene_Map.class_eval do
+      alias_method :fandex_main, :main
+      def main(*a, &b)
+        FanDex.start_wide
+        fandex_main(*a, &b)
+      end
+    end
+    @map_scene_hooked = true
+  rescue StandardError => e
+    @map_scene_hooked = true
+    log("Widescreen map hook skipped: #{e.class}")
   end
 end
 
