@@ -177,6 +177,7 @@ module Graphics
       end
       FanDex.hook_events
       FanDex.hook_blur
+      FanDex.hook_tiles
       if FanDex::MODE == "wide"
         FanDex.hook_map_scene
         FanDex.start_wide_mid_scene if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map) && FanDex.playing?
@@ -645,6 +646,65 @@ module FanDex
   end
 end
 
+# Tile pictures from tilesets (Essentials RPG::Cache.tileEx): the game loads
+# the whole tileset file again for every single tile picture it cuts out,
+# then throws it away. With a giant tileset (thousands of pixels tall) that is
+# a huge load each time and can crash the engine. Keep one loaded copy of the
+# last tileset and cut tiles from it instead.
+module FanDex
+  def self.tile_source(filename)
+    if @tile_src && @tile_src_name == filename && !(@tile_src.disposed? rescue true)
+      return @tile_src
+    end
+    free_tile_source
+    bm = yield
+    return bm unless bm.is_a?(::Bitmap)
+    real_dispose = bm.class.instance_method(:dispose)
+    bm.define_singleton_method(:dispose) { |*a| nil }
+    bm.define_singleton_method(:fandex_free) { real_dispose.bind(self).call }
+    @tile_src = bm
+    @tile_src_name = filename
+    bm
+  end
+
+  def self.free_tile_source
+    @tile_src.fandex_free if @tile_src && !(@tile_src.disposed? rescue true)
+  rescue StandardError
+    nil
+  ensure
+    @tile_src = nil
+    @tile_src_name = nil
+  end
+
+  def self.hook_tiles
+    return if @tiles_hooked
+    @tiles_tries = (@tiles_tries || 0) + 1
+    return unless @tiles_tries % 30 == 1
+    return unless defined?(::RPG::Cache) && ::RPG::Cache.respond_to?(:tileEx)
+    @tiles_hooked = true
+    ::RPG::Cache.singleton_class.class_eval do
+      alias_method :fandex_tileEx, :tileEx
+      define_method(:tileEx) do |filename, *args, &blk|
+        return fandex_tileEx(filename, *args, &blk) unless blk
+        fandex_tileEx(filename, *args) { |f| FanDex.tile_source(f) { blk.call(f) } }
+      end
+    end
+    if ::RPG::Cache.respond_to?(:clear)
+      ::RPG::Cache.singleton_class.class_eval do
+        alias_method :fandex_cache_clear, :clear
+        define_method(:clear) do |*a, &b|
+          FanDex.free_tile_source
+          fandex_cache_clear(*a, &b)
+        end
+      end
+    end
+    log("Tileset reuse ready")
+  rescue StandardError => e
+    @tiles_hooked = true
+    log("Tileset reuse skipped: #{e.class}")
+  end
+end
+
 # Tracer (temporary): log engine commands that touch memory in bulk, just
 # before they run, so a crash inside the engine can be traced to one of them.
 # Each command is logged at most 30 times per run to keep the log readable.
@@ -653,7 +713,7 @@ module FanDex
 
   def self.trace(name, detail = nil)
     TRACE_COUNTS[name] += 1
-    return if TRACE_COUNTS[name] > 60
+    return if TRACE_COUNTS[name] > 200
     log("trace #{name}#{detail ? " #{detail}" : ""}")
   rescue StandardError
     nil
@@ -677,7 +737,7 @@ class << Graphics
 end
 
 class Bitmap
-  [:to_file, :raw_data, :raw_data=, :blur, :radial_blur, :hue_change, :stretch_blt, :gradient_fill_rect, :snap_to_bitmap, :mega?].each do |name|
+  [:to_file, :raw_data, :raw_data=, :blur, :radial_blur, :hue_change, :gradient_fill_rect, :snap_to_bitmap].each do |name|
     next unless method_defined?(name)
     orig = instance_method(name)
     define_method(name) do |*a, &b|
