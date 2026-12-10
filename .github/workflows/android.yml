@@ -148,10 +148,39 @@ jobs:
           name: android-core
           path: android-core/libmkxp-z_libretro_android.so
 
+  # Compiles the app straight away (with a stand-in engine) so code mistakes
+  # show up without waiting for the long engine build.
+  app-check:
+    name: Check the app compiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stand-in files
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets
+          : > android/app/src/main/jniLibs/arm64-v8a/libmkxp-z_libretro_android.so
+          : > android/app/src/main/assets/Standard.mkxpz
+          cp site/src/fandex.rb android/app/src/main/assets/fandex.rb
+          git clone https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
+          cd android/libretrodroid-src
+          git checkout "$LIBRETRODROID_COMMIT"
+          git apply ../libretrodroid-gles-only.patch
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android build tools
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
+      - name: Compile
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
   app:
-    needs: [core-cache, core, rtp]
+    needs: [core-cache, core, rtp, app-check]
     if: >-
-      always() && needs.rtp.result == 'success' &&
+      always() && needs.rtp.result == 'success' && needs.app-check.result == 'success' &&
       (needs.core.result == 'success' || needs.core-cache.outputs.hit == 'true')
     name: Build the app
     runs-on: ubuntu-latest
