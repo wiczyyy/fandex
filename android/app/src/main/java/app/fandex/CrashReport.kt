@@ -80,6 +80,15 @@ object CrashReport {
         val crash = crashFile(ctx).takeIf { it.isFile }?.readText()
         val game = runningFile(ctx).takeIf { it.isFile }?.readText()
         if (crash == null && game == null) return
+        // Closed on purpose (swiped away from recent apps, etc.): not a crash.
+        if (crash == null && Build.VERSION.SDK_INT >= 30) {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val r = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull()?.reason }.getOrNull()
+            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || r == android.app.ApplicationExitInfo.REASON_EXIT_SELF) {
+                runningFile(ctx).delete()
+                return
+            }
+        }
         val log = runCatching { crashLog() }.getOrDefault("")
         val exit = runCatching { lastExit(ctx) }.getOrDefault("")
         val report = buildString {
