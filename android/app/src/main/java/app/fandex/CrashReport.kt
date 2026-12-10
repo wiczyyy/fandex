@@ -55,6 +55,13 @@ object CrashReport {
     // From the in-game menu: what the engine is doing right now, no crash needed.
     var loadingShown = false
 
+    // The engine's own messages, saved by the player library (see the
+    // LibretroDroid patch): works even where the system log can't be read.
+    fun engineLog(ctx: Context): String = runCatching {
+        val f = File(ctx.filesDir, "engine-log.txt")
+        if (!f.isFile) "" else f.readLines().filter { !it.contains("fluidsynth") }.takeLast(120).joinToString("\n")
+    }.getOrDefault("")
+
     fun copyNow(ctx: Context, title: String) {
         val log = runCatching {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "5000"))
@@ -73,6 +80,7 @@ object CrashReport {
             append("Game: $title (report from menu, $mem)\n")
             append("Fast start: ${Setup.lastFastStart}\n")
             append("Loading screen still up: ${loadingShown}\n")
+            append("\nEngine:\n${engineLog(ctx).ifBlank { "(no engine messages yet)" }}\n")
             append("\nLog:\n${log.ifBlank { "(the app couldn't read its log)" }}\n")
         }
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
@@ -102,6 +110,7 @@ object CrashReport {
             if (game != null) append("Game: $game\n")
             if (exit.isNotBlank()) append("Exit: $exit\n")
             if (crash != null) append("\n$crash\n")
+            engineLog(ctx).takeIf { it.isNotBlank() }?.let { append("\nEngine:\n$it\n") }
             if (log.isNotBlank()) append("\nLog:\n$log\n")
         }
         crashFile(ctx).delete()

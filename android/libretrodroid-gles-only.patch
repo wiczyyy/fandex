@@ -1,5 +1,5 @@
 diff --git a/libretrodroid/src/main/cpp/environment.cpp b/libretrodroid/src/main/cpp/environment.cpp
-index c904491..4902dbc 100644
+index c904491..96d06e4 100644
 --- a/libretrodroid/src/main/cpp/environment.cpp
 +++ b/libretrodroid/src/main/cpp/environment.cpp
 @@ -148,6 +148,17 @@ bool Environment::environment_handle_set_controller_info(const struct retro_cont
@@ -20,7 +20,46 @@ index c904491..4902dbc 100644
      useHWAcceleration = true;
      useDepth = hw_render_callback->depth;
      useStencil = hw_render_callback->stencil;
-@@ -241,6 +252,28 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
+@@ -179,9 +190,38 @@ bool Environment::environment_handle_get_microphone_interface(struct retro_micro
+     return true;
+ }
+ 
++// FanDex: also keep the engine's messages in a file (files/engine-log.txt) so
++// the app can show them in its report on devices that don't let apps read the
++// system log.
++static void fandex_log_to_file(const std::string &saves, enum retro_log_level level, const char *fmt, va_list args) {
++    static FILE *f = nullptr;
++    static bool tried = false;
++    if (!tried && !saves.empty()) {
++        tried = true;
++        size_t at = saves.find("/files/");
++        if (at != std::string::npos) {
++            std::string path = saves.substr(0, at) + "/files/engine-log.txt";
++            f = fopen(path.c_str(), "w");
++        }
++    }
++    if (!f || level < RETRO_LOG_INFO) return;
++    static const char *names[] = {"D", "I", "W", "E"};
++    fprintf(f, "%s ", names[level & 3]);
++    vfprintf(f, fmt, args);
++    size_t n = strlen(fmt);
++    if (n == 0 || fmt[n - 1] != '\n') fputc('\n', f);
++    fflush(f);
++}
++
+ void Environment::callback_retro_log(enum retro_log_level level, const char *fmt, ...) {
+     va_list argptr;
+     va_start(argptr, fmt);
++    {
++        va_list copy;
++        va_copy(copy, argptr);
++        fandex_log_to_file(Environment::getInstance().savesDirectory, level, fmt, copy);
++        va_end(copy);
++    }
+ 
+     switch (level) {
+ #if VERBOSE_LOGGING
+@@ -241,6 +281,28 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
              LOGD("Called SET_INPUT_DESCRIPTORS");
              return false;
  
