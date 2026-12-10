@@ -730,10 +730,53 @@ module FanDex
         fandex_entry_new(*a, &b)
       end
     end
+    # The letter grid also takes typed keys (on-screen or real keyboard).
+    if grid_scene.method_defined?(:pbUpdate)
+      grid_scene.class_eval do
+        alias_method :fandex_grid_update, :pbUpdate
+        define_method(:pbUpdate) do |*a|
+          r = fandex_grid_update(*a)
+          FanDex.type_into_grid(self)
+          r
+        end
+      end
+    end
     log("Name entry uses the on-screen letter grid")
   rescue StandardError => e
     @text_entry_hooked = true
     log("Letter grid switch skipped: #{e.class}")
+  end
+
+  def self.type_into_grid(scene)
+    return unless defined?(::Input) && ::Input.respond_to?(:fandex_triggerex?)
+    helper = scene.instance_variable_get(:@helper)
+    return unless helper
+    max = scene.instance_variable_get(:@maxlength) || 99
+    changed = false
+    if ::Input.fandex_triggerex?(42) && helper.length > 0
+      helper.delete
+      changed = true
+    end
+    typed_text.each_char do |c|
+      break if helper.length >= max
+      helper.insert(c)
+      changed = true
+    end
+    if ::Input.fandex_triggerex?(40) && defined?(::PokemonEntryScene2::OK)
+      scene.instance_variable_set(:@cursorpos, ::PokemonEntryScene2::OK)
+      sprites = scene.instance_variable_get(:@sprites)
+      sprites["cursor"].setCursorPos(::PokemonEntryScene2::OK) if sprites && sprites["cursor"]
+    end
+    if changed
+      if scene.respond_to?(:pbUpdateOverlay, true)
+        scene.send(:pbUpdateOverlay)
+      else
+        scene.instance_variable_set(:@refreshOverlay, true)
+      end
+      scene.send(:pbDoUpdateOverlay) if scene.respond_to?(:pbDoUpdateOverlay, true)
+    end
+  rescue StandardError
+    nil
   end
 
   def self.hook_tiles
