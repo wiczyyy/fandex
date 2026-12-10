@@ -206,7 +206,7 @@ footer p{margin:4px 0}
 <section class="devs" id="devs"><div class="wrap">
  <h2>For developers: your game, your files</h2>
  <ul>
-  <li><b>Claim your page</b> and edit the description, screenshots and links yourself.</li>
+  <li><b>Share your art.</b> FanDex only shows a game's logo and screenshots when its developer says yes. Until then, each game gets a plain color card.</li>
   <li><b>Post each release</b> with its version number. Followers see it, and the app can update their copies.</li>
   <li><b>Choose your download:</b> keep it on your own site, or let FanDex host it with your permission so updates can be automatic.</li>
   <li><b>Fan copies are never shared.</b> A player's loaded copy stays on their device and is never passed on to anyone else.</li>
@@ -245,6 +245,8 @@ dd{margin:0;font-weight:500;font-size:15px}
 .res.no{color:var(--warn)}
 .src{font-size:13px;color:var(--soft)}
 @media(max-width:560px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cv{width:100%;height:100%;object-fit:cover;display:block}
+.shots{display:flex;gap:8px;overflow-x:auto;margin:0 0 14px}.shots img{height:130px;border-radius:8px;flex:none}
 .dt{display:block;font-size:12.5px;color:var(--soft);margin:-4px 0 8px}
 </style>
 <div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="sname"><div class="sheet" id="sheet"></div></div>
@@ -356,7 +358,13 @@ const SORTS=[
  ["za","Z–A","M4 6h6L4 18h6M14 18l4-12 4 12M15.5 14h5",(a,b)=>b.name.localeCompare(a.name)],
 ];
 const hash=s=>{let h=7;for(const c of s)h=(h*31+c.charCodeAt(0))%2147483647;return h};
+// Art a developer has given FanDex permission to show. Files go in public/art/<id>/.
+// Add an entry only after the developer says yes, e.g.
+// "hero-legacy":{cover:"cover.png",shots:["1.png","2.png"],ok:"Younam, Dec 2026"}
+const ART={};
+const artUrl=(g,f)=>`./art/${g.id}/${f}`;
 const plate=(g,wide)=>{
+ if(ART[g.id]?.cover)return `<img class="cv" src="${artUrl(g,ART[g.id].cover)}" alt="" loading="lazy">`;
  const h=hash(g.id),[a,b]=PALS[h%PALS.length],vb=wide?"0 0 630 210":"0 0 320 180",W=wide?630:320,H=wide?210:180;
  const ini=g.name.replace(/^(Pokémon|Pokemon|Project)\s*:?\s+/,"").replace(/[^A-Za-z0-9 ]/g,"").split(" ").filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
  let lines="";for(let i=-H;i<W;i+=22)lines+=`<path d="M${i} ${H} L${i+H} 0" stroke="#fff" stroke-opacity=".06" stroke-width="10"/>`;
@@ -440,7 +448,7 @@ const playBox=g=>INSTANT.has(g.id)?`<div class="play"><h3>Play instantly</h3><p>
  :g.engine=="Web"?`<div class="play"><h3>Play</h3><p>This game already runs in the browser on its official site.</p></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
 const open=id=>{const g=GAMES.find(x=>x.id==id);if(!g){close(false);return}
  back=document.activeElement;
- sheet.innerHTML=`<div class="plate">${plate(g,true)}</div><div class="sb">
+ sheet.innerHTML=`<div class="plate">${plate(g,true)}</div><div class="sb">${ART[g.id]?.shots?.length?`<div class="shots">${ART[g.id].shots.map(f=>`<img src="${artUrl(g,f)}" alt="Screenshot of ${esc(g.name)}" loading="lazy">`).join("")}</div>`:""}
  <div class="sh"><div><h2 id="sname">${esc(g.name)}</h2><div class="by" style="font-size:15px;margin-top:6px">by ${esc(g.by)}</div></div><button class="x" id="x" aria-label="Close">×</button></div>
  <p>${esc(g.blurb)}</p>
  <dl><div><dt>Status</dt><dd>${esc(g.status)}</dd></div><div><dt>Version</dt><dd>${esc(g.ver)}</dd></div><div><dt>${g.relPosted?"First posted":"Released"}</dt><dd>${fmt(g.rel)}</dd></div><div><dt>Last updated</dt><dd>${fmt(g.upd)}</dd></div><div><dt>Runs on</dt><dd>${g.plat.map(p=>p=="Android"&&g.android?`Android (${esc(g.android)})`:esc(p)).join(", ")}</dd></div><div><dt>Engine</dt><dd>${esc(g.engine)}</dd></div><div><dt>${g.lang?"Languages":"Region"}</dt><dd>${esc(g.lang||g.region||"Not listed")}</dd></div></dl>
