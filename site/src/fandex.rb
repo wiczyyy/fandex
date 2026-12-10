@@ -667,7 +667,33 @@ module FanDex
     return bm unless bm.is_a?(::Bitmap)
     @tile_src = bm
     @tile_src_name = filename
+    deep_trace if (bm.mega? rescue false)
     bm
+  end
+
+  # Temporary: after a giant tileset loads, log each game step (and each
+  # engine picture command) for a while, so a crash shows its last step.
+  def self.deep_trace(limit = 6000)
+    return if @deep_traced
+    @deep_traced = true
+    n = 0
+    engine = /Bitmap|Sprite|Tilemap|Viewport|Plane|Window|Graphics|Table|Color|Tone|Rect|Font/
+    tp = TracePoint.new(:call, :c_call) do |t|
+      begin
+        cls = t.defined_class.to_s
+        next if cls.include?("FanDex")
+        next if t.event == :c_call && cls !~ engine
+        n += 1
+        log("step #{n} #{cls}##{t.method_id} #{File.basename(t.path.to_s)}:#{t.lineno}")
+        t.disable if n >= limit
+      rescue StandardError
+        nil
+      end
+    end
+    tp.enable
+    log("Step recording on")
+  rescue StandardError => e
+    log("Step recording failed: #{e.class}")
   end
 
   def self.free_tile_source
