@@ -777,20 +777,32 @@ const play = async (g: MyGame) => {
     const [js, wasm] = await Promise.all([cached("mkxp-z_libretro.js"), cached("mkxp-z_libretro.wasm"), ensureRtp(), writePreload(g.screen)]);
     await opfsDir("saves/" + g.id);
     await opfsDir("states/" + g.id);
-    // Games added before the old-Ruby fix: switch that mode on in their settings file.
-    if ((g.cfgv ?? 0) < 1) {
+    // Old-Ruby compatibility suits old games (they ship RPG Maker's own RGSS
+    // runtime) and breaks modern ones made for this engine (they ship its Ruby).
+    // Decide from the game's own files.
+    if ((g.cfgv ?? 0) < 2) {
       try {
         const fh = await (await opfsDir("games")).getFileHandle(g.id + ".mkxpz");
-        const changed = await fixPackageConfig(fh, (c) => {
-          if (c.syntaxTransform !== undefined) return false;
-          c.syntaxTransform = 2;
+        let verdict = "no change needed";
+        const changed = await fixPackageConfig(fh, (c, names) => {
+          const base = names.map((n) => n.split("/").pop()!.toLowerCase());
+          const oldGame = base.some((n) => /^rgss\d.*\.dll$/.test(n));
+          const modern = !oldGame && base.some((n) => /ruby\d+.*\.dll$/.test(n));
+          const want = modern ? 0 : 2;
+          if (c.syntaxTransform === want) return false;
+          // Only override FanDex's own default (2) or a missing value; a value a
+          // developer chose is kept.
+          if (c.syntaxTransform !== undefined && c.syntaxTransform !== 2) return false;
+          if (!modern && !oldGame && c.syntaxTransform !== undefined) return false;
+          c.syntaxTransform = want;
+          verdict = modern ? "modern game, old-Ruby compatibility off" : "old game, old-Ruby compatibility on";
           return true;
         });
-        addLog(changed ? "settings: switched on old-Ruby compatibility" : "settings: no change needed");
+        addLog("settings: " + (changed ? verdict : "no change needed"));
       } catch (e) {
         addLog("settings: could not update (" + String(e) + ")");
       }
-      g.cfgv = 1;
+      g.cfgv = 2;
       save(games);
     }
     // Check the game's stored package is really there before starting the engine.

@@ -23,7 +23,7 @@ const crc32 = (b: Uint8Array) => {
 // Returns true if the package was changed.
 export const fixPackageConfig = async (
   handle: FileSystemFileHandle,
-  change: (conf: Record<string, unknown>) => boolean,
+  change: (conf: Record<string, unknown>, names: string[]) => boolean,
 ): Promise<boolean> => {
   const file = await handle.getFile();
   const size = file.size;
@@ -41,11 +41,13 @@ export const fixPackageConfig = async (
   const dec = new TextDecoder();
   // Find mkxp.json and the entry stored last.
   let p = 0, target = -1, targetOff = -1, maxOff = -1;
+  const names: string[] = [];
   for (let i = 0; i < count; i++) {
     if (dv.getUint32(p, true) !== 0x02014b50) return false;
     const nLen = dv.getUint16(p + 28, true), eLen = dv.getUint16(p + 30, true), cLen = dv.getUint16(p + 32, true);
     const off = dv.getUint32(p + 42, true);
     const name = dec.decode(cd.subarray(p + 46, p + 46 + nLen));
+    names.push(name);
     if (off > maxOff) maxOff = off;
     if (name === "mkxp.json") { target = p; targetOff = off; }
     p += 46 + nLen + eLen + cLen;
@@ -63,7 +65,7 @@ export const fixPackageConfig = async (
   } catch {
     return false;
   }
-  if (!change(conf)) return false;
+  if (!change(conf, names)) return false;
   const data = new TextEncoder().encode(JSON.stringify(conf, null, 2));
   const crc = crc32(data);
   const nameBytes = cd.slice(target + 46, target + 46 + dv.getUint16(target + 28, true));
