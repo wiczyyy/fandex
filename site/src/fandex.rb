@@ -652,26 +652,32 @@ end
 # a huge load each time and can crash the engine. Keep one loaded copy of the
 # last tileset and cut tiles from it instead.
 module FanDex
+  class << self
+    attr_reader :tile_src, :tile_freeing
+  end
+
   def self.tile_source(filename)
     if @tile_src && @tile_src_name == filename && !(@tile_src.disposed? rescue true)
       return @tile_src
     end
     free_tile_source
+    FanDex.trace("tile source", filename.to_s)
     bm = yield
     return bm unless bm.is_a?(::Bitmap)
-    real_dispose = bm.class.instance_method(:dispose)
-    bm.define_singleton_method(:dispose) { |*a| nil }
-    bm.define_singleton_method(:fandex_free) { real_dispose.bind(self).call }
     @tile_src = bm
     @tile_src_name = filename
     bm
   end
 
   def self.free_tile_source
-    @tile_src.fandex_free if @tile_src && !(@tile_src.disposed? rescue true)
+    if @tile_src && !(@tile_src.disposed? rescue true)
+      @tile_freeing = true
+      @tile_src.dispose
+    end
   rescue StandardError
     nil
   ensure
+    @tile_freeing = false
     @tile_src = nil
     @tile_src_name = nil
   end
@@ -808,6 +814,17 @@ class << Bitmap
     FanDex.trace("Bitmap.new big done") if big
     FanDex.trace("Bitmap.new file done", "#{FanDex.trace_size(r)}#{(r.mega? rescue false) ? ' mega' : ''}") if tiles
     r
+  end
+end
+
+
+# The kept tileset (see FanDex.tile_source) stays loaded when the game asks to
+# throw it away; it is freed when another tileset replaces it.
+class Bitmap
+  alias_method :fandex_keep_dispose, :dispose
+  def dispose(*a)
+    return nil if !FanDex.tile_freeing && FanDex.tile_src && equal?(FanDex.tile_src)
+    fandex_keep_dispose(*a)
   end
 end
 
