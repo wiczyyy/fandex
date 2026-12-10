@@ -173,3 +173,10 @@ kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bot
 .bar nav a[aria-current]{color:var(--teald)}
 .game .more summary{color:var(--teald)}
 input[type=checkbox]{accent-color:var(--teal)}
+
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+.bar{position:sticky;top:0;z-index:15;background:color-mix(in srgb,var(--bg) 97%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(8px)}
+.themebtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--soft);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0}
+.themebtn:hover{color:var(--ink);border-color:var(--soft)}.themebtn svg{width:18px;height:18px}
+.themebtn .ic-sun{display:none}.themebtn.isdark .ic-sun{display:block}.themebtn.isdark .ic-moon{display:none}
+@media (max-width:560px){.themebtn{margin-left:auto}.bar nav{order:3}}

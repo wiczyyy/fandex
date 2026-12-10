@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
   <head>
+<script>try{var t=localStorage.getItem("fandex-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
     <script>
       // Switch to the newest FanDex if this browser kept an old copy of the page.
       (function () {
@@ -31,6 +32,7 @@
         ><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="#c8243a"/><path d="M14 13h28c7 0 12 8 12 19s-5 19-12 19H14z" fill="#fff"/><path d="M21 19h20v6H27v4h11v6H27v10h-6z" fill="#c8243a"/></svg>FanDex</a
       >
       <nav><a href="./index.html">Browse games</a><a href="./play.html" aria-current="page">My games</a></nav>
+      <button class="themebtn" id="themeBtn" type="button" aria-label="Switch to dark mode" title="Light or dark"><svg class="ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><svg class="ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </header>
 
     <main id="library" class="wrap">
@@ -153,5 +155,12 @@
     </template>
 
     <script type="module" src="/src/player.ts"></script>
-  </body>
+  <script>
+(function(){var b=document.getElementById("themeBtn");if(!b)return;
+var cur=function(){var t=document.documentElement.dataset.theme;return t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")};
+var sync=function(){var d=cur()=="dark";b.setAttribute("aria-label",d?"Switch to light mode":"Switch to dark mode");b.classList.toggle("isdark",d)};
+b.onclick=function(){var n=cur()=="dark"?"light":"dark";document.documentElement.dataset.theme=n;try{localStorage.setItem("fandex-theme",n)}catch(e){}sync()};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",sync);sync()})();
+</script>
+</body>
 </html>
