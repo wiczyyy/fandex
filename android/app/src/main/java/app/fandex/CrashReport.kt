@@ -31,28 +31,46 @@ object CrashReport {
 
     fun note(ctx: Context, text: String) = runCatching { crashFile(ctx).appendText(text + "\n") }
 
+    private val keep = listOf("libretro", "mkxp", "AndroidRuntime", "DEBUG", "linker", "dlopen", "Abort", "abort", "signal", "FanDex", "fandex.rb", "Ruby", "EGL", "GLES", "Adreno")
+
+    // The crash itself, plus the engine messages just before it. The top of a
+    // native crash names the cause, so it is kept even when the log is long.
+    private fun crashLog(): String {
+        val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "5000"))
+        val lines = p.inputStream.bufferedReader().readLines()
+        val start = lines.indexOfLast { it.contains("*** *** ***") || it.contains("Fatal signal") || it.contains("FATAL EXCEPTION") }
+        if (start < 0) return lines.filter { l -> keep.any { l.contains(it) } }.takeLast(120).joinToString("\n")
+        val before = lines.subList(maxOf(0, start - 400), start).filter { l -> keep.any { l.contains(it) } && !l.contains("InsetsController") }.takeLast(80)
+        val after = lines.subList(start, lines.size).filter { it.contains("F/DEBUG") || it.contains("AndroidRuntime") || it.contains("Fatal signal") }.take(70)
+        return (before + listOf("----- crash -----") + after).joinToString("\n")
+    }
+
+    private fun lastExit(ctx: Context): String {
+        if (Build.VERSION.SDK_INT < 30) return ""
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val e = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull() ?: return ""
+        return "reason ${e.reason}, status ${e.status}, ${e.description ?: ""}"
+    }
+
     // Called when the library screen opens.
     fun showIfAny(ctx: Context) {
         val crash = crashFile(ctx).takeIf { it.isFile }?.readText()
         val game = runningFile(ctx).takeIf { it.isFile }?.readText()
         if (crash == null && game == null) return
-        val log = runCatching {
-            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "600"))
-            p.inputStream.bufferedReader().readLines()
-                .filter { l -> listOf("libretro", "mkxp", "LibretroDroid", "AndroidRuntime", "DEBUG", "FATAL", "fandex", "linker", "dlopen", "crash", "Abort", "signal").any { l.contains(it, true) } }
-                .takeLast(150).joinToString("\n")
-        }.getOrDefault("")
+        val log = runCatching { crashLog() }.getOrDefault("")
+        val exit = runCatching { lastExit(ctx) }.getOrDefault("")
         val report = buildString {
             append("FanDex ${runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()}")
             append(" · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n")
             if (game != null) append("Game: $game\n")
+            if (exit.isNotBlank()) append("Exit: $exit\n")
             if (crash != null) append("\n$crash\n")
             if (log.isNotBlank()) append("\nLog:\n$log\n")
         }
         crashFile(ctx).delete()
         runningFile(ctx).delete()
         val view = TextView(ctx).apply {
-            text = report.take(6000)
+            text = report.take(12000)
             textSize = 11f
             setTextIsSelectable(true)
             setPadding(40, 20, 40, 0)
