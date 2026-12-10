@@ -164,6 +164,7 @@ jobs:
           git clone https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
           cd android/libretrodroid-src
           git checkout "$LIBRETRODROID_COMMIT"
+          git submodule update --init --recursive
           git apply ../libretrodroid-gles-only.patch
       - uses: actions/setup-java@v4
         with:
@@ -210,6 +211,7 @@ jobs:
           git clone https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
           cd android/libretrodroid-src
           git checkout "$LIBRETRODROID_COMMIT"
+          git submodule update --init --recursive
           git apply ../libretrodroid-gles-only.patch
       - uses: actions/setup-java@v4
         with:
