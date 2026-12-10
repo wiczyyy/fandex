@@ -79,6 +79,7 @@ object CrashReport {
             append(" · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n")
             append("Game: $title (report from menu, $mem)\n")
             append("Fast start: ${Setup.lastFastStart}\n")
+            append("Ruby mode: ${Setup.lastRubyMode}\n")
             append("Loading screen still up: ${loadingShown}\n")
             append("\nEngine:\n${engineLog(ctx).ifBlank { "(no engine messages yet)" }}\n")
             append("\nLog:\n${log.ifBlank { "(the app couldn't read its log)" }}\n")

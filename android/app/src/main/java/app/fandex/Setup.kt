@@ -55,7 +55,7 @@ object Setup {
             if (!conf.isFile) {
                 // No settings file: make one with the same old-Ruby mode the engine
                 // uses for games without one, plus the faster start.
-                conf.writeText("{\n  \"pathCache\": false,\n  \"syntaxTransform\": 2\n}\n")
+                conf.writeText("{\n  \"pathCache\": false\n}\n")
                 note("created mkxp.json ($huge)")
                 return@runCatching true
             }
@@ -81,5 +81,41 @@ object Setup {
             note("failed: $e")
             false
         }
+    }
+
+    var lastRubyMode = "not checked"
+
+    // Old-Ruby compatibility suits old games (they ship RPG Maker's own RGSS
+    // runtime) and breaks modern ones made for this engine (they ship its Ruby).
+    fun rubyMode(gameDir: File) {
+        val names = gameDir.list()?.map { it.lowercase() } ?: emptyList()
+        val old = names.any { Regex("^rgss\\d.*\\.dll$").matches(it) }
+        // Modern: ships this engine's Ruby, or keeps its scripts as loose .rb
+        // files (Data/Scripts folder, as Infinite Fusion does).
+        val modern = !old && (names.any { Regex("ruby\\d+.*\\.dll$").containsMatchIn(it) } || File(gameDir, "Data/Scripts").isDirectory)
+        val want = when { modern -> 0; old -> 2; else -> null }
+        if (want == null) { lastRubyMode = "unknown game type, engine default"; return }
+        val conf = File(gameDir, "mkxp.json")
+        runCatching {
+            val key = Regex("(?m)^(?!\\s*//)(.*?)\"syntaxTransform\"\\s*:\\s*-?\\d+")
+            if (!conf.isFile) {
+                conf.writeText("{\n  \"syntaxTransform\": $want\n}\n")
+            } else {
+                val text = conf.readText()
+                val m = key.find(text)
+                val updated = when {
+                    m == null -> { val b = text.indexOf('{'); if (b < 0) return@runCatching; text.substring(0, b + 1) + "\n  \"syntaxTransform\": $want," + text.substring(b + 1) }
+                    // Only switch FanDex's own old-Ruby default; keep a developer's 0/1.
+                    m.value.trimEnd().endsWith("2") && want == 0 -> key.replace(text) { it.groupValues[1] + "\"syntaxTransform\": 0" }
+                    else -> text
+                }
+                if (updated != text) {
+                    val backup = File(gameDir, "mkxp.json.fandex-backup")
+                    if (!backup.exists()) conf.copyTo(backup)
+                    conf.writeText(updated)
+                }
+            }
+            lastRubyMode = if (modern) "modern game, old-Ruby compatibility off" else "old game, old-Ruby compatibility on"
+        }.onFailure { lastRubyMode = "could not set: $it" }
     }
 }

@@ -86,6 +86,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             withContext(Dispatchers.IO) {
                 Setup.prepare(this@GameActivity, game.screen)
                 Setup.fastStart(File(game.dir))
+                Setup.rubyMode(File(game.dir))
             }
             startGame()
         }
