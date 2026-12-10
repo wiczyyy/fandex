@@ -945,6 +945,172 @@ end
 FanDex.ensure_exists
 
 
+# mkxp-z's HTTPLite::JSON (parse / stringify). Games use it for their own
+# data files too, so it has to really work: use Ruby's json library when
+# present, otherwise a small reader/writer here.
+module FanDex
+  module MiniJSON
+    class Reader
+      def initialize(s)
+        @s = s.to_s
+        @i = 0
+      end
+
+      def read
+        v = value
+        ws
+        v
+      end
+
+      private
+
+      def ws
+        @i += 1 while @i < @s.length && " \t\r\n".include?(@s[@i])
+      end
+
+      def value
+        ws
+        c = @s[@i]
+        case c
+        when "{" then object
+        when "[" then array
+        when "\"" then string
+        when "t" then (@i += 4; true)
+        when "f" then (@i += 5; false)
+        when "n" then (@i += 4; nil)
+        else number
+        end
+      end
+
+      def object
+        @i += 1
+        h = {}
+        ws
+        if @s[@i] == "}"
+          @i += 1
+          return h
+        end
+        loop do
+          ws
+          k = string
+          ws
+          @i += 1 # :
+          h[k] = value
+          ws
+          c = @s[@i]
+          @i += 1
+          break if c == "}"
+        end
+        h
+      end
+
+      def array
+        @i += 1
+        a = []
+        ws
+        if @s[@i] == "]"
+          @i += 1
+          return a
+        end
+        loop do
+          a << value
+          ws
+          c = @s[@i]
+          @i += 1
+          break if c == "]"
+        end
+        a
+      end
+
+      def string
+        @i += 1
+        out = +""
+        while @i < @s.length
+          c = @s[@i]
+          if c == "\""
+            @i += 1
+            break
+          elsif c == "\\"
+            e = @s[@i + 1]
+            @i += 2
+            case e
+            when "n" then out << "\n"
+            when "t" then out << "\t"
+            when "r" then out << "\r"
+            when "b" then out << "\b"
+            when "f" then out << "\f"
+            when "u"
+              out << [@s[@i, 4].to_i(16)].pack("U")
+              @i += 4
+            else out << e.to_s
+            end
+          else
+            out << c
+            @i += 1
+          end
+        end
+        out
+      end
+
+      def number
+        st = @i
+        @i += 1 while @i < @s.length && "+-0123456789.eE".include?(@s[@i])
+        t = @s[st...@i]
+        raise ArgumentError, "bad JSON near #{@s[st, 20].inspect}" if t.empty?
+        t =~ /[.eE]/ ? t.to_f : t.to_i
+      end
+    end
+
+    def self.parse(s)
+      Reader.new(s).read
+    end
+
+    def self.write(o)
+      case o
+      when Hash then "{" + o.map { |k, v| write(k.to_s) + ":" + write(v) }.join(",") + "}"
+      when Array then "[" + o.map { |v| write(v) }.join(",") + "]"
+      when String, Symbol
+        "\"" + o.to_s.gsub(/["\\\u0000-\u001f]/) { |m| m == "\"" ? "\\\"" : m == "\\" ? "\\\\" : format("\\u%04x", m.ord) } + "\""
+      when nil then "null"
+      when true, false, Numeric then o.to_s
+      else write(o.to_s)
+      end
+    end
+  end
+
+  def self.json_module
+    @json_module ||= begin
+      require "json"
+      ::JSON
+    rescue LoadError, StandardError
+      nil
+    end
+  end
+end
+
+module HTTPLite; end
+unless ::HTTPLite.const_defined?(:JSON, false)
+  module HTTPLite
+    module JSON
+      def self.parse(s, *_a)
+        j = FanDex.json_module
+        j ? j.parse(s) : FanDex::MiniJSON.parse(s)
+      end
+
+      def self.stringify(o, *_a)
+        j = FanDex.json_module
+        j ? j.generate(o) : FanDex::MiniJSON.write(o)
+      end
+
+      class << self
+        alias_method :generate, :stringify
+        alias_method :dump, :stringify
+        alias_method :load, :parse
+      end
+    end
+  end
+end
+
 # Kernel#caller can end up without its optional arguments here (games call
 # caller(1) to show where a message came from). If so, wrap it so both
 # caller and caller(n, len) work.
@@ -1039,7 +1205,7 @@ end
 # Downloads (mkxp-z's HTTPLite, used by games like Infinite Fusion to check
 # for updates and fetch sprites) aren't available here. Answer every request
 # as "no connection", so games carry on offline.
-unless defined?(::HTTPLite)
+unless ::HTTPLite.respond_to?(:get)
   module HTTPLite
     def self.fandex_offline(*_args)
       r = { :status => 0, :body => "", :headers => {} }
