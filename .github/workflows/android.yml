@@ -210,6 +210,12 @@ jobs:
         run: |
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
           cp android-core/libmkxp-z_libretro_android.so android/app/src/main/jniLibs/arm64-v8a/
+          # The engine links the shared C++ library; ship the one from the NDK it was built with.
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"
+          [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
+          LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          echo "Engine needs:"; "$LLVM/bin/llvm-readelf" -d android-core/libmkxp-z_libretro_android.so | grep NEEDED
+          cp "$LLVM/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
           cp site/src/fandex.rb android/app/src/main/assets/fandex.rb
           git clone https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
           cd android/libretrodroid-src

@@ -58,6 +58,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         game = Library.load(this).firstOrNull { it.id == id } ?: run { finish(); return }
         game.played = System.currentTimeMillis()
         Library.update(this, game)
+        CrashReport.gameStarted(this, game.title)
 
         frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val loading = TextView(this).apply {
@@ -84,7 +85,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         @Suppress("DEPRECATION") val refresh = windowManager.defaultDisplay.refreshRate
         val config = SessionConfig(
-            coreFilePath = Setup.CORE,
+            coreFilePath = File(applicationInfo.nativeLibraryDir, Setup.CORE).absolutePath,
             game = SessionConfig.GameSource.Path(game.gameIni.absolutePath),
             systemDirectory = Setup.systemDir(this).absolutePath,
             savesDirectory = Setup.savesDir(this, game).absolutePath,
@@ -99,6 +100,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         created = true
         lifecycleScope.launch {
             session.errors.collect { err ->
+                CrashReport.note(this@GameActivity, "${game.title}: " + android.util.Log.getStackTraceString(err))
                 AlertDialog.Builder(this@GameActivity)
                     .setTitle("The game stopped")
                     .setMessage("${game.title} couldn't keep running.\n\n${err.message ?: err.javaClass.simpleName}")
@@ -129,6 +131,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(this)
             session.detach()
             session.destroy()
+            CrashReport.gameEnded(this)
         }
         super.onDestroy()
     }
