@@ -38,7 +38,8 @@ android {
         release {
             minifyEnabled false
             def ks = System.getenv("FANDEX_KEYSTORE")
-            signingConfig (ks != null && new File(ks).isFile()) ? signingConfigs.fandex : signingConfigs.test
+            def useOwnKey = ks != null && new File(ks).isFile()
+            signingConfig = useOwnKey ? signingConfigs.fandex : signingConfigs.test
         }
         debug {
             signingConfig signingConfigs.test
