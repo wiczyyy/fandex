@@ -206,6 +206,7 @@ module Graphics
       FanDex.check_cheats
       FanDex.ensure_exists(true)
       FanDex.fix_caller(true)
+      FanDex.companion_tick if FanDex.respond_to?(:companion_tick)
       if FanDex::MODE == "wide"
         FanDex.hook_map_scene
         FanDex.start_wide_mid_scene if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map) && FanDex.playing?
@@ -1365,5 +1366,251 @@ module Win32API_Impl
       const_set(name, Class.new(FanDexNoFile)) unless const_defined?(name, false)
     end
     const_set(:GetLastError, Class.new(FanDexLastError)) unless const_defined?(:GetLastError, false)
+  end
+end
+
+# Companion panel (FanDex app only). A few times a second, write what the
+# companion shows (where the player is, the party) to "fandex-companion" in the
+# game's folder, where the app reads it. Only facts the player's own game
+# already has; nothing here changes the game.
+module FanDex
+  module Companion
+    DIR = "fandex-companion"
+    STAT_KEYS = [:HP, :ATTACK, :DEFENSE, :SPECIAL_ATTACK, :SPECIAL_DEFENSE, :SPEED]
+    OLD_STATUS = %w[none sleep poison burn paralysis frozen]
+
+    class << self
+      def t
+        yield
+      rescue StandardError, NameError
+        nil
+      end
+
+      def on?
+        @on = (PLATFORM == "android" && File.directory?(DIR)) if @on.nil?
+        @on
+      rescue StandardError
+        false
+      end
+
+      def tick
+        return unless on?
+        @frame = (@frame || 0) + 1
+        export_icon
+        return unless @frame % 12 == 0
+        return unless defined?(::Game_Map) && $game_map && $game_player
+        state = { "v" => 1, "map" => map_state, "party" => party_state, "trainer" => trainer_state }
+        json = MiniJSON.write(state)
+        return if json == @last
+        @last = json
+        put("state.json", json)
+      rescue StandardError => e
+        unless @warned
+          @warned = true
+          FanDex.log("Companion: #{e.class}: #{e.message.to_s[0, 120]}")
+        end
+      end
+
+      def put(name, text)
+        File.open("#{DIR}/#{name}.tmp", "wb") { |f| f.write(text) }
+        File.rename("#{DIR}/#{name}.tmp", "#{DIR}/#{name}")
+      end
+
+      def str(s)
+        s = s.to_s.dup
+        s.force_encoding("UTF-8")
+        s.valid_encoding? ? s : s.encode("UTF-8", "binary", :invalid => :replace, :undef => :replace, :replace => "?")
+      rescue StandardError
+        ""
+      end
+
+      # -- Where the player is ------------------------------------------------
+      def map_state
+        id = $game_map.map_id
+        write_grid(id) if @grid_id != id
+        events = []
+        t { $game_map.events.values }.to_a.each do |e|
+          break if events.size >= 80
+          next if t { e.character_name }.to_s.empty?
+          next if t { e.erased? } || t { e.instance_variable_get(:@erased) }
+          events << [e.x, e.y]
+        end
+        { "id" => id, "name" => map_name(id), "w" => $game_map.width, "h" => $game_map.height,
+          "x" => $game_player.x, "y" => $game_player.y, "dir" => $game_player.direction,
+          "events" => events, "grid" => "map-#{id}.txt" }
+      end
+
+      def map_name(id)
+        n = t { pbGetMapNameFromId(id) } || t { $game_map.name }
+        if n.nil? || n.to_s.empty?
+          @infos ||= t { load_data("Data/MapInfos.rxdata") } || {}
+          n = t { @infos[id].name }
+        end
+        str(n)
+      end
+
+      # One letter per tile: # wall, . floor, g grass, w water, l ledge.
+      def write_grid(id)
+        @grid_id = id
+        m = $game_map
+        data = m.data
+        pass = t { m.passages } || t { m.instance_variable_get(:@passages) }
+        prio = t { m.priorities } || t { m.instance_variable_get(:@priorities) }
+        rows = []
+        m.height.times do |y|
+          row = +""
+          m.width.times do |x|
+            kind = terrain_kind(t { m.terrain_tag(x, y) })
+            if kind
+              row << kind
+              next
+            end
+            open = true
+            if pass && prio
+              [2, 1, 0].each do |i|
+                tile = data[x, y, i]
+                next if tile.nil? || tile == 0
+                p = pass[tile].to_i
+                if p & 0x0f == 0x0f
+                  open = false
+                  break
+                end
+                break if prio[tile].to_i == 0
+              end
+            else
+              open = t { m.passable?(x, y, 0) } != false
+            end
+            row << (open ? "." : "#")
+          end
+          rows << row
+        end
+        put("map-#{id}.txt", rows.join("\n"))
+      end
+
+      def terrain_kind(tag)
+        return nil if tag.nil?
+        if tag.is_a?(Integer)
+          return nil if tag == 0
+          return "w" if t { ::PBTerrain.isSurfable?(tag) }
+          return "l" if t { ::PBTerrain.isLedge?(tag) }
+          return "g" if t { ::PBTerrain.isGrass?(tag) }
+          return nil
+        end
+        return "w" if t { tag.can_surf }
+        return "l" if t { tag.ledge }
+        return "g" if t { tag.land_wild_encounters } || t { tag.shows_grass_rustle }
+        nil
+      end
+
+      # -- The party ----------------------------------------------------------
+      def player
+        t { $player } || t { $Trainer }
+      end
+
+      def trainer_state
+        pl = player
+        return {} unless pl
+        badges = t { pl.badge_count } || t { pl.numbadges } || t { pl.badges.count(true) }
+        { "name" => str(t { pl.name }), "money" => t { pl.money }, "badges" => badges }
+      end
+
+      def party_state
+        pl = player
+        list = (pl && t { pl.party }) || []
+        list.compact.first(6).map { |pk| pokemon(pk) }
+      end
+
+      def name_of(kind, x)
+        return nil if x.nil?
+        return str(x.name) if x.respond_to?(:name) && !x.is_a?(Integer) && !x.is_a?(Symbol)
+        g = t { Object.const_get("GameData").const_get(kind).get(x).name }
+        return str(g) if g
+        old = { "Type" => "PBTypes", "Move" => "PBMoves", "Nature" => "PBNatures",
+                "Ability" => "PBAbilities", "Item" => "PBItems" }[kind]
+        n = old && t { Object.const_get(old).getName(x) }
+        n ? str(n) : nil
+      end
+
+      def pokemon(pk)
+        egg = t { pk.egg? } || t { pk.isEgg? } || false
+        types = t { pk.types } || [t { pk.type1 }, t { pk.type2 }]
+        types = types.compact.map { |x| name_of("Type", x) }.compact.uniq
+        status = t { pk.status }
+        status = status.is_a?(Integer) ? OLD_STATUS[status] : status.to_s.downcase
+        moves = (t { pk.moves } || []).compact.map do |mv|
+          id = t { mv.id }
+          next nil if id.nil? || id == 0
+          { "name" => name_of("Move", id), "type" => name_of("Type", t { mv.type }),
+            "pp" => t { mv.pp }, "max" => t { mv.total_pp } || t { mv.totalpp } }
+        end.compact
+        species = t { pk.species_name } || t { pk.speciesName } || name_of("Species", t { pk.species }) ||
+                  t { ::PBSpecies.getName(pk.species) }
+        item = t { pk.item }
+        item = nil if item == 0
+        {
+          "name" => str(t { pk.name }), "species" => str(species), "level" => t { pk.level },
+          "hp" => t { pk.hp }, "max" => t { pk.totalhp }, "status" => status,
+          "egg" => egg, "shiny" => (t { pk.shiny? } || t { pk.isShiny? }) ? true : false,
+          "gender" => t { pk.gender }, "types" => types, "moves" => moves,
+          "nature" => name_of("Nature", t { pk.nature }), "ability" => name_of("Ability", t { pk.ability }),
+          "item" => name_of("Item", item),
+          "stats" => [t { pk.totalhp }, t { pk.attack }, t { pk.defense }, t { pk.spatk }, t { pk.spdef }, t { pk.speed }],
+          "iv" => six(t { pk.iv }), "ev" => six(t { pk.ev }),
+          "icon" => icon(pk, egg)
+        }
+      end
+
+      # v19+ keeps IVs/EVs by stat name; older versions in a list with speed 4th.
+      def six(v)
+        return nil if v.nil?
+        return STAT_KEYS.map { |k| v[k] } if v.is_a?(Hash)
+        [v[0], v[1], v[2], v[4], v[5], v[3]]
+      end
+
+      # The app shows the game's own party icon. Loose files it reads itself;
+      # icons packed inside the game's archive are copied out here, a pixel at
+      # a time, one icon per frame.
+      def icon(pk, egg)
+        path = t { ::GameData::Species.icon_filename_from_pokemon(pk) } || t { pbPokemonIconFile(pk) }
+        return nil if path.nil? || path.to_s.empty?
+        path = path.to_s
+        loose = [path, "#{path}.png"].find { |p| t { File.file?(p) } }
+        return { "file" => loose } if loose
+        key = path.gsub(/[^A-Za-z0-9_-]/, "_")[-80, 80] || path.gsub(/[^A-Za-z0-9_-]/, "_")
+        out = "icons/#{key}.raw"
+        unless t { File.file?("#{DIR}/#{out}") }
+          @icon_queue ||= []
+          @icon_queue << [path, out] unless @icon_queue.any? { |q| q[1] == out }
+        end
+        { "raw" => out }
+      end
+
+      def export_icon
+        return if @icon_queue.nil? || @icon_queue.empty?
+        path, out = @icon_queue.shift
+        bmp = t { ::Bitmap.new(path) }
+        return unless bmp
+        h = bmp.height
+        w = [bmp.width, h].min
+        bytes = []
+        h.times do |y|
+          w.times do |x|
+            c = bmp.get_pixel(x, y)
+            bytes << c.red.to_i << c.green.to_i << c.blue.to_i << c.alpha.to_i
+          end
+        end
+        t { bmp.dispose }
+        Dir.mkdir("#{DIR}/icons") unless File.directory?("#{DIR}/icons")
+        File.open("#{DIR}/#{out}.tmp", "wb") { |f| f.write("FDXI" + [w, h].pack("NN") + bytes.pack("C*")) }
+        File.rename("#{DIR}/#{out}.tmp", "#{DIR}/#{out}")
+        @last = nil
+      rescue StandardError
+        nil
+      end
+    end
+  end
+
+  def self.companion_tick
+    Companion.tick
   end
 end

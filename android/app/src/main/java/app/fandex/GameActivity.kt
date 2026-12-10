@@ -49,6 +49,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var editBar: View? = null
     private var muted = false
     private var http: HttpBridge? = null
+    private var companion: CompanionPanel? = null
     private val prefs by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
     private fun opt(name: String, def: Boolean) = prefs.getBoolean(name, def)
     private fun setOpt(name: String, v: Boolean) = prefs.edit().putBoolean(name, v).apply()
@@ -99,6 +100,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             withContext(Dispatchers.IO) {
                 Setup.prepare(this@GameActivity, game.screen, still = !opt("animTiles", true))
                 http = HttpBridge(File(game.dir)).also { it.start() }
+                // The companion panel's folder: the game script writes there only if it exists.
+                runCatching {
+                    val c = File(game.dir, "fandex-companion")
+                    c.mkdirs()
+                    c.listFiles()?.forEach { if (it.isFile && !it.name.startsWith(".")) it.delete() }
+                    File(c, ".nomedia").createNewFile()
+                }
                 Setup.fastStart(File(game.dir))
                 Setup.rubyMode(File(game.dir), filesDir)
             }
@@ -306,6 +314,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
         tool("menu", "☰", "Menu") { showMenu() }
         tool("keys", "⌨", "Keyboard") { toggleKeyboard() }
+        tool("dex", "◧", "Companion: live map and party") { toggleCompanion() }
         tool("fast", "»", "Fast forward (hold to pick the speed)", onLong = { session.stop(); pickSpeed() }) {
             setSpeed(if (speed == 1f) fastSpeed else 1f)
         }
@@ -333,11 +342,39 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
         }
         lit("keys", keyboard != null)
+        lit("dex", companion != null)
         lit("fast", speed != 1f)
         lit("pad", pad != null)
         lit("edit", editing)
         toolButtons["fast"]?.text = if (speed != 1f) speedLabel(speed) else "»"
         toolButtons["fast"]?.textSize = if (speed != 1f) 12f else 17f
+    }
+
+    // ---- Companion panel (live map and party) ----
+
+    private fun toggleCompanion() {
+        val c = companion
+        if (c != null) {
+            c.animate().translationX(c.width.toFloat() + dp(80)).alpha(0f).setDuration(180)
+                .withEndAction { frame.removeView(c) }.start()
+            companion = null
+        } else {
+            val p = CompanionPanel(this, File(game.dir))
+            val dm = resources.displayMetrics
+            val portrait = dm.heightPixels > dm.widthPixels
+            val lp = if (portrait)
+                FrameLayout.LayoutParams(-1, (dm.heightPixels * 0.42f).toInt(), Gravity.BOTTOM).apply { setMargins(dp(10), 0, dp(10), dp(10)) }
+            else
+                FrameLayout.LayoutParams(minOf(dp(340), (dm.widthPixels * 0.42f).toInt()), -1, Gravity.END).apply { setMargins(0, dp(10), dp(64), dp(10)) }
+            frame.addView(p, lp)
+            p.translationX = if (portrait) 0f else dp(360).toFloat()
+            p.translationY = if (portrait) dp(300).toFloat() else 0f
+            p.alpha = 0f
+            p.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(200).start()
+            companion = p
+        }
+        toolbar?.bringToFront()
+        paintToolbar()
     }
 
     // ---- On-screen keyboard ----
@@ -459,7 +496,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        ui.post { applyStretch(); rebuildPad() }
+        ui.post { applyStretch(); rebuildPad(); if (companion != null) { toggleCompanion(); toggleCompanion() } }
     }
 
     private fun rebuildPad() {
