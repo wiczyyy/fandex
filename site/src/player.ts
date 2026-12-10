@@ -520,6 +520,11 @@ const addLog = (line: string) => {
     playing = false;
     setTimeout(() => (location.href = "./play.html"), 300);
   }
+  // The engine rebuilds its display when the game changes shape; fit and centre
+  // the picture again once it has.
+  if (/SET_SYSTEM_AV_INFO|\[Display\] Found display driver|Set video size/.test(line)) {
+    for (const ms of [50, 300, 1000]) setTimeout(() => { try { fitScreen(); } catch { /* not playing */ } }, ms);
+  }
   if (/\[libretro ERROR\]/.test(line)) lastEngineError = line.replace(/^.*\] /, "");
   if (/Failed to load content/.test(line)) {
     setTimeout(() => {
