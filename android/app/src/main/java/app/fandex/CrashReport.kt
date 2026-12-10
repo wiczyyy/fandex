@@ -31,7 +31,7 @@ object CrashReport {
 
     fun note(ctx: Context, text: String) = runCatching { crashFile(ctx).appendText(text + "\n") }
 
-    private val keep = listOf("libretro", "mkxp", "AndroidRuntime", "DEBUG", "linker", "dlopen", "Abort", "abort", "signal", "FanDex", "fandex.rb", "Ruby", "EGL", "GLES", "Adreno")
+    private val keep = listOf("libretro", "Libretro", "mkxp", "AndroidRuntime", "DEBUG", "linker", "dlopen", "Abort", "abort", "signal", "FanDex", "fandex.rb", "Ruby", "EGL", "GLES", "Adreno")
 
     // The crash itself, plus the engine messages just before it. The top of a
     // native crash names the cause, so it is kept even when the log is long.

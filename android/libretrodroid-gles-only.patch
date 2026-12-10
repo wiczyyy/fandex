@@ -1,5 +1,5 @@
 diff --git a/libretrodroid/src/main/cpp/environment.cpp b/libretrodroid/src/main/cpp/environment.cpp
-index c904491..54b8fd8 100644
+index c904491..4902dbc 100644
 --- a/libretrodroid/src/main/cpp/environment.cpp
 +++ b/libretrodroid/src/main/cpp/environment.cpp
 @@ -148,6 +148,17 @@ bool Environment::environment_handle_set_controller_info(const struct retro_cont
@@ -20,3 +20,32 @@ index c904491..54b8fd8 100644
      useHWAcceleration = true;
      useDepth = hw_render_callback->depth;
      useStencil = hw_render_callback->stencil;
+@@ -241,6 +252,28 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
+             LOGD("Called SET_INPUT_DESCRIPTORS");
+             return false;
+ 
++        // FanDex: newer settings interface. mkxp-z's fallback for frontends
++        // without it reads past the end of its option list when extra startup
++        // scripts are enabled, and crashes.
++        case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
++            *static_cast<unsigned*>(data) = 2;
++            return true;
++
++        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: {
++            auto options = static_cast<const struct retro_core_options_v2*>(data);
++            if (options == nullptr || options->definitions == nullptr) return false;
++            for (auto def = options->definitions; def->key != nullptr; ++def) {
++                std::string key(def->key);
++                const char* fallback = def->default_value != nullptr ? def->default_value : def->values[0].value;
++                auto current = variables[key];
++                current.key = key;
++                current.description = def->desc != nullptr ? def->desc : def->key;
++                if (current.value.empty() && fallback != nullptr) current.value = fallback;
++                variables[key] = current;
++            }
++            return true;
++        }
++
+         case RETRO_ENVIRONMENT_GET_VARIABLE:
+             LOGD("Called RETRO_ENVIRONMENT_GET_VARIABLE");
+             return environment_handle_get_variable(static_cast<struct retro_variable*>(data));
