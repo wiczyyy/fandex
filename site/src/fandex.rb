@@ -653,7 +653,7 @@ module FanDex
 
   def self.trace(name, detail = nil)
     TRACE_COUNTS[name] += 1
-    return if TRACE_COUNTS[name] > 30
+    return if TRACE_COUNTS[name] > 60
     log("trace #{name}#{detail ? " #{detail}" : ""}")
   rescue StandardError
     nil
@@ -724,13 +724,29 @@ class Bitmap
   end
 end
 
+class Bitmap
+  if method_defined?(:dispose)
+    alias_method :fandex_trace_dispose, :dispose
+    def dispose(*a)
+      big = (!disposed? && respond_to?(:mega?) && mega?) rescue false
+      FanDex.trace("Bitmap#dispose mega", FanDex.trace_size(self)) if big
+      r = fandex_trace_dispose(*a)
+      FanDex.trace("Bitmap#dispose mega done") if big
+      r
+    end
+  end
+end
+
 class << Bitmap
   alias_method :fandex_trace_new, :new
   def new(*a, &b)
     big = a.length >= 2 && a[0].is_a?(Integer) && (a[0] * a[1] >= 4_000_000)
     FanDex.trace("Bitmap.new big", "#{a[0]}x#{a[1]}") if big
+    tiles = a[0].is_a?(String) && a[0] =~ /tileset/i
+    FanDex.trace("Bitmap.new file", a[0].to_s) if tiles
     r = fandex_trace_new(*a, &b)
     FanDex.trace("Bitmap.new big done") if big
+    FanDex.trace("Bitmap.new file done", "#{FanDex.trace_size(r)}#{(r.mega? rescue false) ? ' mega' : ''}") if tiles
     r
   end
 end
