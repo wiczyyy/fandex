@@ -255,3 +255,23 @@ index 61c0da3..408dd9b 100644
      __PHYSFS_smallFree(d);
      return retval;
  } /* DIR_stat */
+diff --git a/src/physfs_archiver_zip.c b/src/physfs_archiver_zip.c
+index 7327a61..f1b1d1a 100644
+--- a/src/physfs_archiver_zip.c
++++ b/src/physfs_archiver_zip.c
+@@ -1661,6 +1661,15 @@ static int ZIP_stat(void *opaque, const char *filename, PHYSFS_Stat *stat)
+     if (entry == NULL)
+         return 0;
+ 
++    /* mkxp-z/FanDex: a plain file's size is already known from the zip's
++       index, so don't read its local header just to answer a stat (that is
++       one slow random read per file when the engine builds its path cache). */
++    else if (entry->resolved == ZIP_UNRESOLVED_FILE && !entry->tree.isdir)
++    {
++        stat->filesize = (PHYSFS_sint64) entry->uncompressed_size;
++        stat->filetype = PHYSFS_FILETYPE_REGULAR;
++    } /* else if */
++
+     else if (!zip_resolve(info->io, info, entry))
+         return 0;
+ 

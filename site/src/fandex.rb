@@ -176,3 +176,21 @@ module Graphics
 end
 
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
+
+# Windows calls some games make to find their own game window ("RGSS Player"),
+# for example for mouse support. The engine answers FindWindow already; these
+# answer the other forms the same way, so the game doesn't stop with
+# "Can't find RGSS player window". This runs before the engine's own Windows
+# stand-ins, which add to the same module afterwards.
+module Win32API_Impl
+  module User32
+    class FanDexFindWindow
+      def call(args)
+        args.any? { |a| a.is_a?(String) && a.include?("RGSS Player") } ? 42 : 0
+      end
+    end
+    %w[FindWindowEx FindWindowExA FindWindowExW FindWindowW].each do |name|
+      const_set(name, Class.new(FanDexFindWindow)) unless const_defined?(name, false)
+    end
+  end
+end
