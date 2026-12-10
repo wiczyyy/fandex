@@ -13,17 +13,25 @@ data class Game(
     val copied: Boolean, // true when FanDex unpacked it into its own storage
     var screen: String = "fit", // "fit" or "wide"
     var played: Long = 0,
+    var catalogId: String? = null, // the matching game in the website's catalog
+    var added: Long = System.currentTimeMillis(),
+    var own: Boolean = false, // the player's own game: not in the catalog on purpose
 ) {
     val gameIni get() = File(dir, "Game.ini")
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("dir", dir).put("copied", copied)
         .put("screen", screen).put("played", played)
+        .put("catalogId", catalogId ?: "").put("added", added).put("own", own)
 
     companion object {
         fun fromJson(o: JSONObject) = Game(
             o.getString("id"), o.getString("title"), o.getString("dir"),
             o.optBoolean("copied"), o.optString("screen", "fit"), o.optLong("played"),
+            o.optString("catalogId").ifEmpty { null },
+            // Games added before this existed count as added now.
+            o.optLong("added", 0L).takeIf { it > 0 } ?: System.currentTimeMillis(),
+            o.optBoolean("own"),
         )
     }
 }

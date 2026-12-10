@@ -259,6 +259,79 @@ class MainActivity : AppCompatActivity() {
         if (games.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) { Backup.backup(this@MainActivity) }
     }
 
+    // ---- My games and the catalog: updates and suggestions ----
+
+    private var pendingCatalogId: String? = null
+    private var catalogForBadges: List<CatGame> = emptyList()
+    private var catalogFetched = false
+
+    private fun norm(t: String) = t.lowercase().replace(Regex("pok[eé]mon"), "").replace(Regex("[^a-z0-9]"), "")
+
+    // Match each game with the catalog by name (once), and keep the list fresh.
+    private fun linkToCatalog() {
+        if (catalogForBadges.isEmpty()) catalogForBadges = Catalog.cached(this)
+        if (!catalogFetched) {
+            catalogFetched = true
+            lifecycleScope.launch {
+                val fresh = withContext(Dispatchers.IO) { Catalog.fetch(this@MainActivity) }
+                if (fresh != null) { catalogForBadges = fresh; if (catalog.isEmpty()) catalog = fresh; refresh() }
+            }
+        }
+        if (catalogForBadges.isEmpty()) return
+        for (g in games) {
+            if (g.catalogId != null || g.own) continue
+            val n = norm(g.title)
+            if (n.length < 3) continue
+            val hit = catalogForBadges.firstOrNull { norm(it.name) == n }
+                ?: catalogForBadges.firstOrNull { val c = norm(it.name); c.length >= 4 && (n.contains(c) || c.contains(n)) }
+            if (hit != null) { g.catalogId = hit.id; Library.update(this, g) }
+        }
+    }
+
+    private fun catalogGame(g: Game) = g.catalogId?.let { id -> catalogForBadges.firstOrNull { it.id == id } }
+
+    // The developer updated the game after it was added here.
+    private fun updateFor(g: Game): CatGame? {
+        val c = catalogGame(g) ?: return null
+        val upd = c.upd ?: return null
+        val t = runCatching { java.time.LocalDate.parse(upd).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull() ?: return null
+        return if (t > g.added) c else null
+    }
+
+    private fun badge(text: String, warm: Boolean, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text
+        textSize = 11f
+        setPadding(dp(8), dp(2), dp(8), dp(2))
+        setTextColor(if (warm) Color.parseColor("#f0b35a") else soft)
+        background = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            if (warm) setColor(Color.parseColor("#3a2b10")) else { setColor(Color.TRANSPARENT); setStroke(dp(1), lineColor) }
+        }
+        setOnClickListener { onClick() }
+    }
+
+    // Suggest a game for the catalog: a ready-filled suggestion on GitHub.
+    private fun suggest(g: Game) {
+        val dir = File(g.dir)
+        val names = dir.list()?.map { it.lowercase() } ?: emptyList()
+        val engine = when {
+            File(dir, "Data/Scripts").isDirectory || names.any { it.startsWith("ruby") && it.endsWith(".dll") } -> "Pokémon Essentials (made for mkxp-z)"
+            names.any { it.startsWith("rgss") } -> "RPG Maker XP / Pokémon Essentials"
+            else -> "Not sure"
+        }
+        val body = listOf(
+            "Please add this game to the FanDex catalog.", "",
+            "Name: ${g.title}",
+            "Engine: $engine",
+            "Folder name: ${dir.name}",
+            "Plays in the FanDex app: " + (if (g.played > 0) "yes, I've played it" else "not tried yet"), "",
+            "Where to download it (link, if you know it):",
+            "Developer or game page (if you know it):",
+        ).joinToString("\n")
+        val url = "https://github.com/wiczyyy/fandex/issues/new?title=" + Uri.encode("Suggest a game: ${g.title}") + "&body=" + Uri.encode(body)
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
     // ---- Browse: the website's catalog ----
 
     private var catalog: List<CatGame> = emptyList()
@@ -471,7 +544,9 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Add $name to My games?")
             .setMessage(if (isZip) "FanDex found ${found.name} in your Downloads." else "FanDex found ${found.name} in your Downloads. FanDex can't open .rar files yet: unpack it with a file manager, then use Add game folder.")
-            .setPositiveButton(if (isZip) "Add" else "OK") { _, _ -> if (isZip) { showTab(false); addZip(Uri.fromFile(found)) } }
+            .setPositiveButton(if (isZip) "Add" else "OK") { _, _ ->
+                if (isZip) { pendingCatalogId = settings.getString("pendingGame", null); showTab(false); addZip(Uri.fromFile(found)) }
+            }
             .setNegativeButton(if (isZip) "Not now" else "Close", null).show()
     }
 
@@ -549,6 +624,7 @@ class MainActivity : AppCompatActivity() {
         val grid = settings.getBoolean("grid", false)
         if (grid) { list.numColumns = GridView.AUTO_FIT; list.columnWidth = dp(150) } else list.numColumns = 1
         games = Library.load(this).sortedByDescending { it.played }
+        linkToCatalog()
         empty.visibility = if (games.isEmpty()) View.VISIBLE else View.GONE
         list.adapter = object : BaseAdapter() {
             override fun getCount() = games.size
@@ -578,6 +654,13 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             setTextColor(soft)
         })
+        val upd = updateFor(g)
+        when {
+            upd != null -> text.addView(badge("Update available" + (upd.ver.takeIf { it.isNotBlank() }?.let { " · v$it" } ?: ""), true) { showGamePage(upd) },
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+            g.catalogId == null && !g.own && catalogForBadges.isNotEmpty() -> text.addView(badge("Not in the catalog · Suggest it", false) { suggest(g) },
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        }
         row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(TextView(this).apply {
             this.text = "▶  Play"; setTextColor(Color.WHITE); textSize = 14f; setTypeface(typeface, Typeface.BOLD)
@@ -606,6 +689,7 @@ class MainActivity : AppCompatActivity() {
                 "Rename",
                 "Change picture…",
                 "Add to home screen",
+                if (g.own) "Not my own game (show catalog badges)" else if (g.catalogId == null) "This is my own game" else "See it in the catalog",
                 "Remove from My games",
             )) { _, which ->
                 when (which) {
@@ -613,7 +697,12 @@ class MainActivity : AppCompatActivity() {
                     1 -> rename(g)
                     2 -> { iconFor = g; pickIcon.launch("image/*") }
                     3 -> addShortcut(g)
-                    4 -> AlertDialog.Builder(this)
+                    4 -> when {
+                        g.own -> { g.own = false; Library.update(this, g); refresh() }
+                        g.catalogId == null -> { g.own = true; Library.update(this, g); refresh() }
+                        else -> catalogGame(g)?.let { showGamePage(it) }
+                    }
+                    5 -> AlertDialog.Builder(this)
                         .setMessage(if (g.copied) "Remove ${g.title}? FanDex's copy of the game is deleted. Your saves are kept."
                             else "Remove ${g.title} from My games? The game's folder on your device isn't touched.")
                         .setPositiveButton("Remove") { _, _ -> Library.remove(this, g); refresh() }
@@ -753,7 +842,8 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             val title = withContext(Dispatchers.IO) { Library.titleOf(dir) }
-            Library.update(this@MainActivity, Game(Library.newId(title), title, dir.absolutePath, copied = true))
+            Library.update(this@MainActivity, Game(Library.newId(title), title, dir.absolutePath, copied = true,
+                catalogId = pendingCatalogId.also { pendingCatalogId = null }))
             Toast.makeText(this@MainActivity, "Added $title", Toast.LENGTH_SHORT).show()
             refresh()
         }
