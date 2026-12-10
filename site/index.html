@@ -284,7 +284,7 @@ const S="Pokémon Essentials";
 const R=(id,name,by,engine,status,ver,upd,plat,feat,blurb,link,src,extra={})=>({id,name,by,engine,status,ver,upd,plat,feat,blurb,link,src,...extra});
 const EE="Eevee Expo",PC="PokéCommunity",OF="Official site",NV="Not verified";
 const GAMES=[
- R("reborn","Pokémon Reborn","Amethyst and team",S,"Complete","Episode 19 (final)","2022-04",["Windows","Mac","Linux","Android"],["Hard mode","Mature story","Online"],"A ruined city and a tough gym league where battle fields change how moves work.","https://www.rebornevo.com/",OF,{android:"JoiPlay",region:"Reborn City"}),
+ R("reborn","Pokémon Reborn","Amethyst and team",S,"Complete","Episode 19 (final)","2022-04",["Windows","Mac","Linux","Android"],["Hard mode","Mature story","Online"],"A ruined city and a tough gym league where battle fields change how moves work. 807 Pokémon and 18 gym leaders.","https://www.rebornevo.com/pr/index.html/",OF,{android:"JoiPlay",region:"Reborn City"}),
  R("rejuvenation","Pokémon Rejuvenation","Jan and team",S,"Playable","V14.0.0","2026-07",["Windows","Mac","Linux"],["Hard mode","Megas","Mature story"],"Reborn's spiritual successor, with Shadow Pokémon, Crest items and Gen 9 in its latest version.","https://www.rebornevo.com/rejuvdev/",OF,{region:"Aevium"}),
  R("insurgence","Pokémon Insurgence","thesuzerain and team",S,"Complete","1.2.7",null,["Windows","Mac"],["Fakemon","Megas","Online","Mature story"],"Cults, Delta Pokémon with new types, armored forms and dozens of new Megas.","https://p-insurgence.com/",OF,{region:"Torren"}),
  R("uranium","Pokémon Uranium","Uranium team, now community-run",S,"Complete","1.2.4",null,["Windows","Android"],["Fakemon","Online"],"Over 150 original Pokémon and a new Nuclear type after a reactor disaster.","https://pokemonuranium.co/",OF,{android:"Kirin",region:"Tandor"}),
@@ -762,6 +762,14 @@ const ART={
 "https://img.itch.zone/aW1hZ2UvMTg1ODE3MC8xMDkyMDI4Ny5wbmc=/original/tR%2BoJu.png",
 "https://img.itch.zone/aW1hZ2UvMTg1ODE3MC8xMDkyMDI4OS5wbmc=/original/WyH7kJ.png"
 ]
+},
+"reborn": {
+"cover": "https://www.rebornevo.com/pr/gamelogo.png",
+"shots": [
+"https://www.rebornevo.com/pr/16-9.png",
+"https://www.rebornevo.com/pr/16-4.png"
+],
+"fit": "contain"
 }
 };
 const artUrl=(g,f)=>/^https?:/.test(f)?f:`./art/${g.id}/${f}`;
