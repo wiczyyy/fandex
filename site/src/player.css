@@ -167,3 +167,9 @@ kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bot
 @media (max-width:520px){.game{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"th gi" "play play" "more more"}.game .gthumb{width:72px;height:48px}.game .gini{font-size:18px}}
 
 @media (max-width:560px){.bar{flex-wrap:wrap;row-gap:6px}.bar nav{margin-left:0;width:100%;gap:16px;font-size:14px;overflow-x:auto;white-space:nowrap}}
+
+/* Second color: teal, as on the catalog */
+:root{--teal:light-dark(#0f8f7a,#3fc2a8);--tealw:light-dark(#e3f4f0,#11302b);--teald:light-dark(#0b6b5c,#8fe3d2)}
+.bar nav a[aria-current]{color:var(--teald)}
+.game .more summary{color:var(--teald)}
+input[type=checkbox]{accent-color:var(--teal)}
