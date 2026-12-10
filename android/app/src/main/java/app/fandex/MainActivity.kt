@@ -274,7 +274,7 @@ class MainActivity : AppCompatActivity() {
             catalogFetched = true
             lifecycleScope.launch {
                 val fresh = withContext(Dispatchers.IO) { Catalog.fetch(this@MainActivity) }
-                if (fresh != null) { catalogForBadges = fresh; if (catalog.isEmpty()) catalog = fresh; refresh() }
+                if (fresh != null) { catalogForBadges = fresh; catalog = fresh; refresh(); showCatalog() }
             }
         }
         if (catalogForBadges.isEmpty()) return
@@ -348,7 +348,10 @@ class MainActivity : AppCompatActivity() {
             t.setTextColor(if (on) Color.WHITE else soft)
             t.background = if (on) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) } else glass(14)
         }
-        if (browse && catalog.isEmpty()) loadCatalog()
+        if (browse) {
+            if (catalog.isEmpty() && catalogForBadges.isNotEmpty()) catalog = catalogForBadges
+            if (catalog.isEmpty()) loadCatalog() else showCatalog()
+        }
     }
 
     private fun loadCatalog() {
@@ -363,7 +366,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildBrowse(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
-        box.addView(android.widget.EditText(this).apply {
+        val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        box.addView(searchRow)
+        searchRow.addView(TextView(this).apply {
+            text = "⇅  Sort"; textSize = 13f; setTextColor(ink)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = glass(14)
+            setOnClickListener { pickSort() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        searchRow.addView(android.widget.EditText(this).apply {
             hint = "Search games"
             setHintTextColor(soft)
             setTextColor(ink)
@@ -376,24 +387,31 @@ class MainActivity : AppCompatActivity() {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
-        })
+        }, 0, LinearLayout.LayoutParams(0, -2, 1f))
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
-        for ((key, label) in listOf("tested" to "Tested", "plays" to "Plays in FanDex", "complete" to "Complete", "recent" to "Recently updated")) {
-            chips.addView(TextView(this).apply {
+        val chipViews = ArrayList<Pair<String, TextView>>()
+        fun paintChips() {
+            val cur = settings.getString("browseCat", "recent")
+            for ((key, v) in chipViews) {
+                val on = key == cur
+                v.setTextColor(if (on) Color.WHITE else soft)
+                v.background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    if (on) setColor(red) else { setColor(Color.TRANSPARENT); setStroke(dp(1), lineColor) }
+                }
+            }
+        }
+        for ((key, label) in listOf("recent" to "Recently updated", "complete" to "Complete", "dev" to "In development",
+                "plays" to "Plays in FanDex", "all" to "All")) {
+            val v = TextView(this).apply {
                 text = label; textSize = 12f
                 setPadding(dp(12), dp(6), dp(12), dp(6))
-                fun paint() {
-                    val on = key in chipFilters
-                    setTextColor(if (on) Color.parseColor("#8fe3d2") else soft)
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(14).toFloat()
-                        if (on) setColor(Color.parseColor("#11302b")) else { setColor(Color.TRANSPARENT); setStroke(dp(1), lineColor) }
-                    }
-                }
-                paint()
-                setOnClickListener { if (!chipFilters.add(key)) chipFilters.remove(key); paint(); showCatalog() }
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                setOnClickListener { settings.edit().putString("browseCat", key).apply(); paintChips(); showCatalog() }
+            }
+            chipViews.add(key to v)
+            chips.addView(v, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
         }
+        paintChips()
         box.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
         browseNote = TextView(this).apply { setTextColor(soft); textSize = 13f; setPadding(dp(2), dp(10), 0, 0) }
         box.addView(browseNote)
@@ -412,15 +430,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCatalog() {
         if (!::browseGrid.isInitialized) return
-        val recent = java.time.LocalDate.now().minusDays(60).toString()
+        val recent = java.time.LocalDate.now().minusDays(90).toString()
+        val cat = settings.getString("browseCat", "recent")
+        val sort = settings.getString("browseSort", "updated")
         val shown = catalog.filter { g ->
             (query.isEmpty() || g.name.lowercase().contains(query) || g.by.lowercase().contains(query)) &&
-                ("tested" !in chipFilters || g.tested?.first == "works") &&
-                ("plays" !in chipFilters || g.plays) &&
-                ("complete" !in chipFilters || g.status == "Complete") &&
-                ("recent" !in chipFilters || (g.upd ?: "") >= recent)
-        }.sortedWith(compareByDescending<CatGame> { it.tested?.first == "works" }.thenByDescending { it.upd ?: "" })
-        browseNote.text = if (catalog.isEmpty()) "Loading games…" else "${shown.size} games"
+                when (cat) {
+                    "recent" -> (g.upd ?: "") >= recent
+                    "complete" -> g.status == "Complete"
+                    "dev" -> g.status != "Complete"
+                    "plays" -> g.plays
+                    else -> true
+                }
+        }.let { list ->
+            when (sort) {
+                "name" -> list.sortedBy { it.name.replace(Regex("^Pokémon\\s+"), "").lowercase() }
+                "release" -> list.sortedByDescending { it.rel ?: "" }
+                "tested" -> list.sortedWith(compareByDescending<CatGame> { it.tested?.first == "works" }.thenByDescending { it.upd ?: "" })
+                else -> list.sortedByDescending { it.upd ?: "" }
+            }
+        }
+        val sortName = mapOf("updated" to "newest updates first", "release" to "newest releases first", "name" to "A to Z", "tested" to "tested first")[sort] ?: ""
+        browseNote.text = if (catalog.isEmpty()) "Loading games…" else "${shown.size} games · $sortName"
         browseGrid.adapter = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(p: Int) = shown[p]
@@ -428,6 +459,16 @@ class MainActivity : AppCompatActivity() {
             override fun getView(p: Int, convert: View?, parent: ViewGroup): View = catCard(shown[p])
         }
         browseGrid.setOnItemClickListener { _, _, pos, _ -> showGamePage(shown[pos]) }
+    }
+
+    private fun pickSort() {
+        val keys = listOf("updated", "release", "name", "tested")
+        val names = arrayOf("Last updated", "Newest release", "Name, A to Z", "Tested in FanDex first")
+        AlertDialog.Builder(this)
+            .setTitle("Sort by")
+            .setSingleChoiceItems(names, keys.indexOf(settings.getString("browseSort", "updated")).coerceAtLeast(0)) { d, i ->
+                settings.edit().putString("browseSort", keys[i]).apply(); showCatalog(); d.dismiss()
+            }.show()
     }
 
     // A picture from the website, or the coloured initials card while it loads.
