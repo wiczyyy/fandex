@@ -395,6 +395,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         updatePad()
         toolbar?.bringToFront()
         keyboard?.bringToFront()
+        editBar?.bringToFront()
     }
 
     // Size and see-through of the on-screen buttons, with live preview.
@@ -434,6 +435,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // ---- Moving the on-screen buttons ----
 
     private fun startEditing() {
+        if (editing || editBar != null) { stopEditing(); return }
         if (pad == null) { forcePad = true; updatePad() }
         editing = true
         val bar = android.widget.LinearLayout(this).apply {
@@ -441,6 +443,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(6), dp(6), dp(6))
             background = glass(22, 200)
+            tag = "editBar"
             addView(TextView(this@GameActivity).apply { text = "Drag buttons to move them"; setTextColor(Color.WHITE); textSize = 13f })
             fun act(label: String, f: () -> Unit) = addView(TextView(this@GameActivity).apply {
                 text = label; setTextColor(Color.BLACK); textSize = 13f; setTypeface(typeface, Typeface.BOLD)
@@ -461,7 +464,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun stopEditing() {
         editing = false
-        editBar?.let { frame.removeView(it) }; editBar = null
+        // Remove every edit bar, in case more than one got opened.
+        for (i in frame.childCount - 1 downTo 0) if (frame.getChildAt(i).tag == "editBar") frame.removeViewAt(i)
+        editBar = null
         paintToolbar()
     }
 
