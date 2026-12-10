@@ -393,3 +393,27 @@ module Win32API_Impl
     end
   end
 end
+
+# Opening files or pipes through Windows (for example the Discord app's
+# "discord-ipc" pipe for "Playing ..." status) isn't possible here. The engine's
+# default answer, 0, looks like success to games; Windows' failure answer is -1
+# (INVALID_HANDLE_VALUE) with "file not found". Answer that, so games act as if
+# Discord isn't running and carry on.
+module Win32API_Impl
+  module Kernel32
+    class FanDexNoFile
+      def call(args)
+        -1
+      end
+    end
+    class FanDexLastError
+      def call(args)
+        2
+      end
+    end
+    %w[CreateFileA CreateFileW CreateFile].each do |name|
+      const_set(name, Class.new(FanDexNoFile)) unless const_defined?(name, false)
+    end
+    const_set(:GetLastError, Class.new(FanDexLastError)) unless const_defined?(:GetLastError, false)
+  end
+end
