@@ -666,38 +666,11 @@ module FanDex
       return @tile_src
     end
     free_tile_source
-    FanDex.trace("tile source", filename.to_s)
     bm = yield
     return bm unless bm.is_a?(::Bitmap)
     @tile_src = bm
     @tile_src_name = filename
-    deep_trace if (bm.mega? rescue false)
     bm
-  end
-
-  # Temporary: after a giant tileset loads, log each game step (and each
-  # engine picture command) for a while, so a crash shows its last step.
-  def self.deep_trace(limit = 6000)
-    return if @deep_traced
-    @deep_traced = true
-    n = 0
-    engine = /Bitmap|Sprite|Tilemap|Viewport|Plane|Window|Graphics|Table|Color|Tone|Rect|Font/
-    tp = TracePoint.new(:call, :c_call) do |t|
-      begin
-        cls = t.defined_class.to_s
-        next if cls.include?("FanDex")
-        next if t.event == :c_call && cls !~ engine
-        n += 1
-        log("step #{n} #{cls}##{t.method_id} #{File.basename(t.path.to_s)}:#{t.lineno}")
-        t.disable if n >= limit
-      rescue StandardError
-        nil
-      end
-    end
-    tp.enable
-    log("Step recording on")
-  rescue StandardError => e
-    log("Step recording failed: #{e.class}")
   end
 
   def self.free_tile_source
@@ -889,112 +862,10 @@ module FanDex
   end
 end
 
-# Tracer (temporary): log engine commands that touch memory in bulk, just
-# before they run, so a crash inside the engine can be traced to one of them.
-# Each command is logged at most 30 times per run to keep the log readable.
+# (The temporary crash tracer that lived here has been removed.)
 module FanDex
-  TRACE_COUNTS = Hash.new(0)
-
-  def self.trace(name, detail = nil)
-    TRACE_COUNTS[name] += 1
-    return if TRACE_COUNTS[name] > 200
-    log("trace #{name}#{detail ? " #{detail}" : ""}")
-  rescue StandardError
-    nil
-  end
-
-  def self.trace_size(o)
-    o.respond_to?(:width) ? "#{o.width}x#{o.height}" : ""
-  rescue StandardError
-    ""
-  end
+  def self.trace(*_a); end
 end
-
-class << Graphics
-  if method_defined?(:snap_to_bitmap)
-    alias_method :fandex_trace_snap, :snap_to_bitmap
-    def snap_to_bitmap(*a)
-      FanDex.trace("Graphics.snap_to_bitmap", "#{width}x#{height}")
-      fandex_trace_snap(*a)
-    end
-  end
-end
-
-class Bitmap
-  [:to_file, :raw_data, :raw_data=, :blur, :radial_blur, :hue_change, :gradient_fill_rect, :snap_to_bitmap].each do |name|
-    next unless method_defined?(name)
-    orig = instance_method(name)
-    define_method(name) do |*a, &b|
-      FanDex.trace("Bitmap##{name}", FanDex.trace_size(self))
-      orig.bind(self).call(*a, &b)
-    end
-  end
-end
-
-module Marshal
-  class << self
-    alias_method :fandex_trace_dump, :dump
-    def dump(*a)
-      FanDex.trace("Marshal.dump", a[0].class.to_s)
-      fandex_trace_dump(*a)
-    end
-  end
-end
-
-if defined?(::Zlib::Deflate)
-  class << ::Zlib::Deflate
-    if method_defined?(:deflate)
-      alias_method :fandex_trace_deflate, :deflate
-      def deflate(*a)
-        FanDex.trace("Zlib::Deflate.deflate", a[0].respond_to?(:bytesize) ? a[0].bytesize.to_s : "")
-        fandex_trace_deflate(*a)
-      end
-    end
-  end
-end
-
-# Tracer, part 2: oversized-image steps (Essentials TilesetWrapper), with a
-# "done" line after each so the step that crashes is the last one without it.
-class Bitmap
-  if method_defined?(:blt)
-    alias_method :fandex_trace_blt, :blt
-    def blt(x, y, src, rect, *rest)
-      big = (src.respond_to?(:mega?) && src.mega?) rescue false
-      FanDex.trace("Bitmap#blt from mega", "#{FanDex.trace_size(src)} rect #{rect.x},#{rect.y},#{rect.width},#{rect.height} into #{FanDex.trace_size(self)}") if big
-      r = fandex_trace_blt(x, y, src, rect, *rest)
-      FanDex.trace("Bitmap#blt from mega done") if big
-      r
-    end
-  end
-end
-
-class Bitmap
-  if method_defined?(:dispose)
-    alias_method :fandex_trace_dispose, :dispose
-    def dispose(*a)
-      big = (!disposed? && respond_to?(:mega?) && mega?) rescue false
-      FanDex.trace("Bitmap#dispose mega", FanDex.trace_size(self)) if big
-      r = fandex_trace_dispose(*a)
-      FanDex.trace("Bitmap#dispose mega done") if big
-      r
-    end
-  end
-end
-
-class << Bitmap
-  alias_method :fandex_trace_new, :new
-  def new(*a, &b)
-    big = a.length >= 2 && a[0].is_a?(Integer) && (a[0] * a[1] >= 4_000_000)
-    FanDex.trace("Bitmap.new big", "#{a[0]}x#{a[1]}") if big
-    tiles = a[0].is_a?(String) && a[0] =~ /tileset/i
-    FanDex.trace("Bitmap.new file", a[0].to_s) if tiles
-    r = fandex_trace_new(*a, &b)
-    FanDex.trace("Bitmap.new big done") if big
-    FanDex.trace("Bitmap.new file done", "#{FanDex.trace_size(r)}#{(r.mega? rescue false) ? ' mega' : ''}") if tiles
-    r
-  end
-end
-
 
 # The kept tileset (see FanDex.tile_source) stays loaded when the game asks to
 # throw it away; it is freed when another tileset replaces it.
