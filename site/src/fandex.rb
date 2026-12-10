@@ -480,6 +480,69 @@ module FanDex
   end
 end
 
+# Fix 8: Ruby 1.8 had no text encodings. Old games mix text read from their
+# data files (raw bytes) with text typed in their scripts (UTF-8); newer Ruby
+# refuses with Encoding::CompatibilityError. When that happens, treat both as
+# UTF-8 and try again. Nothing changes when there is no error.
+module FanDex
+  def self.utf8(s)
+    return s unless s.is_a?(::String)
+    return s if s.encoding == ::Encoding::UTF_8
+    s.frozen? ? s.dup.force_encoding(::Encoding::UTF_8) : s.force_encoding(::Encoding::UTF_8)
+  end
+end
+
+class String
+  # Only commands that never set the last-match variables ($~, $1...): wrapping
+  # those would hide matches from the game.
+  [:include?, :end_with?, :+, :<<, :concat, :count, :delete, :tr, :squeeze, :casecmp, :casecmp?].each do |name|
+    next unless method_defined?(name)
+    original = instance_method(name)
+    define_method(name) do |*args, &block|
+      begin
+        original.bind(self).call(*args, &block)
+      rescue ::Encoding::CompatibilityError
+        me = (name == :<< || name == :concat || name.to_s.end_with?("!")) && !frozen? ? force_encoding(::Encoding::UTF_8) : FanDex.utf8(self)
+        original.bind(me).call(*args.map { |a| FanDex.utf8(a) }, &block)
+      end
+    end
+  end
+end
+
+# Title and load screens drawn after widescreen has switched on (some games
+# play their intro on a map first): centre their full-width viewports.
+class Viewport
+  alias_method :fandex_initialize, :initialize
+
+  def initialize(*args)
+    fandex_initialize(*args)
+    FanDex.centre_title_viewport(self)
+  end
+end
+
+module FanDex
+  TITLE_SCRIPT = /title|intro|splash|load ?screen|pokemonload|load_scene/i
+
+  def self.centre_title_viewport(vp)
+    return unless @wide_on && @original_width
+    return unless vp.rect.x == 0 && vp.rect.width >= Graphics.width - 2 && vp.ox == 0
+    locs = caller_locations(2, 6) || []
+    i = 0
+    hit = false
+    while i < locs.length
+      if locs[i].path.to_s =~ TITLE_SCRIPT
+        hit = true
+        break
+      end
+      i += 1
+    end
+    return unless hit
+    vp.ox = -((Graphics.width - @original_width) / 2)
+  rescue StandardError
+    nil
+  end
+end
+
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
 # Windows calls some games make to find their own game window ("RGSS Player"),
