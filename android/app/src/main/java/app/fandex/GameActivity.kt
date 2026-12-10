@@ -40,7 +40,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var pad: View? = null
     private var started = false
     private var created = false
-    private var fast = false
+    private var speed = 1
+    private val prefs by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
+    private fun opt(name: String, def: Boolean) = prefs.getBoolean(name, def)
+    private fun setOpt(name: String, v: Boolean) = prefs.edit().putBoolean(name, v).apply()
+    private var autoFire = false
+    private var info: TextView? = null
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var loading: TextView
     private var attached = false
     private val held = HashSet<Int>()
@@ -135,6 +141,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
         }
         addMenuButton()
+        ui.post(infoTick)
         (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(this, null)
         updatePad()
         if (started) session.start()
@@ -159,6 +166,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             session.destroy()
             CrashReport.gameEnded(this)
         }
+        ui.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -195,9 +203,11 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val wide = game.screen == "wide"
         val items = arrayOf(
             "Resume",
-            if (fast) "Normal speed" else "Fast-forward",
+            "Speed: ${speed}×",
             if (wide) "Screen: original shape (restarts the game)" else "Screen: widescreen, beta (restarts the game)",
             if (pad != null) "Hide on-screen buttons" else "Show on-screen buttons",
+            "Controls and display…",
+            "Restart game",
             "Quit to My games",
             "Copy report for Claude",
         )
@@ -205,7 +215,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             .setTitle(game.title)
             .setItems(items) { _, which ->
                 when (which) {
-                    1 -> { fast = !fast; session.frameSpeed = if (fast) 3 else 1 }
+                    1 -> { pickSpeed(); return@setItems }
                     2 -> {
                         game.screen = if (wide) "fit" else "wide"
                         Library.update(this, game)
@@ -213,13 +223,78 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                         return@setItems
                     }
                     3 -> { forcePad = if (pad != null) false else true; updatePad() }
-                    4 -> { finish(); return@setItems }
-                    5 -> CrashReport.copyNow(this, game.title)
+                    4 -> { showOptions(); return@setItems }
+                    5 -> { confirmRestart(); return@setItems }
+                    6 -> { finish(); return@setItems }
+                    7 -> CrashReport.copyNow(this, game.title)
                 }
                 if (started) session.start()
             }
             .setOnCancelListener { if (started) session.start() }
             .show()
+    }
+
+    private fun pickSpeed() {
+        val speeds = intArrayOf(1, 2, 3, 4, 6)
+        AlertDialog.Builder(this)
+            .setTitle("Game speed")
+            .setSingleChoiceItems(speeds.map { if (it == 1) "1× (normal)" else "${it}×" }.toTypedArray(), speeds.indexOf(speed).coerceAtLeast(0)) { d, i ->
+                speed = speeds[i]
+                session.frameSpeed = speed
+                updateInfo()
+                d.dismiss()
+            }
+            .setOnDismissListener { if (started) session.start() }
+            .show()
+    }
+
+    private fun confirmRestart() {
+        AlertDialog.Builder(this)
+            .setTitle("Restart ${game.title}?")
+            .setMessage("Anything since your last in-game save will be lost.")
+            .setPositiveButton("Restart") { _, _ -> recreateGame() }
+            .setNegativeButton("Cancel") { _, _ -> if (started) session.start() }
+            .setOnCancelListener { if (started) session.start() }
+            .show()
+    }
+
+    private fun showOptions() {
+        val names = arrayOf("Button vibration", "Show time, battery and speed", "Floating stick instead of D-pad", "Diagonal movement (floating stick)", "Auto-fire button")
+        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn")
+        val defs = booleanArrayOf(true, false, false, false, false)
+        val checked = BooleanArray(keys.size) { opt(keys[it], defs[it]) }
+        AlertDialog.Builder(this)
+            .setTitle("Controls and display")
+            .setMultiChoiceItems(names, checked) { _, i, v -> checked[i] = v }
+            .setPositiveButton("Done") { _, _ ->
+                keys.forEachIndexed { i, k -> setOpt(k, checked[i]) }
+                if (pad != null) { frame.removeView(pad); pad = null }
+                updatePad()
+                updateInfo()
+            }
+            .setOnDismissListener { if (started) session.start() }
+            .show()
+    }
+
+    // Time, battery and speed in a corner, refreshed every 20 seconds.
+    private val infoTick = object : Runnable {
+        override fun run() { updateInfo(); ui.postDelayed(this, 20_000) }
+    }
+
+    private fun updateInfo() {
+        if (!opt("info", false)) { info?.let { frame.removeView(it) }; info = null; return }
+        val v = info ?: TextView(this).apply {
+            setTextColor(Color.argb(220, 255, 255, 255))
+            textSize = 12f
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(110, 0, 0, 0)) }
+            frame.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+            info = this
+        }
+        val bm = getSystemService(BATTERY_SERVICE) as android.os.BatteryManager
+        val pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+        v.text = "$time  ·  🔋 $pct%" + if (speed > 1) "  ·  ${speed}×" else ""
     }
 
     private fun recreateGame() {
@@ -288,6 +363,32 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     override fun onInputDeviceRemoved(deviceId: Int) = updatePad()
     override fun onInputDeviceChanged(deviceId: Int) {}
 
+    private fun buzz(v: View) {
+        if (opt("vibrate", true)) v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY, android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+    }
+
+    private val fireCodes = setOf(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y)
+    private val firing = HashMap<Int, Runnable>()
+
+    // Auto-fire: while on, holding A/B/X/Y presses it again and again.
+    private fun startFire(code: Int) {
+        var down = false
+        val r = object : Runnable {
+            override fun run() {
+                down = !down
+                session.sendKeyEvent(if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code)
+                ui.postDelayed(this, 60)
+            }
+        }
+        firing[code] = r
+        ui.post(r)
+    }
+
+    private fun stopFire(code: Int) {
+        firing.remove(code)?.let { ui.removeCallbacks(it) }
+        session.sendKeyEvent(KeyEvent.ACTION_UP, code)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun key(label: String, code: Int, size: Int = 58): TextView = TextView(this).apply {
         text = label
@@ -304,11 +405,85 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         layoutParams = FrameLayout.LayoutParams(dp(size), dp(if (label.length > 2) 34 else size))
         setOnTouchListener { v, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.alpha = 0.6f; session.sendKeyEvent(KeyEvent.ACTION_DOWN, code) }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.alpha = 1f; session.sendKeyEvent(KeyEvent.ACTION_UP, code) }
+                MotionEvent.ACTION_DOWN -> {
+                    v.alpha = 0.6f; buzz(v)
+                    if (autoFire && code in fireCodes) startFire(code) else session.sendKeyEvent(KeyEvent.ACTION_DOWN, code)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.alpha = 1f
+                    if (firing.containsKey(code)) stopFire(code) else session.sendKeyEvent(KeyEvent.ACTION_UP, code)
+                }
             }
             true
         }
+    }
+
+    // A toggle button (not a game key), e.g. auto-fire on/off.
+    private fun toggle(label: String, isOn: () -> Boolean, flip: () -> Unit): TextView = TextView(this).apply {
+        text = label
+        textSize = 12f
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        layoutParams = FrameLayout.LayoutParams(dp(58), dp(34))
+        fun paint() {
+            setTextColor(if (isOn()) Color.BLACK else Color.argb(220, 255, 255, 255))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(if (isOn()) Color.argb(220, 79, 209, 197) else Color.argb(70, 255, 255, 255))
+                setStroke(dp(1), Color.argb(110, 255, 255, 255))
+            }
+        }
+        paint()
+        setOnClickListener { buzz(it); flip(); paint() }
+    }
+
+    // Floating stick: touch anywhere on the left side and drag to move.
+    @SuppressLint("ClickableViewAccessibility")
+    private fun floatingStick(): View {
+        val dirs = intArrayOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+        val pressed = HashSet<Int>()
+        val ring = View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(40, 255, 255, 255)); setStroke(dp(2), Color.argb(120, 255, 255, 255)) }
+            visibility = View.INVISIBLE
+        }
+        val area = FrameLayout(this)
+        area.addView(ring, FrameLayout.LayoutParams(dp(110), dp(110)))
+        var ox = 0f; var oy = 0f
+        fun setKeys(want: Set<Int>) {
+            for (k in dirs) {
+                if (k in want && k !in pressed) { pressed.add(k); session.sendKeyEvent(KeyEvent.ACTION_DOWN, k) }
+                if (k !in want && k in pressed) { pressed.remove(k); session.sendKeyEvent(KeyEvent.ACTION_UP, k) }
+            }
+        }
+        area.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    ox = e.x; oy = e.y
+                    ring.x = ox - dp(55); ring.y = oy - dp(55); ring.visibility = View.VISIBLE
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.x - ox; val dy = e.y - oy
+                    val want = HashSet<Int>()
+                    if (Math.hypot(dx.toDouble(), dy.toDouble()) > dp(18)) {
+                        if (opt("diagonal", false)) {
+                            val a = Math.toDegrees(Math.atan2(dy.toDouble(), dx.toDouble()))
+                            if (a > -67.5 && a < 67.5) want.add(KeyEvent.KEYCODE_DPAD_RIGHT)
+                            if (a > 112.5 || a < -112.5) want.add(KeyEvent.KEYCODE_DPAD_LEFT)
+                            if (a > 22.5 && a < 157.5) want.add(KeyEvent.KEYCODE_DPAD_DOWN)
+                            if (a < -22.5 && a > -157.5) want.add(KeyEvent.KEYCODE_DPAD_UP)
+                        } else if (Math.abs(dx) > Math.abs(dy)) {
+                            want.add(if (dx > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+                        } else {
+                            want.add(if (dy > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+                        }
+                    }
+                    if (want != pressed) { if (want.isNotEmpty()) buzz(area); setKeys(want) }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { ring.visibility = View.INVISIBLE; setKeys(emptySet()) }
+            }
+            true
+        }
+        return area
     }
 
     private fun place(parent: FrameLayout, v: View, gravity: Int, x: Int, y: Int) {
@@ -324,11 +499,16 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val p = FrameLayout(this)
         val bl = Gravity.BOTTOM or Gravity.START
         val br = Gravity.BOTTOM or Gravity.END
-        // D-pad
-        place(p, key("▲", KeyEvent.KEYCODE_DPAD_UP), bl, 76, 134)
-        place(p, key("▼", KeyEvent.KEYCODE_DPAD_DOWN), bl, 76, 18)
-        place(p, key("◀", KeyEvent.KEYCODE_DPAD_LEFT), bl, 18, 76)
-        place(p, key("▶", KeyEvent.KEYCODE_DPAD_RIGHT), bl, 134, 76)
+        if (opt("floating", false)) {
+            // Left 40% of the screen is the stick; buttons sit on top of it.
+            val w = (resources.displayMetrics.widthPixels * 0.4f).toInt()
+            p.addView(floatingStick(), FrameLayout.LayoutParams(w, -1, Gravity.START))
+        } else {
+            place(p, key("▲", KeyEvent.KEYCODE_DPAD_UP), bl, 76, 134)
+            place(p, key("▼", KeyEvent.KEYCODE_DPAD_DOWN), bl, 76, 18)
+            place(p, key("◀", KeyEvent.KEYCODE_DPAD_LEFT), bl, 18, 76)
+            place(p, key("▶", KeyEvent.KEYCODE_DPAD_RIGHT), bl, 134, 76)
+        }
         // Face buttons
         place(p, key("A", KeyEvent.KEYCODE_BUTTON_A), br, 18, 76)
         place(p, key("B", KeyEvent.KEYCODE_BUTTON_B), br, 76, 18)
@@ -343,6 +523,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(18) }
         place(p, key("R", KeyEvent.KEYCODE_BUTTON_R1, 58), Gravity.TOP or Gravity.END, 70, 0)
         (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(18) }
+        if (opt("autofireBtn", false)) {
+            place(p, toggle("Auto A", { autoFire }, { autoFire = !autoFire }), Gravity.TOP or Gravity.END, 70, 0)
+            (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(84) }
+        }
         return p
     }
 }
