@@ -87,12 +87,19 @@ object Setup {
 
     // Old-Ruby compatibility suits old games (they ship RPG Maker's own RGSS
     // runtime) and breaks modern ones made for this engine (they ship its Ruby).
-    fun rubyMode(gameDir: File) {
+    fun rubyMode(gameDir: File, filesDir: File? = null) {
         val names = gameDir.list()?.map { it.lowercase() } ?: emptyList()
-        val old = names.any { Regex("^rgss\\d.*\\.dll$").matches(it) }
-        // Modern: ships this engine's Ruby, or keeps its scripts as loose .rb
-        // files (Data/Scripts folder, as Infinite Fusion does).
-        val modern = !old && (names.any { Regex("ruby\\d+.*\\.dll$").containsMatchIn(it) } || File(gameDir, "Data/Scripts").isDirectory)
+        // Modern games: ship this engine's Ruby, or keep their scripts as loose
+        // .rb files (Data/Scripts, as Infinite Fusion does). These win over an
+        // old RGSS runtime file, which some modern games still ship.
+        val modernSigns = names.any { Regex("ruby\\d+.*\\.dll$").containsMatchIn(it) } || File(gameDir, "Data/Scripts").isDirectory
+        // Safety net: the last start of this game stopped on a syntax error
+        // while old-Ruby mode was on.
+        val lastRun = runCatching { File(filesDir, "engine-log.txt").readText() }.getOrDefault("")
+        val failedInOldMode = lastRun.contains(gameDir.name) && lastRun.contains("Compatibility mode") &&
+            (lastRun.contains("syntax error") || lastRun.contains("SyntaxError"))
+        val modern = modernSigns || failedInOldMode
+        val old = !modern && names.any { Regex("^rgss\\d.*\\.dll$").matches(it) }
         val want = when { modern -> 0; old -> 2; else -> null }
         if (want == null) { lastRubyMode = "unknown game type, engine default"; return }
         val conf = File(gameDir, "mkxp.json")
