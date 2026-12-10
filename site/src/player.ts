@@ -9,6 +9,7 @@ import { bindingConfig, openButtons, startBindings, touchButtons, type Bind, typ
 import { SCAN_VERSION, scanGame, type ScanResult } from "./scan";
 import { keyBySdl } from "./keys";
 import { FriendlyError, startPacker, type Detected, type Progress, type Source } from "./packclient";
+import { fixPackageConfig } from "./fixconfig";
 
 type Screen = "fit" | "stretch" | "wide";
 type MyGame = {
@@ -24,6 +25,7 @@ type MyGame = {
   version?: string;
   binds?: Bind[]; // the game's extra keys on keyboard, controller and screen
   scan?: ScanResult; // keys found in the game's scripts
+  cfgv?: number; // settings-file fixes applied to the stored package
 };
 
 // Games hosted by FanDex with their developer's permission (public/instant.json).
@@ -776,6 +778,22 @@ const play = async (g: MyGame) => {
     const [js, wasm] = await Promise.all([cached("mkxp-z_libretro.js"), cached("mkxp-z_libretro.wasm"), ensureRtp(), writePreload(g.screen)]);
     await opfsDir("saves/" + g.id);
     await opfsDir("states/" + g.id);
+    // Games added before the old-Ruby fix: switch that mode on in their settings file.
+    if ((g.cfgv ?? 0) < 1) {
+      try {
+        const fh = await (await opfsDir("games")).getFileHandle(g.id + ".mkxpz");
+        const changed = await fixPackageConfig(fh, (c) => {
+          if (c.syntaxTransform !== undefined) return false;
+          c.syntaxTransform = 2;
+          return true;
+        });
+        addLog(changed ? "settings: switched on old-Ruby compatibility" : "settings: no change needed");
+      } catch (e) {
+        addLog("settings: could not update (" + String(e) + ")");
+      }
+      g.cfgv = 1;
+      save(games);
+    }
     addLog(`game ${g.id} ${fmtSize(g.bytes)} screen=${g.screen} isolated=${crossOriginIsolated}`);
     // The engine needs the browser's isolated mode (for threads). The helper script
     // turns it on with one reload; if it still isn't on, say so instead of hanging.

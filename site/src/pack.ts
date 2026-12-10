@@ -47,12 +47,11 @@ export const buildConfig = (original: string | null) => {
     } catch {
       conf = {};
     }
-  } else {
-    // With no mkxp.json the engine turns on its old-Ruby compatibility mode,
-    // which older Essentials games need. Adding a file would switch that off,
-    // so keep it on explicitly.
-    conf.syntaxTransform = 2;
   }
+  // The engine only turns its old-Ruby compatibility mode on by itself when a
+  // game has no mkxp.json. Older games need it (for example "when 0:" in GS
+  // Vitro), so switch it on unless the game's own file chose a setting.
+  if (conf.syntaxTransform === undefined) conf.syntaxTransform = 2;
   if (conf.pathCache === undefined) conf.pathCache = true;
   return JSON.stringify(conf, null, 2);
 };
