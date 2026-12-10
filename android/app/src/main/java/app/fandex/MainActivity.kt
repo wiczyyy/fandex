@@ -216,6 +216,157 @@ class MainActivity : AppCompatActivity() {
         CrashReport.showIfAny(this)
         offerRestoreOrBackUp()
         checkPendingDownload()
+        checkForAppUpdate()
+    }
+
+    // ---- FanDex updating itself ----
+
+    private var updateChecked = false
+    private var waitingForInstallPermission: Updater.Release? = null
+
+    private fun checkForAppUpdate() {
+        waitingForInstallPermission?.let { r ->
+            waitingForInstallPermission = null
+            if (Updater.canInstall(this)) downloadAppUpdate(r)
+            return
+        }
+        if (updateChecked) return
+        updateChecked = true
+        val last = settings.getLong("appUpdateCheckedAt", 0)
+        if (System.currentTimeMillis() - last < 3 * 3600_000L) return
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) { Updater.check(this@MainActivity) } ?: return@launch
+            settings.edit().putLong("appUpdateCheckedAt", System.currentTimeMillis()).apply()
+            if (settings.getInt("skipAppVersion", 0) == r.code) return@launch
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("FanDex ${r.name} is ready")
+                .setMessage("A new version of FanDex is out. Update now? Your games, saves and settings stay as they are.")
+                .setPositiveButton("Update") { _, _ ->
+                    if (Updater.canInstall(this@MainActivity)) downloadAppUpdate(r)
+                    else AlertDialog.Builder(this@MainActivity)
+                        .setTitle("One-time setting")
+                        .setMessage("Android needs you to allow FanDex to install its own updates. Turn on \"Allow from this source\" on the next screen, then come back.")
+                        .setPositiveButton("Open setting") { _, _ -> waitingForInstallPermission = r; Updater.askToAllowInstalls(this@MainActivity) }
+                        .setNegativeButton("Cancel", null).show()
+                }
+                .setNeutralButton("Skip this version") { _, _ -> settings.edit().putInt("skipAppVersion", r.code).apply() }
+                .setNegativeButton("Later", null).show()
+        }
+    }
+
+    private fun downloadAppUpdate(r: Updater.Release) {
+        val (dlg, bar, label) = progressDialog("Updating FanDex", "Downloading FanDex ${r.name}…")
+        lifecycleScope.launch {
+            val apk = withContext(Dispatchers.IO) {
+                runCatching {
+                    Updater.download(this@MainActivity, r) { done, total ->
+                        runOnUiThread { showProgress(bar, label, "Downloading FanDex ${r.name}…", done, total) }
+                    }
+                }.getOrNull()
+            }
+            dlg.dismiss()
+            if (apk == null) { Toast.makeText(this@MainActivity, "Couldn't download the update. Try again later.", Toast.LENGTH_LONG).show(); return@launch }
+            runCatching { Updater.install(this@MainActivity, apk) }
+                .onFailure { Toast.makeText(this@MainActivity, "Couldn't open the installer.", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun progressDialog(title: String, text: String): Triple<AlertDialog, ProgressBar, TextView> {
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+        val label = TextView(this).apply { this.text = text; setPadding(0, 0, 0, dp(10)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(20), dp(24), dp(8)); addView(label); addView(bar) }
+        return Triple(AlertDialog.Builder(this).setTitle(title).setView(box).setCancelable(false).show(), bar, label)
+    }
+
+    private fun showProgress(bar: ProgressBar, label: TextView, text: String, done: Long, total: Long) {
+        val mb = "%.1f".format(done / 1048576.0)
+        if (total > 0) {
+            bar.isIndeterminate = false; bar.max = 1000; bar.progress = (done * 1000 / total).toInt()
+            label.text = "$text\n$mb of ${"%.1f".format(total / 1048576.0)} MB"
+        } else label.text = "$text\n$mb MB"
+    }
+
+    // ---- Downloading games straight into FanDex ----
+
+    @Volatile private var cancelFetch = false
+
+    private fun fetchGame(g: CatGame, url: String, updating: Game?) {
+        cancelFetch = false
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+        val label = TextView(this).apply { text = "Starting the download…"; setPadding(0, 0, 0, dp(10)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(20), dp(24), dp(8)); addView(label); addView(bar) }
+        val dlg = AlertDialog.Builder(this).setTitle(if (updating != null) "Updating ${updating.title}" else "Downloading ${g.name}")
+            .setView(box).setCancelable(false)
+            .setNegativeButton("Cancel") { _, _ -> cancelFetch = true }.show()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    Downloader.fetch(url, File(cacheDir, "downloads"), { done, total ->
+                        runOnUiThread { showProgress(bar, label, "Downloading…", done, total) }
+                    }, { cancelFetch })
+                }
+            }
+            dlg.dismiss()
+            val file = result.getOrElse { e ->
+                if (e is InterruptedException) return@launch
+                AlertDialog.Builder(this@MainActivity).setTitle("Couldn't download it here")
+                    .setMessage("FanDex couldn't fetch this file itself (${e.message}). Open the download in your browser instead? FanDex picks it up from your Downloads.")
+                    .setPositiveButton("Open in browser") { _, _ -> startDownload(g, url, updating) }
+                    .setNegativeButton("Cancel", null).show()
+                return@launch
+            }
+            if (file.name.endsWith(".rar", true)) {
+                val saved = runCatching {
+                    val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    File(dl, file.name).also { file.copyTo(it, overwrite = true); file.delete() }
+                }.getOrNull()
+                AlertDialog.Builder(this@MainActivity).setTitle("Downloaded a .rar file")
+                    .setMessage("FanDex can't open .rar files yet. " + (if (saved != null) "It's saved in your Downloads as ${saved.name}: unpack it with a file manager, then use Add game folder." else "Unpack it with a file manager, then use Add game folder."))
+                    .setPositiveButton("OK", null).show()
+                return@launch
+            }
+            if (updating != null) applyUpdate(updating, file, deleteAfter = true)
+            else { pendingCatalogId = g.id; showTab(false); addZip(Uri.fromFile(file), deleteAfter = file) }
+        }
+    }
+
+    // Put a new version of a game in place of the old one. Saves are backed up
+    // first and never removed: the new files are copied over the old ones.
+    private fun applyUpdate(g: Game, zip: File, deleteAfter: Boolean) {
+        val (dlg, bar, label) = progressDialog("Updating ${g.title}", "Backing up your saves…")
+        lifecycleScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (Backup.hasAccess()) Backup.backup(this@MainActivity)
+                    val tmp = File(filesDir, "games/update-" + System.currentTimeMillis().toString(36))
+                    try {
+                        val total = zip.length()
+                        runOnUiThread { label.text = "Unpacking…" }
+                        runCatching { unzip(Uri.fromFile(zip), tmp, Charsets.UTF_8, total) { done, _ -> runOnUiThread { showProgress(bar, label, "Unpacking…", done, total) } } }
+                            .recoverCatching { tmp.deleteRecursively(); unzip(Uri.fromFile(zip), tmp, Charset.forName("Shift_JIS"), total) { _, _ -> } }
+                            .getOrThrow()
+                        val newDir = Library.findGameDir(tmp, 4) ?: error("the new version has no Game.ini")
+                        runOnUiThread { label.text = "Putting the new version in place…"; bar.isIndeterminate = true }
+                        newDir.copyRecursively(File(g.dir), overwrite = true)
+                    } finally {
+                        tmp.deleteRecursively()
+                        if (deleteAfter) zip.delete()
+                    }
+                }.exceptionOrNull()
+            }
+            dlg.dismiss()
+            if (error != null) {
+                AlertDialog.Builder(this@MainActivity).setTitle("Couldn't update ${g.title}")
+                    .setMessage("The old version is still there and your saves are safe.\n\n(${error.message})")
+                    .setPositiveButton("OK", null).show()
+                return@launch
+            }
+            g.added = System.currentTimeMillis()
+            Library.update(this@MainActivity, g)
+            settings.edit().remove("pendingUpdate").apply()
+            refresh()
+            Toast.makeText(this@MainActivity, "Updated ${g.title}. Your saves are kept.", Toast.LENGTH_LONG).show()
+        }
     }
 
     // After a reinstall: bring back saves, games and settings. Otherwise keep
@@ -423,6 +574,18 @@ class MainActivity : AppCompatActivity() {
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
             setPadding(0, dp(8), 0, 0)
             clipToPadding = false
+            adapter = browseAdapter
+            setOnItemClickListener { _, _, pos, _ -> browseShown.getOrNull(pos)?.let { showGamePage(it) } }
+            // Safety net: if the list ever comes up empty after a scroll, put it back.
+            setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(v: android.widget.AbsListView, state: Int) {
+                    if (state == android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE && v.childCount == 0 && browseShown.isNotEmpty()) {
+                        v.setSelection(minOf(v.firstVisiblePosition, browseShown.size - 1).coerceAtLeast(0))
+                        browseAdapter.notifyDataSetChanged()
+                    }
+                }
+                override fun onScroll(v: android.widget.AbsListView, first: Int, visible: Int, total: Int) {}
+            })
         }
         box.addView(browseGrid, LinearLayout.LayoutParams(-1, 0, 1f))
         return box
@@ -452,13 +615,22 @@ class MainActivity : AppCompatActivity() {
         }
         val sortName = mapOf("updated" to "newest updates first", "release" to "newest releases first", "name" to "A to Z", "tested" to "tested first")[sort] ?: ""
         browseNote.text = if (catalog.isEmpty()) "Loading games…" else "${shown.size} games · $sortName"
-        browseGrid.adapter = object : BaseAdapter() {
-            override fun getCount() = shown.size
-            override fun getItem(p: Int) = shown[p]
-            override fun getItemId(p: Int) = p.toLong()
-            override fun getView(p: Int, convert: View?, parent: ViewGroup): View = catCard(shown[p])
+        // Only touch the list when what it shows has changed, and start from the
+        // top when it does (replacing it mid-scroll could leave it blank).
+        if (shown.map { it.id } != browseShown.map { it.id }) {
+            browseShown = shown
+            browseAdapter.notifyDataSetChanged()
+            browseGrid.setSelection(0)
         }
-        browseGrid.setOnItemClickListener { _, _, pos, _ -> showGamePage(shown[pos]) }
+    }
+
+    private var browseShown: List<CatGame> = emptyList()
+    private val browseAdapter = object : BaseAdapter() {
+        override fun getCount() = browseShown.size
+        override fun getItem(p: Int) = browseShown[p]
+        override fun getItemId(p: Int) = browseShown[p].id.hashCode().toLong()
+        override fun hasStableIds() = true
+        override fun getView(p: Int, convert: View?, parent: ViewGroup): View = catCard(browseShown[p])
     }
 
     private fun pickSort() {
@@ -508,7 +680,7 @@ class MainActivity : AppCompatActivity() {
         return box
     }
 
-    private fun showGamePage(g: CatGame) {
+    private fun showGamePage(g: CatGame, updating: Game? = null) {
         val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(24)) }
         page.addView(TextView(this).apply {
@@ -536,19 +708,40 @@ class MainActivity : AppCompatActivity() {
             text = "This game isn't made with Pokémon Essentials, so it doesn't play in FanDex yet."
             textSize = 13f; setTextColor(Color.parseColor("#f0b35a")); setPadding(0, dp(10), 0, 0)
         })
-        page.addView(TextView(this).apply { text = "DOWNLOAD"; textSize = 11f; letterSpacing = 0.14f; setTextColor(soft); setPadding(0, dp(18), 0, dp(6)) })
         val links = if (g.dl.isNotEmpty()) g.dl else listOf("Game page (${g.src})" to g.link)
-        links.forEachIndexed { i, (label, url) ->
+        val fetchable = links.firstOrNull { Downloader.canFetch(it.second) }
+        if (updating != null) {
+            page.addView(TextView(this).apply { text = "UPDATE"; textSize = 11f; letterSpacing = 0.14f; setTextColor(soft); setPadding(0, dp(18), 0, dp(6)) })
             page.addView(TextView(this).apply {
-                text = "⤓  $label"; textSize = 14f; setTypeface(typeface, Typeface.BOLD)
-                setTextColor(if (i == 0) Color.WHITE else ink)
+                text = if (fetchable != null) "⟳  Update ${updating.title} now" else "⟳  Update ${updating.title}"
+                textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#0f0e13"))
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(accent) }
+                setOnClickListener {
+                    if (fetchable != null) { dialog.dismiss(); fetchGame(g, fetchable.second, updating) }
+                    else startDownload(g, links.first().second, updating)
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+            page.addView(TextView(this).apply {
+                text = (if (fetchable != null) "FanDex downloads the new version and puts it in place. " else "This game's download is on a site FanDex can't fetch from, so it opens in your browser. Once it's downloaded, FanDex puts it in place. ") +
+                    "Your saves are kept, and backed up first. FanDex Plus feature, free while Plus is being built."
+                textSize = 12f; setTextColor(soft); setPadding(0, dp(8), 0, 0)
+            })
+        }
+        page.addView(TextView(this).apply { text = "DOWNLOAD"; textSize = 11f; letterSpacing = 0.14f; setTextColor(soft); setPadding(0, dp(18), 0, dp(6)) })
+        links.forEachIndexed { i, (label, url) ->
+            val inApp = Downloader.canFetch(url)
+            page.addView(TextView(this).apply {
+                text = (if (inApp) "⤓  " else "↗  ") + label
+                textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (i == 0 && updating == null) Color.WHITE else ink)
                 setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = if (i == 0) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) } else glass(14)
-                setOnClickListener { startDownload(g, url) }
+                background = if (i == 0 && updating == null) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) } else glass(14)
+                setOnClickListener { if (inApp) { dialog.dismiss(); fetchGame(g, url, null) } else startDownload(g, url) }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         }
         page.addView(TextView(this).apply {
-            text = "Downloads come from the developer. When the file lands in your Downloads, FanDex offers to add it to My games."
+            text = "⤓ downloads straight into FanDex. ↗ opens the developer's page in your browser: when the file lands in your Downloads, FanDex offers to add it."
             textSize = 12f; setTextColor(soft); setPadding(0, dp(12), 0, 0)
         })
         if (g.link.isNotBlank()) page.addView(TextView(this).apply {
@@ -562,8 +755,9 @@ class MainActivity : AppCompatActivity() {
 
     // ---- Picking up a downloaded game ----
 
-    private fun startDownload(g: CatGame, url: String) {
+    private fun startDownload(g: CatGame, url: String, updating: Game? = null) {
         settings.edit().putString("pendingGame", g.id).putString("pendingName", g.name)
+            .putString("pendingUpdate", updating?.id)
             .putLong("pendingSince", System.currentTimeMillis()).apply()
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { Toast.makeText(this, "No browser found to open the download.", Toast.LENGTH_LONG).show() }
@@ -582,6 +776,15 @@ class MainActivity : AppCompatActivity() {
         }?.maxByOrNull { it.lastModified() } ?: return
         settings.edit().remove("pendingSince").apply()
         val isZip = found.name.endsWith(".zip", true)
+        val upd = settings.getString("pendingUpdate", null)?.let { id -> games.firstOrNull { it.id == id } }
+        if (upd != null && isZip) {
+            AlertDialog.Builder(this)
+                .setTitle("Update ${upd.title}?")
+                .setMessage("FanDex found ${found.name} in your Downloads. Put it in place of the old version? Your saves are kept.")
+                .setPositiveButton("Update") { _, _ -> applyUpdate(upd, found, deleteAfter = false) }
+                .setNegativeButton("Not now", null).show()
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle("Add $name to My games?")
             .setMessage(if (isZip) "FanDex found ${found.name} in your Downloads." else "FanDex found ${found.name} in your Downloads. FanDex can't open .rar files yet: unpack it with a file manager, then use Add game folder.")
@@ -697,7 +900,7 @@ class MainActivity : AppCompatActivity() {
         })
         val upd = updateFor(g)
         when {
-            upd != null -> text.addView(badge("Update available" + (upd.ver.takeIf { it.isNotBlank() }?.let { " · v$it" } ?: ""), true) { showGamePage(upd) },
+            upd != null -> text.addView(badge("Update available" + (upd.ver.takeIf { it.isNotBlank() }?.let { " · v$it" } ?: ""), true) { showGamePage(upd, g) },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
             g.catalogId == null && !g.own && catalogForBadges.isNotEmpty() -> text.addView(badge("Not in the catalog · Suggest it", false) { suggest(g) },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
@@ -844,7 +1047,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---- Adding a .zip: unpacked into FanDex's own storage ----
 
-    private fun addZip(uri: Uri) {
+    private fun addZip(uri: Uri, deleteAfter: File? = null) {
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
         val label = TextView(this).apply { text = "Unpacking…"; setPadding(0, 0, 0, dp(10)) }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(20), dp(24), dp(8)); addView(label); addView(bar) }
@@ -867,6 +1070,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             dlg.dismiss()
+            deleteAfter?.delete()
             result.onFailure {
                 dest.deleteRecursively()
                 AlertDialog.Builder(this@MainActivity).setTitle("Couldn't add this file")
