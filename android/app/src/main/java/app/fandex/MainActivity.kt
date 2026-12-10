@@ -36,6 +36,10 @@ import java.util.zip.ZipInputStream
 class MainActivity : AppCompatActivity() {
 
     private lateinit var list: GridView
+    private lateinit var tabMine: TextView
+    private lateinit var tabBrowse: TextView
+    private lateinit var mineView: View
+    private lateinit var browseView: View
     private val settings by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
     private var iconFor: Game? = null
     private val pickIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -126,7 +130,20 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { settings.edit().putBoolean("grid", !settings.getBoolean("grid", false)).apply(); label(); refresh() }
         })
         root.addView(head)
-        root.addView(TextView(this).apply {
+        // Tabs: My games and Browse (the website's catalog).
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, 0) }
+        fun tab(label: String) = TextView(this).apply {
+            text = label; textSize = 14f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+        }
+        tabMine = tab("My games"); tabBrowse = tab("Browse")
+        tabs.addView(tabMine, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
+        tabs.addView(tabBrowse, LinearLayout.LayoutParams(0, dp(40), 1f))
+        tabMine.setOnClickListener { showTab(false) }
+        tabBrowse.setOnClickListener { showTab(true) }
+        root.addView(tabs)
+        val mine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mineView = mine
+        mine.addView(TextView(this).apply {
             text = "MY GAMES"
             textSize = 12f
             letterSpacing = 0.18f
@@ -147,7 +164,7 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(10) })
         buttons.addView(button("Add .zip", false) { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
             LinearLayout.LayoutParams(0, dp(50), 1f))
-        root.addView(buttons)
+        mine.addView(buttons)
 
         // Performance mode, for every game (also in the in-game menu).
         val perfRow = LinearLayout(this).apply {
@@ -166,7 +183,7 @@ class MainActivity : AppCompatActivity() {
             trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.argb(115, 63, 194, 168), Color.argb(60, 255, 255, 255)))
             setOnCheckedChangeListener { _, on -> settings.edit().putBoolean("perf", on).apply() }
         })
-        root.addView(perfRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        mine.addView(perfRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
         empty = TextView(this).apply {
             text = "No games yet. Add the folder of a game you downloaded (the one with Game.ini in it), or its .zip file."
@@ -174,7 +191,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 15f
             setPadding(0, dp(24), 0, 0)
         }
-        root.addView(empty)
+        mine.addView(empty)
         list = GridView(this).apply {
             verticalSpacing = dp(8)
             horizontalSpacing = dp(10)
@@ -182,7 +199,11 @@ class MainActivity : AppCompatActivity() {
             clipToPadding = false
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
         }
-        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        mine.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(mine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        browseView = buildBrowse()
+        root.addView(browseView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        showTab(settings.getBoolean("browseTab", false))
         setContentView(root)
 
         list.setOnItemClickListener { _, _, pos, _ -> play(games[pos]) }
@@ -194,6 +215,7 @@ class MainActivity : AppCompatActivity() {
         refresh()
         CrashReport.showIfAny(this)
         offerRestoreOrBackUp()
+        checkPendingDownload()
     }
 
     // After a reinstall: bring back saves, games and settings. Otherwise keep
@@ -235,6 +257,222 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (games.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) { Backup.backup(this@MainActivity) }
+    }
+
+    // ---- Browse: the website's catalog ----
+
+    private var catalog: List<CatGame> = emptyList()
+    private var query = ""
+    private val filters = HashSet<String>()
+    private lateinit var browseGrid: GridView
+    private lateinit var browseNote: TextView
+
+    private fun showTab(browse: Boolean) {
+        settings.edit().putBoolean("browseTab", browse).apply()
+        mineView.visibility = if (browse) View.GONE else View.VISIBLE
+        browseView.visibility = if (browse) View.VISIBLE else View.GONE
+        for ((t, on) in listOf(tabMine to !browse, tabBrowse to browse)) {
+            t.setTextColor(if (on) Color.WHITE else soft)
+            t.background = if (on) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) } else glass(14)
+        }
+        if (browse && catalog.isEmpty()) loadCatalog()
+    }
+
+    private fun loadCatalog() {
+        catalog = Catalog.cached(this)
+        showCatalog()
+        lifecycleScope.launch {
+            val fresh = withContext(Dispatchers.IO) { Catalog.fetch(this@MainActivity) }
+            if (fresh != null) { catalog = fresh; showCatalog() }
+            else if (catalog.isEmpty()) browseNote.text = "Couldn't reach the FanDex website. Check your internet connection, then switch tabs to try again."
+        }
+    }
+
+    private fun buildBrowse(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
+        box.addView(android.widget.EditText(this).apply {
+            hint = "Search games"
+            setHintTextColor(soft)
+            setTextColor(ink)
+            textSize = 14f
+            isSingleLine = true
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(panelColor); setStroke(dp(1), lineColor) }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(e: android.text.Editable?) { query = e.toString().trim().lowercase(); showCatalog() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        })
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        for ((key, label) in listOf("tested" to "Tested", "plays" to "Plays in FanDex", "complete" to "Complete", "recent" to "Recently updated")) {
+            chips.addView(TextView(this).apply {
+                text = label; textSize = 12f
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                fun paint() {
+                    val on = key in filters
+                    setTextColor(if (on) Color.parseColor("#8fe3d2") else soft)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        if (on) setColor(Color.parseColor("#11302b")) else { setColor(Color.TRANSPARENT); setStroke(dp(1), lineColor) }
+                    }
+                }
+                paint()
+                setOnClickListener { if (!filters.add(key)) filters.remove(key); paint(); showCatalog() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+        }
+        box.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
+        browseNote = TextView(this).apply { setTextColor(soft); textSize = 13f; setPadding(dp(2), dp(10), 0, 0) }
+        box.addView(browseNote)
+        browseGrid = GridView(this).apply {
+            numColumns = GridView.AUTO_FIT
+            columnWidth = dp(150)
+            verticalSpacing = dp(8)
+            horizontalSpacing = dp(8)
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
+            setPadding(0, dp(8), 0, 0)
+            clipToPadding = false
+        }
+        box.addView(browseGrid, LinearLayout.LayoutParams(-1, 0, 1f))
+        return box
+    }
+
+    private fun showCatalog() {
+        if (!::browseGrid.isInitialized) return
+        val recent = java.time.LocalDate.now().minusDays(60).toString()
+        val shown = catalog.filter { g ->
+            (query.isEmpty() || g.name.lowercase().contains(query) || g.by.lowercase().contains(query)) &&
+                ("tested" !in filters || g.tested?.first == "works") &&
+                ("plays" !in filters || g.plays) &&
+                ("complete" !in filters || g.status == "Complete") &&
+                ("recent" !in filters || (g.upd ?: "") >= recent)
+        }.sortedWith(compareByDescending<CatGame> { it.tested?.first == "works" }.thenByDescending { it.upd ?: "" })
+        browseNote.text = if (catalog.isEmpty()) "Loading games…" else "${shown.size} games"
+        browseGrid.adapter = object : BaseAdapter() {
+            override fun getCount() = shown.size
+            override fun getItem(p: Int) = shown[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(p: Int, convert: View?, parent: ViewGroup): View = catCard(shown[p])
+        }
+        browseGrid.setOnItemClickListener { _, _, pos, _ -> showGamePage(shown[pos]) }
+    }
+
+    // A picture from the website, or the coloured initials card while it loads.
+    private fun catPicture(g: CatGame, w: Int, h: Int, textSize: Float): View {
+        val frame = FrameLayout(this).apply { layoutParams = LinearLayout.LayoutParams(w, h) }
+        frame.addView(picture(Game(g.id, g.name, "", false), -1, -1, textSize), FrameLayout.LayoutParams(-1, -1))
+        val url = g.cover ?: return frame
+        val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.TRANSPARENT) }
+        }
+        frame.addView(img, FrameLayout.LayoutParams(-1, -1))
+        val now = Catalog.coverNow(url)
+        if (now != null) img.setImageBitmap(now)
+        else lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) { Catalog.cover(this@MainActivity, url) }
+            if (bmp != null) img.setImageBitmap(bmp)
+        }
+        return frame
+    }
+
+    private fun catCard(g: CatGame): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(10)); background = glass(16) }
+        box.addView(catPicture(g, -1, dp(92), 24f))
+        box.addView(TextView(this).apply {
+            text = g.name.replace(Regex("^Pokémon\\s+"), ""); textSize = 13f; setTypeface(typeface, Typeface.BOLD); maxLines = 2
+            setTextColor(ink); setPadding(dp(4), dp(8), dp(4), 0)
+        })
+        box.addView(TextView(this).apply {
+            val ok = g.tested?.first == "works"
+            text = if (ok) "✓ Tested" else g.upd?.let { "Updated " + it } ?: g.status
+            textSize = 11f
+            setTextColor(if (ok) Color.parseColor("#8fe3d2") else soft)
+            setPadding(dp(4), dp(2), dp(4), 0)
+        })
+        return box
+    }
+
+    private fun showGamePage(g: CatGame) {
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(24)) }
+        page.addView(TextView(this).apply {
+            text = "‹  Browse"; textSize = 14f; setTextColor(soft); setPadding(0, 0, 0, dp(10))
+            setOnClickListener { dialog.dismiss() }
+        })
+        page.addView(catPicture(g, -1, dp(170), 34f))
+        page.addView(TextView(this).apply { text = g.name; textSize = 22f; setTypeface(typeface, Typeface.BOLD); setTextColor(ink); setPadding(0, dp(14), 0, 0) })
+        page.addView(TextView(this).apply { text = listOf("by " + g.by, g.engine).filter { it.isNotBlank() }.joinToString(" · "); textSize = 13f; setTextColor(soft) })
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+        fun chip(t: String, good: Boolean = false) = chips.addView(TextView(this).apply {
+            text = t; textSize = 12f; setPadding(dp(12), dp(5), dp(12), dp(5))
+            setTextColor(if (good) Color.parseColor("#8fe3d2") else soft)
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); if (good) setColor(Color.parseColor("#11302b")) else { setColor(Color.TRANSPARENT); setStroke(dp(1), lineColor) } }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+        if (g.tested?.first == "works") chip("✓ Tested in FanDex", true)
+        if (g.status.isNotBlank()) chip(g.status)
+        chip(listOfNotNull(g.ver.takeIf { it.isNotBlank() }?.let { "v$it" }, g.upd).joinToString(" · ").ifEmpty { "Version not listed" })
+        page.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
+        page.addView(TextView(this).apply { text = g.blurb; textSize = 15f; setTextColor(Color.parseColor("#d9d5e0")); setLineSpacing(0f, 1.25f); setPadding(0, dp(12), 0, 0) })
+        g.tested?.second?.takeIf { it.isNotBlank() }?.let { note ->
+            page.addView(TextView(this).apply { text = note; textSize = 13f; setTextColor(soft); setPadding(0, dp(8), 0, 0) })
+        }
+        if (!g.plays) page.addView(TextView(this).apply {
+            text = "This game isn't made with Pokémon Essentials, so it doesn't play in FanDex yet."
+            textSize = 13f; setTextColor(Color.parseColor("#f0b35a")); setPadding(0, dp(10), 0, 0)
+        })
+        page.addView(TextView(this).apply { text = "DOWNLOAD"; textSize = 11f; letterSpacing = 0.14f; setTextColor(soft); setPadding(0, dp(18), 0, dp(6)) })
+        val links = if (g.dl.isNotEmpty()) g.dl else listOf("Game page (${g.src})" to g.link)
+        links.forEachIndexed { i, (label, url) ->
+            page.addView(TextView(this).apply {
+                text = "⤓  $label"; textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (i == 0) Color.WHITE else ink)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = if (i == 0) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) } else glass(14)
+                setOnClickListener { startDownload(g, url) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        page.addView(TextView(this).apply {
+            text = "Downloads come from the developer. When the file lands in your Downloads, FanDex offers to add it to My games."
+            textSize = 12f; setTextColor(soft); setPadding(0, dp(12), 0, 0)
+        })
+        if (g.link.isNotBlank()) page.addView(TextView(this).apply {
+            text = "More about this game on ${g.src} ›"; textSize = 13f; setTextColor(accent); setPadding(0, dp(12), 0, 0)
+            setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(g.link))) } }
+        })
+        val scroll = android.widget.ScrollView(this).apply { background = backdrop(); addView(page) }
+        dialog.setContentView(scroll)
+        dialog.show()
+    }
+
+    // ---- Picking up a downloaded game ----
+
+    private fun startDownload(g: CatGame, url: String) {
+        settings.edit().putString("pendingGame", g.id).putString("pendingName", g.name)
+            .putLong("pendingSince", System.currentTimeMillis()).apply()
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { Toast.makeText(this, "No browser found to open the download.", Toast.LENGTH_LONG).show() }
+    }
+
+    // After a download from Browse: look in Downloads for a new .zip or .rar.
+    private fun checkPendingDownload() {
+        val since = settings.getLong("pendingSince", 0)
+        val name = settings.getString("pendingName", null) ?: return
+        if (since == 0L || System.currentTimeMillis() - since > 6 * 3600_000L) return
+        if (!Backup.hasAccess()) return
+        val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val found = dl.listFiles()?.filter {
+            it.isFile && it.lastModified() >= since - 60_000 && !it.name.endsWith(".crdownload") && !it.name.endsWith(".part") &&
+                Regex("\\.(zip|rar)$", RegexOption.IGNORE_CASE).containsMatchIn(it.name)
+        }?.maxByOrNull { it.lastModified() } ?: return
+        settings.edit().remove("pendingSince").apply()
+        val isZip = found.name.endsWith(".zip", true)
+        AlertDialog.Builder(this)
+            .setTitle("Add $name to My games?")
+            .setMessage(if (isZip) "FanDex found ${found.name} in your Downloads." else "FanDex found ${found.name} in your Downloads. FanDex can't open .rar files yet: unpack it with a file manager, then use Add game folder.")
+            .setPositiveButton(if (isZip) "Add" else "OK") { _, _ -> if (isZip) { showTab(false); addZip(Uri.fromFile(found)) } }
+            .setNegativeButton(if (isZip) "Not now" else "Close", null).show()
     }
 
     // ---- Game pictures ----

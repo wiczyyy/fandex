@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && cat coi-guard.js node_modules/coi-serviceworker/coi-serviceworker.min.js > dist/coi-serviceworker.min.js",
+    "build": "tsc && vite build && cat coi-guard.js node_modules/coi-serviceworker/coi-serviceworker.min.js > dist/coi-serviceworker.min.js && node scripts/catalog.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
