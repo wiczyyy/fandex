@@ -167,6 +167,7 @@ button,input,select{font:inherit;color:inherit}
   <button class="reset" id="reset">Clear all filters</button>
  </aside>
  <div>
+  <section class="shelf" id="shelf" aria-labelledby="shelfT"></section>
   <div class="top"><h2 id="ttl">All games</h2><div class="meta"><button class="btn mobf" id="mobf" aria-expanded="false">Filters</button><span id="count"></span>
    <div class="sortw"><button class="tbtn" id="sortBtn" aria-haspopup="listbox" aria-expanded="false"><span id="sortLbl">Featured</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="smenu" id="sortMenu" role="listbox" aria-label="Sort games" hidden></div></div>
@@ -249,6 +250,11 @@ dd{margin:0;font-weight:500;font-size:15px}
 .cv.ct{object-fit:contain;background:#16141c;padding:8%;box-sizing:border-box;image-rendering:auto}
 .credit{font-size:12.5px;color:var(--soft);margin:10px 0 0}.credit a{color:inherit}
 .shots:empty{display:none}.shots{display:flex;gap:8px;overflow-x:auto;margin:0 0 14px}.shots img{height:130px;border-radius:8px;flex:none}
+.shelf{margin:0 0 30px}.shelf[hidden]{display:none}
+.shead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}.shead h2{margin:0}
+.shelf h3{font-size:15px;margin:16px 0 10px}.shelf h3 small{font-weight:400;color:var(--soft);margin-left:6px}
+.srow{display:grid;grid-auto-flow:column;grid-auto-columns:210px;gap:14px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x mandatory}.srow>.tile{scroll-snap-align:start}
+.tchip{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;margin:0 0 8px;background:#e6f4ec;color:#16703f}.tchip.issues{background:#fdf0e1;color:#8a4b08}
 .dt{display:block;font-size:12.5px;color:var(--soft);margin:-4px 0 8px}
 </style>
 <div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="sname"><div class="sheet" id="sheet"></div></div>
@@ -320,13 +326,20 @@ const GAMES=[
  R("gadir-deluxe","Pokémon Gadir Deluxe","PKMario and AlekZ",S,"Complete","1.0","2025-12",["Windows","Android"],["Fakemon"],"1,078 Pokémon including 80+ new ones, Pokémon Linking and a roguelike mode.",null,"Discord only",{region:"Gadir",lang:"English, Portuguese"}),
  R("eon-guardians","Pokémon Eon Guardians","NikDie",S+" v21.1","Complete","2.0.9",null,["Windows"],["Randomizer"],"Gen 1 to 4, 50+ side quests and optional randomizer and Nuzlocke modes.","https://www.pokecommunity.com/threads/527913/",PC,{region:"Terre"}),
  R("keishou","Pokémon Keishou","OkunoShio",S+" v20.1","Complete","2.05.1",null,["Windows"],["Fakemon"],"Kyujitsu Island, a region inspired by Japan, with original Pokémon.","https://eeveeexpo.com/threads/7477/",EE,{region:"Kyujitsu Island"}),
- R("realidea","Pokémon Realidea System","PhionGames",S,"Complete","4.1",null,["Windows"],["Fakemon"],"A complete game from PhionGames with original starter Pokémon.","https://phiongames.blogspot.com/",OF,{lang:"Spanish, English"})
+ R("realidea","Pokémon Realidea System","PhionGames",S,"Complete","4.1",null,["Windows"],["Fakemon"],"A complete game from PhionGames with original starter Pokémon.","https://phiongames.blogspot.com/",OF,{lang:"Spanish, English"}),
+ R("showdown","Pokémon Showdown","Zarel and the Showdown team","Web","Playable","Live, updates often",null,["Web"],["Online","Battle sim"],"The fan-made battle simulator: build any team and battle people on ladders and in tournaments.","https://play.pokemonshowdown.com/",OF),
+ R("pokeclicker","PokéClicker","PokéClicker team","Web","Playable","Live, updates often",null,["Web","Windows"],["Idle"],"An idle game: catch Pokémon, beat gym leaders and watch the numbers grow. Saves in your browser.","https://www.pokeclicker.com/",OF),
+ R("pokemon-fight","Pokémon Fight","Not named","Web","Playable","Live",null,["Web"],["3D","Online"],"A 3D fan game: explore Kanto, catch all 152 and control Pokémon in real-time battles. Google sign-in needed.","https://www.pokemonfight.com/",OF,{region:"Kanto"}),
+ R("dusk-reborn","Pokémon Dusk Reborn","Ziddle","Web","Playable","Rebirth update",null,["Web"],["Online","MMO"],"A free online Pokémon RPG in the browser: catch, train, trade and battle with other players.","https://pkmnreborn.com/",OF),
+ R("deluxe-worlds","Deluxe Worlds","PLL Studios","Web","Playable","Live",null,["Web","Windows","Mac","Linux"],["Online","MMO"],"A browser MMORPG with real-time duels and a ranked Master League. Optional desktop client.","https://deluxeworlds.com",OF),
+ R("fan-dungeon","Fan Dungeon: A Day in the Life of Team Tomorrow!","RambleRamble","Web","Complete","1.1","2020-11-20",["Web","Windows"],["Mystery Dungeon","Short"],"A short Mystery Dungeon visual novel with an original story. Plays in the browser on itch.io.","https://furriesmakinggames.itch.io/fan-dungeon-1",OF),
+ R("web-mystery-dungeon","Web Mystery Dungeon","FrequentGamer","Web","Playable","Prototype",null,["Web"],["Mystery Dungeon","Roguelite"],"An unfinished browser take on Mystery Dungeon: random dungeons, recruiting and rescue jobs.","https://frequentgamer.itch.io/pmdweb",OF)
 ];
 
 const DL={"hero-legacy": [["Windows", "https://www.mediafire.com/file/d3q323i71qbm49t/Pokemon_Hero_Legacy_3.1a.zip/file"], ["Mac", "https://mega.nz/file/0YoknRzJ#Zsj2hpa06BxFPU2s70MxqIyNdwJjJRY7zZP6tcTUl6M"], ["Android (JoiPlay)", "https://www.mediafire.com/file/le2nst4og12ylg6/Pokemon_Hero_Legacy_3.1a_Joiplay.zip/file"], ["Challenge Version, Windows", "https://mega.nz/file/JRxhAAAI#Wq7OQyqWcQjYkgj3CY3kzMu2v9fqBFhLcrxAy6Os6S0"]], "survivor-burst": [["Windows launcher (.zip)", "https://www.mediafire.com/file/6ayypke83heil5k/Rotom_Launcher.zip/file"], ["Mac, Linux, mobile", "https://www.mediafire.com/folder/gzcce7ug9gy8s/Pok%C3%A9mon+Survivor+Burst+Alternative"]], "eternal-emerald": [["Game (.zip)", "https://www.mediafire.com/file/f8efuedla1zuub1/Pokemon_Eternal_Emerald_Complete_v.2.4.2.zip/file"]], "plague-heart": [["Game (.rar)", "https://www.mediafire.com/file/28ogwtz5z55pfqv/Pokemon_Plague_Heart_v1.05.rar/file"]], "hydro-bliss": [["Google Drive folder", "https://drive.google.com/drive/folders/1lyIh3qykVsYeDdLqZHJHCTbptQv71wIl?usp=drive_link"], ["MEGA folder", "https://mega.nz/folder/WIVjjAjI#fJ-d_P5dBzaaoO91QCDOfg"]], "dark-rising": [["Game (.zip)", "https://www.mediafire.com/file/vbmkjszd5a8b9ba/Pok%25C3%25A9mon_Dark_Rising_Remake_Complete_v1.3.3.zip/file"]], "solar-eclipse": [["Google Drive", "https://drive.google.com/file/d/13DQ35X6CPOjdwxUTI-1MK2SratK-EvVq/view?usp=sharing"], ["Dropbox", "https://www.dropbox.com/scl/fi/lo5rkmhfuly9r4eiym2gl/Solar-Eclipse-v1.12.1.zip?rlkey=6fbv78dhzppp8crl6h7cidbe0&st=5w3mkdm9&dl=0"]], "necrozma-rising": [["Game (.rar)", "https://www.mediafire.com/file/xttchytmz5etf1z/Pokemon+Necrozma+Rising+V1.0.2.rar/file"]], "farmville": [["Game", "https://drive.google.com/file/d/1QgNcFBS27trO5lQfLiFwV2aUL1bCb5f8/view?usp=sharing"]], "sunday": [["GitHub (use Code, then Download ZIP)", "https://github.com/soft-shade/Pokemon-Sunday"]], "resolute": [["Game (.zip)", "https://mega.nz/file/vGpVkRRb#EiLZpLfRx_rANUmh_RFk2sfXI-WWcuw0dbima0xktDY"]], "tempered": [["Game (.zip)", "https://www.mediafire.com/file/p9wdi7n51j5ms0v/Tempered_Expectations.zip/file"]], "paradise": [["Game (.rar)", "https://www.mediafire.com/file/l73ws83tu5qiefy/Pokemon_-_Paradise%2527s_Illusion_v1.0.6.rar/file"]], "megatournament": [["Game (.zip)", "https://www.mediafire.com/file/6degmeqmqohuou1/Mega_Tournament.zip/file"]], "scorpio": [["MEGA folder", "https://mega.nz/folder/cMlCyYaD#qXr6ghS5W3YHvwdWjqF8nw"]], "lethalmon": [["Windows, latest", "https://api.lethalmon-fangame.com/api/v1/downloads/windows/latest/file"]], "cryptids": [["Game (.zip)", "https://www.mediafire.com/file/fcw54ut72jq46ci/Pokemon_Essentials_Cryptids_-_Release_2.1.2.zip/file"]], "vanguard": [["Official download page", "https://ayreii.wixsite.com/projectvanguard/download"]], "sharp-smooth": [["Game", "https://drive.google.com/file/d/1Fq_lXthCEgnHWck6Q9S78cTfxXKnuPmO/view"]], "kiki-bouba": [["Both versions (folder)", "https://drive.google.com/drive/folders/10CsKZoexTegDeHWv92ZL6M68xIQvJ6_X?usp=sharing"]], "unchained": [["Game", "https://drive.google.com/file/d/1U2U6zwz0_CORQ6ZFfv-Asb1NaizCMas6/view?usp=sharing"]], "plasma": [["Windows folder", "https://www.mediafire.com/folder/0pmpll9smeiuu/Pokemon_Plasma_Windows"]], "adventure": [["Game", "https://drive.google.com/file/d/1dm2HOijk760ElEI03ZfQdlOL5gl8cunY/view?usp=sharing"]], "plastic-pyrite": [["Game", "https://drive.google.com/file/d/1ePIGg1oI_3kgSP4vwlO9MCeNqrDuNFo6/"]], "citrus-orange": [["Game (Proton Drive)", "https://drive.proton.me/urls/3ND2C2HHMW#MI6epgipq6Fr"]], "repudiation": [["Dropbox", "https://www.dropbox.com/scl/fi/mlagexigie8yi75l8qm1v/Repudiation.zip?rlkey=foz0xme4y0gna6o2h7vydi33n&st=vvdi6dee&dl=0"], ["MediaFire", "https://www.mediafire.com/file/259tk01xfuyzz26/Repudiation.zip/file"]], "miragea": [["Game", "https://drive.google.com/file/d/1rDCLM9Ofph3ggNyakL8pgj_J8KKSoQnN/view?usp=drive_link"]], "conviction": [["MediaFire (.zip)", "https://www.mediafire.com/file/0cjxbj2u26c5dry/Pokemon_Conviction_v1.1.2.zip/file"], ["MEGA", "https://mega.nz/file/oVFgRajR#uNT1Olk6Pm3b7W5iPU3vTE1PNMRoox3jgOqaAzeav7g"]], "lost-world": [["Beta 1", "https://www.mediafire.com/file/whe8113wd6kjvyn/"]], "chaos-origins": [["Game", "https://drive.google.com/file/d/1qwmS_fzITNIxfO_FwvejeTr6rEQiTbv3/view?usp=sharing"]], "extreme-epsilon": [["Game (.zip)", "https://www.mediafire.com/file/f8zobdgvclitq86/Pokemon-Extreme-Epsilon.zip/file"]], "compact": [["Official site", "https://sites.google.com/view/compact-fangame/home"]], "fire-ash": [["Full game, MEGA", "https://mega.nz/file/F2QV2aSR#lRU_hYarsqe5ehE7YpkkNV3oSJAVzOPNAxsDzmVy00A"], ["Full game, Google Drive", "https://drive.google.com/file/d/1SYyhsfPQLyeSCDZd1tnNOqzunGLEafwu/view?usp=drive_link"]], "alden": [["Game", "https://drive.google.com/file/d/1reuOYRpCZ5sgP6A79hk3BcIwWu9gJHJU/view?usp=sharing"]], "xenoverse": [["Official site (WeedleTeam)", "https://www.weedleteam.com/wp/"]], "insurgence": [["Windows (.zip)", "https://p-insurgence.com/releases/2.0.1/PokemonInsurgence-2.0.1-windows-x86_64.zip"], ["Mac", "https://p-insurgence.com/releases/2.0.1/PokemonInsurgence-2.0.1-macos-universal.zip"], ["Linux", "https://p-insurgence.com/releases/2.0.1/PokemonInsurgence-2.0.1-linux-x86_64.AppImage"]]};
 const VER={"hero-legacy": "3.1 (Challenge 1.0.1)", "eternal-emerald": "2.4.2", "plague-heart": "1.0.5", "hydro-bliss": "3.1.27", "dark-rising": "1.3.3", "solar-eclipse": "1.12.1", "necrozma-rising": "1.0.2", "farmville": "1.0.0", "resolute": "1.1.2", "tempered": "1", "paradise": "1.0.6", "megatournament": "1.0", "scorpio": "1.2.1", "lethalmon": "1.3.9", "cryptids": "2.1.2", "sharp-smooth": "0.1.3", "kiki-bouba": "0.4", "adventure": "2.4.0", "plastic-pyrite": "1.74.17", "repudiation": "2.5.6", "miragea": "Nov 2026 update", "conviction": "1.1.2 (Chapters 1 to 4)", "lost-world": "1.0.9", "xenoverse": "1.4.0", "insurgence": "2.0.1", "snowlight": "Download unavailable", "keishou": "2.06.2", "soulstones-2": "2.05", "eon-guardians": "2.0.18"};
 const UPD={"miragea": "2026-11-04", "citrus-orange": "2026-11-25", "cryptids": "2026-12-02", "hero-legacy": "2026-10-28", "eternal-emerald": "2026-09-25", "plague-heart": "2026-05-07", "hydro-bliss": "2026-09-09", "dark-rising": "2026-10-04", "solar-eclipse": "2026-12-02", "necrozma-rising": "2026-10-30", "farmville": "2022-06-14", "sunday": "2026-10-30", "resolute": "2026-07-22", "tempered": "2026-09-06", "paradise": "2026-08-17", "snowlight": "2026-06-22", "megatournament": "2026-11-17", "scorpio": "2026-10-15", "lethalmon": "2026-07-18", "vanguard": "2026-10-07", "sharp-smooth": "2026-11-24", "kiki-bouba": "2026-11-29", "unchained": "2026-11-15", "plasma": "2026-09-07", "adventure": "2026-07-06", "plastic-pyrite": "2026-10-09", "repudiation": "2026-03-15", "conviction": "2026-09-17", "lost-world": "2026-07-03", "chaos-origins": "2026-11-16", "extreme-epsilon": "2026-01-20", "compact": "2026-11-15", "fire-ash": "2026-08-08", "alden": "2025-11-06", "awakening": "2025-04-16", "flux": "2025-12-21", "xenoverse": "2022-05-19", "hollow-woods": "2026-08-20", "soulstones-2": "2026-09-23", "eon-guardians": "2025-07-30", "otherside": "2026-10-31", "gs-vitro": "2026-10-30", "reborn": "2022-05-20"};
-const REL={"reborn": "2012-09-29", "rejuvenation": "2014-08-15", "uranium": "2016-08-06", "infinite-fusion": "2015", "hero-legacy": "2025-10-12p", "survivor-burst": "2026-08-23p", "eternal-emerald": "2022-03-10p", "plague-heart": "2025-08-30p", "hydro-bliss": "2025-09-26p", "dark-rising": "2026-08-05", "solar-eclipse": "2026-04-24", "necrozma-rising": "2026-09-15p", "farmville": "2022-06-13p", "sunday": "2019-04-22", "resolute": "2026-07-06p", "tempered": "2026-08-04p", "paradise": "2026-08-11p", "snowlight": "2025-12-26p", "megatournament": "2026-11-11p", "scorpio": "2026-08-16", "lethalmon": "2026-05-20", "cryptids": "2026-09-28p", "vanguard": "2020-11-30p", "sharp-smooth": "2025-02-24p", "kiki-bouba": "2026-04-21p", "unchained": "2026-10-31", "plasma": "2024-10-15", "adventure": "2026-04-12p", "plastic-pyrite": "2026-07-01p", "citrus-orange": "2025-11-03", "repudiation": "2025-04-26p", "miragea": "2025-05-10p", "conviction": "2026-05-23p", "lost-world": "2025-02-23p", "chaos-origins": "2025-08-09", "extreme-epsilon": "2026-01-19p", "compact": "2026-11-15", "fire-ash": "2026-05-09p", "alden": "2024-06-11p", "xenoverse": "2021-02-10p", "flux": "2021-08-07p", "awakening": "2025-04-16", "keishou": "2023-11-09p", "hollow-woods": "2024-01-21p", "soulstones-2": "2023-09-19p", "eon-guardians": "2024-04-15p", "chaos-vesita": "2023-02-17", "anil": "2023-03-23", "gadir-deluxe": "2025-12-12", "nova": "2026-06-20"};
+const REL={"reborn": "2012-09-29", "rejuvenation": "2014-08-15", "uranium": "2016-08-06", "infinite-fusion": "2015", "hero-legacy": "2025-10-12p", "survivor-burst": "2026-08-23p", "eternal-emerald": "2022-03-10p", "plague-heart": "2025-08-30p", "hydro-bliss": "2025-09-26p", "dark-rising": "2026-08-05", "solar-eclipse": "2026-04-24", "necrozma-rising": "2026-09-15p", "farmville": "2022-06-13p", "sunday": "2019-04-22", "resolute": "2026-07-06p", "tempered": "2026-08-04p", "paradise": "2026-08-11p", "snowlight": "2025-12-26p", "megatournament": "2026-11-11p", "scorpio": "2026-08-16", "lethalmon": "2026-05-20", "cryptids": "2026-09-28p", "vanguard": "2020-11-30p", "sharp-smooth": "2025-02-24p", "kiki-bouba": "2026-04-21p", "unchained": "2026-10-31", "plasma": "2024-10-15", "adventure": "2026-04-12p", "plastic-pyrite": "2026-07-01p", "citrus-orange": "2025-11-03", "repudiation": "2025-04-26p", "miragea": "2025-05-10p", "conviction": "2026-05-23p", "lost-world": "2025-02-23p", "chaos-origins": "2025-08-09", "extreme-epsilon": "2026-01-19p", "compact": "2026-11-15", "fire-ash": "2026-05-09p", "alden": "2024-06-11p", "xenoverse": "2021-02-10p", "flux": "2021-08-07p", "awakening": "2025-04-16", "keishou": "2023-11-09p", "hollow-woods": "2024-01-21p", "soulstones-2": "2023-09-19p", "eon-guardians": "2024-04-15p", "chaos-vesita": "2023-02-17", "anil": "2023-03-23", "gadir-deluxe": "2025-12-12", "nova": "2026-06-20", "showdown": "2011", "pokeclicker": "2016", "fan-dungeon": "2020-07-12"};
 for(const g of GAMES){if(DL[g.id])g.dl=DL[g.id];if(VER[g.id])g.ver=VER[g.id];if(UPD[g.id])g.upd=UPD[g.id];if(REL[g.id]){g.rel=REL[g.id].replace("p","");g.relPosted=REL[g.id].endsWith("p");}if(g.id==='insurgence'&&!g.plat.includes('Linux'))g.plat.push('Linux');if(g.id==='sunday')g.plat=['Windows','Mac','Linux','Android'];}
 const STATUS=["Complete","Playable"];
 const PLAT=["Windows","Mac","Linux","Android","Web"];
@@ -345,7 +358,11 @@ const st={q:"",status:new Set(),plat:new Set(),feat:new Set(),eng:new Set(),only
 const engOf=g=>/Essentials/.test(g.engine||"")?"Pokémon Essentials":(g.engine&&!/^not listed/i.test(g.engine)?g.engine:"Not listed");
 const ENG=[...new Set(GAMES.map(engOf))].sort((a,b)=>(b=="Pokémon Essentials")-(a=="Pokémon Essentials")||(a=="Not listed")-(b=="Not listed")||a.localeCompare(b));
 // The browser player runs Essentials (RPG Maker XP) games; Pokémon SDK is a different engine.
-const browserOk=g=>INSTANT.has(g.id)||/Essentials/.test(g.engine||"");
+const browserOk=g=>INSTANT.has(g.id)||g.engine=="Web"||/Essentials/.test(g.engine||"");
+// Games tried in the FanDex player. "works" or "issues", plus a short note.
+const TESTED={"miragea":["works","Plays well, with saves and widescreen. It's a big game, so the first start takes about 2 minutes."]};
+const testedOk=g=>!!(TESTED[g.id]&&TESTED[g.id][0]=="works");
+const testChip=g=>g.engine=="Web"?"":TESTED[g.id]?`<span class="tchip ${TESTED[g.id][0]}">${TESTED[g.id][0]=="works"?"✓ Tested in FanDex":"Known issues"}</span>`:"";
 const ORDER=new Map(GAMES.map((g,i)=>[g.id,i]));
 // Sorts FanDex has real data for (no fake download counts).
 const SORTS=[
@@ -673,6 +690,22 @@ const ART={
 "anil": {
 "cover": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEh4M1KHw5L5SzY7uiQNlO20Jr81whyphenhyphen3Grc8Q52PSEbbOKuUC1YmC7fhs86zZApoe-j_R0kzWG7SkMQ8atPEEyOiJU_kewwtowqU51AZSXs4j_DJ9_gO_yOxvQsQLOsbNj9wxAb4ZL33UgBb0RUgBuzLqE6mOWOOClAKoJWL0_lTvmyZCEbqgZ8-Fz4Ry2_A/w1200-h630-p-k-no-nu/G9tDvQGW4AEMkl6.jpg",
 "shots": []
+},
+"showdown": {
+"cover": "https://play.pokemonshowdown.com/pokemonshowdownbeta.png",
+"shots": [],
+"fit": "contain"
+},
+"pokemon-fight": {
+"cover": "https://www.pokemonfight.com/site/ride-arcanine.jpg",
+"shots": [
+"https://www.pokemonfight.com/site/explore-pallet-town.webp",
+"https://www.pokemonfight.com/site/battle-mode-stages.webp"
+]
+},
+"dusk-reborn": {
+"cover": "https://pkmnreborn.com/images/og/black-forest-trainers.jpg",
+"shots": []
 }
 };
 const artUrl=(g,f)=>/^https?:/.test(f)?f:`./art/${g.id}/${f}`;
@@ -705,7 +738,7 @@ const match=g=>{
 };
 const tileHtml=g=>`<article class="tile" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
   <div class="plate">${plate(g)}<button class="fol" data-f="${g.id}" aria-pressed="${fol.has(g.id)}" aria-label="Follow ${esc(g.name)}">${star}</button></div>
-  <div class="tb"><h3>${esc(g.name)}</h3><span class="by">${esc(g.by)}</span><p>${esc(g.blurb)}</p>${dates(g)?`<span class="dt">${dates(g)}</span>`:""}
+  <div class="tb"><h3>${esc(g.name)}</h3><span class="by">${esc(g.by)}</span><p>${esc(g.blurb)}</p>${dates(g)?`<span class="dt">${dates(g)}</span>`:""}${testChip(g)}${testChip(g)}
   <div class="foot"><span class="st ${stc(g.status)}">${esc(g.status)}</span><span class="v">${INSTANT.has(g.id)?"Play instantly · ":""}${esc(g.ver)}</span></div></div></article>`;
 // Compact list row: small picture, name and maker, one-line blurb, feature chips; status, version and platform on the right.
 const rowHtml=g=>`<article class="row" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
@@ -722,6 +755,14 @@ const render=()=>{
  list.sort((a,b)=>so(a,b)||a.name.localeCompare(b.name));
  const any=st.q||st.status.size||st.plat.size||st.feat.size||st.eng.size||st.browser;
  document.getElementById("ttl").textContent=st.only?"Following":any?"Results":"All games";
+ const shelf=document.getElementById("shelf");shelf.hidden=!!(any||st.only);
+ if(!shelf.hidden){
+  const web=GAMES.filter(g=>g.engine=="Web").sort((a,b)=>!!ART[b.id]-!!ART[a.id]||a.name.localeCompare(b.name));
+  const pl=GAMES.filter(g=>g.engine!="Web"&&browserOk(g)).sort((a,b)=>INSTANT.has(b.id)-INSTANT.has(a.id)||testedOk(b)-testedOk(a)||!!ART[b.id]-!!ART[a.id]||(b.upd||"").localeCompare(a.upd||"")).slice(0,12);
+  shelf.innerHTML=`<div class="shead"><h2 id="shelfT">Play in your browser</h2><button class="btn" id="seeBrowser">See all ${GAMES.filter(browserOk).length}</button></div>
+  <h3>Play now on the web <small>Nothing to download</small></h3><div class="srow">${web.map(tileHtml).join("")}</div>
+  <h3>Load into the FanDex player <small>Download the game, then add it here</small></h3><div class="srow">${pl.map(tileHtml).join("")}</div>`;
+ }
  document.getElementById("count").textContent=list.length+" of "+GAMES.length;
  const grid=document.getElementById("grid");
  grid.classList.toggle("list",st.view=="list");
@@ -760,8 +801,8 @@ let back=null;
 const dlBtns=g=>g.dl?g.dl.map(([l,u],i)=>`<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${i?"":"1. "}Download: ${esc(l)} ↗</a>`).join(""):g.link?`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener">1. Get it from the developer's page ↗</a>`:`<span class="btn" aria-disabled="true">1. Download link not verified yet</span>`;
 let INSTANT=new Set();
 const playBox=g=>INSTANT.has(g.id)?`<div class="play"><h3>Play instantly</h3><p>The developer lets FanDex share this game, so it downloads straight into your browser and updates itself when a new version comes out. Your saves are kept.</p><div class="drop"><a class="btn go" href="./play.html?get=${esc(g.id)}">Play instantly</a></div></div>`
- :/Essentials/.test(g.engine)?`<div class="play"><h3>Play in your browser in two steps</h3><p>FanDex doesn't store games, so the download comes from the developer. After that, the player picks it up from your Downloads folder and nothing is uploaded.</p><div class="drop">${dlBtns(g)}<a class="btn go" href="./play.html">2. Add it to My games</a></div>${g.dl&&g.dl.some(d=>/\.rar/i.test(d[0]+d[1]))?`<p class="src" style="margin:10px 0 0">This download is a .rar file. Add it as it is with Add .zip or .rar.</p>`:""}</div>`
- :g.engine=="Web"?`<div class="play"><h3>Play</h3><p>This game already runs in the browser on its official site.</p></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
+ :/Essentials/.test(g.engine)?`<div class="play"><h3>Play in your browser in two steps</h3><p>FanDex doesn't store games, so the download comes from the developer. After that, the player picks it up from your Downloads folder and nothing is uploaded.</p><div class="drop">${dlBtns(g)}<a class="btn go" href="./play.html">2. Add it to My games</a></div>${g.dl&&g.dl.some(d=>/\.rar/i.test(d[0]+d[1]))?`<p class="src" style="margin:10px 0 0">This download is a .rar file. Add it as it is with Add .zip or .rar.</p>`:""}<p class="src" style="margin:10px 0 0">${TESTED[g.id]?`<b>${TESTED[g.id][0]=="works"?"Tested in FanDex:":"Known issues:"}</b> ${esc(TESTED[g.id][1])}`:"Not tested in FanDex yet. Most Essentials games work."} <a href="https://github.com/wiczyyy/fandex/issues/new?title=${encodeURIComponent("How it ran: "+g.name)}" target="_blank" rel="noopener">Tell us how it ran</a></p></div>`
+ :g.engine=="Web"?`<div class="play"><h3>Play in your browser</h3><p>This game runs on its own website. Nothing to download.</p><div class="drop"><a class="btn go" href="${esc(g.link)}" target="_blank" rel="noopener">Play on its website ↗</a></div></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
 const open=id=>{const g=GAMES.find(x=>x.id==id);if(!g){close(false);return}
  back=document.activeElement;
  sheet.innerHTML=`<div class="plate">${plate(g,true)}</div><div class="sb">${ART[g.id]?.shots?.length?`<div class="shots">${ART[g.id].shots.map(f=>`<img src="${esc(artUrl(g,f))}" alt="Screenshot of ${esc(g.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}</div>`:""}
@@ -785,6 +826,7 @@ document.addEventListener("click",e=>{
  if(e.target.id=="reset"){["status","plat","feat","eng"].forEach(k=>st[k].clear());st.only=false;st.browser=false;st.q="";document.getElementById("q").value="";document.querySelectorAll(".side input").forEach(i=>i.checked=false);render();return}
  if(e.target.id=="mobf"){const s=document.getElementById("side"),on=s.classList.toggle("show");e.target.setAttribute("aria-expanded",on);return}
  if(e.target.id=="x"||e.target===ov){close();return}
+ if(e.target.id=="seeBrowser"){st.browser=true;document.getElementById("onlyBrowser").checked=true;render();document.getElementById("ttl").scrollIntoView({behavior:"smooth"});return}
  const t=e.target.closest(".tile,.row");if(t)open(t.dataset.id);
 });
 document.addEventListener("keydown",e=>{
