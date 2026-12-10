@@ -645,6 +645,70 @@ module FanDex
   end
 end
 
+# Tracer (temporary): log engine commands that touch memory in bulk, just
+# before they run, so a crash inside the engine can be traced to one of them.
+# Each command is logged at most 30 times per run to keep the log readable.
+module FanDex
+  TRACE_COUNTS = Hash.new(0)
+
+  def self.trace(name, detail = nil)
+    TRACE_COUNTS[name] += 1
+    return if TRACE_COUNTS[name] > 30
+    log("trace #{name}#{detail ? " #{detail}" : ""}")
+  rescue StandardError
+    nil
+  end
+
+  def self.trace_size(o)
+    o.respond_to?(:width) ? "#{o.width}x#{o.height}" : ""
+  rescue StandardError
+    ""
+  end
+end
+
+class << Graphics
+  if method_defined?(:snap_to_bitmap)
+    alias_method :fandex_trace_snap, :snap_to_bitmap
+    def snap_to_bitmap(*a)
+      FanDex.trace("Graphics.snap_to_bitmap", "#{width}x#{height}")
+      fandex_trace_snap(*a)
+    end
+  end
+end
+
+class Bitmap
+  [:to_file, :raw_data, :raw_data=, :blur, :radial_blur, :hue_change, :stretch_blt, :gradient_fill_rect, :snap_to_bitmap, :mega?].each do |name|
+    next unless method_defined?(name)
+    orig = instance_method(name)
+    define_method(name) do |*a, &b|
+      FanDex.trace("Bitmap##{name}", FanDex.trace_size(self))
+      orig.bind(self).call(*a, &b)
+    end
+  end
+end
+
+module Marshal
+  class << self
+    alias_method :fandex_trace_dump, :dump
+    def dump(*a)
+      FanDex.trace("Marshal.dump", a[0].class.to_s)
+      fandex_trace_dump(*a)
+    end
+  end
+end
+
+if defined?(::Zlib::Deflate)
+  class << ::Zlib::Deflate
+    if method_defined?(:deflate)
+      alias_method :fandex_trace_deflate, :deflate
+      def deflate(*a)
+        FanDex.trace("Zlib::Deflate.deflate", a[0].respond_to?(:bytesize) ? a[0].bytesize.to_s : "")
+        fandex_trace_deflate(*a)
+      end
+    end
+  end
+end
+
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
 # Windows calls some games make to find their own game window ("RGSS Player"),
