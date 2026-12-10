@@ -828,6 +828,21 @@ class Bitmap
   end
 end
 
+
+# Ruby 3.2 removed File.exists? / Dir.exists? (old spellings of exist?).
+# Many games still use them.
+class << File
+  alias_method :exists?, :exist? unless method_defined?(:exists?)
+end
+class << Dir
+  alias_method :exists?, :exist? unless method_defined?(:exists?)
+end
+module FileTest
+  class << self
+    alias_method :exists?, :exist? unless method_defined?(:exists?)
+  end
+end
+
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
 # Windows calls some games make to find their own game window ("RGSS Player"),
