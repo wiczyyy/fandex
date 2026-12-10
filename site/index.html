@@ -246,6 +246,7 @@ dd{margin:0;font-weight:500;font-size:15px}
 .src{font-size:13px;color:var(--soft)}
 @media(max-width:560px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pi{position:relative;width:100%;height:100%}.pi>svg{display:block;width:100%;height:100%}.cv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:#111;image-rendering:pixelated}
+.cv.ct{object-fit:contain;background:#16141c;padding:8%;box-sizing:border-box;image-rendering:auto}
 .credit{font-size:12.5px;color:var(--soft);margin:10px 0 0}.credit a{color:inherit}
 .shots:empty{display:none}.shots{display:flex;gap:8px;overflow-x:auto;margin:0 0 14px}.shots img{height:130px;border-radius:8px;flex:none}
 .dt{display:block;font-size:12.5px;color:var(--soft);margin:-4px 0 8px}
@@ -610,11 +611,63 @@ const ART={
 "https://i.imgur.com/V51Sxft.png",
 "https://i.imgur.com/AK2xA5C.png"
 ]
+},
+"insurgence": {
+"cover": "https://p-insurgence.com/assets/img/banner.png",
+"shots": [
+"https://p-insurgence.com/assets/img/torren.png",
+"https://p-insurgence.com/assets/img/delta.png"
+]
+},
+"uranium": {
+"cover": "https://pokemonuranium.co/img/logos/uraniumlogocalc.png",
+"shots": [],
+"fit": "contain"
+},
+"pokerogue": {
+"cover": "https://pokerogue.net/logo512.png",
+"shots": [],
+"fit": "contain"
+},
+"otherside": {
+"cover": "https://www.pokemonotherside.fr/og/site.jpg",
+"shots": []
+},
+"gs-vitro": {
+"cover": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEh_hEiKCSVAbGrindetHmY2q4DUMIQI_D7nuv4MuXXiakQQiOW9xmtK2BPKYVzwCwz4m0XsYkrpJftU3zUSFed-V-fNrF83jfr5UYZMsR68D7vDHvSmMd_yjfX1_W_ikUR5K3hmgs_yCA4qpRwvZphHvYr7sm7rNtc1mgpJNQ3_j6Cb3CWTZYrpAjWTvlk/s1200-rw/LOGO%20VITRO.png",
+"shots": [
+"https://pbs.twimg.com/media/GLiwxo1XwAAoYmv?format=png",
+"https://pbs.twimg.com/media/GMuVd7JXcAAIlDS?format=png"
+],
+"fit": "contain"
+},
+"hollow-woods": {
+"cover": "https://i.imgur.com/N8RoxMn.gif",
+"shots": [
+"https://i.imgur.com/aa3WiMp.png"
+]
+},
+"nova": {
+"cover": "https://blogger.googleusercontent.com/img/a/AVvXsEj24Idnow_nC59BXzQt-UOkWaUd-J3QliodIG4Xz0qUHlCsiyJ12IrLCGIcwn7VVx3UXdV-AjLC_1oBXlUJAxq5TazHpGjf_tIA9HCJTd14JSUftn4N7zioS12ADTosK2sy1X45CTLL-bxBAzG9fcahe9RaIElhjudCXGbGdUWDA1xU1p2nLZKzCTi8ODWN=w582-h777",
+"shots": [],
+"fit": "contain"
+},
+"if-hoenn": {
+"cover": "https://hackmd.io/_uploads/H1oFI2JlZe.png",
+"shots": [
+"https://hackmd.io/_uploads/HJyga2keWe.png"
+]
+},
+"dark-horizons": {
+"cover": "https://storage.ghost.io/c/58/fd/58fdc82a-ad84-44e2-ad58-166d1b419bc4/content/images/2026/03/Pokemon-Dark-Horizons.jpg",
+"shots": [
+"https://storage.ghost.io/c/58/fd/58fdc82a-ad84-44e2-ad58-166d1b419bc4/content/images/size/w1600/2026/03/Pokemon-Dark-Horizons-Gameplay.jpg"
+]
 }
 };
 const artUrl=(g,f)=>/^https?:/.test(f)?f:`./art/${g.id}/${f}`;
 const plate=(g,wide)=>{
- if(ART[g.id]?.cover)return `<div class="pi">${plain(g,wide)}<img class="cv" src="${esc(artUrl(g,ART[g.id].cover))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>`;
+ if(ART[g.id]?.cover)return `<div class="pi">${plain(g,wide)}<img class="cv${ART[g.id].fit=="contain"?" ct":""}" src="${esc(artUrl(g,ART[g.id].cover))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></div>`;
  return plain(g,wide);
 };
 const plain=(g,wide)=>{
