@@ -6,6 +6,10 @@ name: Build and publish FanDex
 on:
   push:
     branches: [main]
+    # Android-only changes don't need the website rebuilt.
+    paths-ignore:
+      - 'android/**'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
 
 # A newer push replaces a build that is still running.
