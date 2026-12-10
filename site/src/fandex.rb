@@ -315,6 +315,22 @@ module FanDex
   end
 end
 
+# Fix 5: some games ask Windows for a folder (for example "Saved Games") and
+# then change into it. Off Windows the answer is empty, and Dir.chdir(nil)
+# would stop the game. Stay in the current folder instead; saves still go to
+# FanDex's own save folder.
+class << Dir
+  alias_method :fandex_original_chdir, :chdir
+
+  def chdir(*args, &block)
+    if !args.empty? && (args.first.nil? || args.first.to_s.empty?)
+      FanDex.log("Ignored a change to an unknown folder")
+      return block ? block.call(Dir.pwd) : 0
+    end
+    fandex_original_chdir(*args, &block)
+  end
+end
+
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
 # Windows calls some games make to find their own game window ("RGSS Player"),
