@@ -115,6 +115,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             variables = arrayOf(
                 Variable(Setup.PRELOAD_OPTION, "enabled"),
                 Variable("mkxp-z_frameSkip", if (opt("perf", false)) "enabled" else "disabled"),
+                // JoiPlay's speed trick: skip a slow driver workaround most phones don't need.
+                Variable("mkxp-z_subImageFix", if (opt("perf", false)) "disabled" else "default"),
             ),
             glesVersion = if (am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) SessionConfig.GlesVersion.GLES_3 else SessionConfig.GlesVersion.GLES_2,
             refreshRate = refresh,
@@ -236,7 +238,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         lifecycleScope.launch {
             runCatching { session.updateVariables(Variable("mkxp-z_frameSkip", if (on) "enabled" else "disabled")) }
         }
-        Toast.makeText(this, if (on) "Performance mode on: smoother speed in busy scenes" else "Performance mode off", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (on) "Performance mode on. Fully applies next time you start the game." else "Performance mode off. Fully applies next time you start the game.", Toast.LENGTH_LONG).show()
     }
 
     private fun speedLabel(v: Float) = if (v % 1f == 0f) "${v.toInt()}×" else "${v}×"

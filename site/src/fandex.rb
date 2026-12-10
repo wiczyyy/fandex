@@ -179,6 +179,7 @@ module Graphics
       FanDex.hook_blur
       FanDex.hook_tiles
       FanDex.hook_text_entry
+      FanDex.hook_transfer
       FanDex.ensure_exists(true)
       FanDex.fix_caller(true)
       if FanDex::MODE == "wide"
@@ -779,6 +780,24 @@ module FanDex
     nil
   end
 
+  def self.hook_transfer
+    return if @transfer_hooked
+    @transfer_tries = (@transfer_tries || 0) + 1
+    return unless @transfer_tries % 30 == 1
+    return unless defined?(::Scene_Map) && ::Scene_Map.method_defined?(:transfer_player)
+    @transfer_hooked = true
+    ::Scene_Map.class_eval do
+      alias_method :fandex_transfer_player, :transfer_player
+      define_method(:transfer_player) do |*a, &b|
+        r = fandex_transfer_player(*a, &b)
+        FanDex.tidy_memory
+        r
+      end
+    end
+  rescue StandardError
+    @transfer_hooked = true
+  end
+
   def self.hook_tiles
     return if @tiles_hooked
     @tiles_tries = (@tiles_tries || 0) + 1
@@ -1108,6 +1127,21 @@ unless ::HTTPLite.const_defined?(:JSON, false)
         alias_method :load, :parse
       end
     end
+  end
+end
+
+# Games made for newer mkxp-z call MiniFFI (its name for Win32API).
+if defined?(::Win32API) && !defined?(::MiniFFI)
+  MiniFFI = ::Win32API
+end
+
+# Tidy up memory when the player changes maps (as JoiPlay does), so big
+# games don't run out of room.
+module FanDex
+  def self.tidy_memory
+    GC.start
+  rescue StandardError
+    nil
   end
 end
 
