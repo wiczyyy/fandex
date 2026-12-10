@@ -404,7 +404,7 @@ const ENG=[...new Set(GAMES.map(engOf))].sort((a,b)=>(b=="Pokémon Essentials")-
 // The browser player runs Essentials (RPG Maker XP) games; Pokémon SDK is a different engine.
 const browserOk=g=>INSTANT.has(g.id)||/Essentials/.test(g.engine||"");
 // Games tried in the FanDex player. "works" or "issues", plus a short note.
-const TESTED={"miragea":["works","Plays well, with saves and widescreen. It's a big game, so the first start takes about 2 minutes."]};
+const TESTED={"miragea":["works","Plays well, with saves and widescreen. It's a big game, so the first start takes about 2 minutes."],"solar-eclipse":["works","Tested and plays well."],"infinite-fusion":["works","Plays in the FanDex Android app, offline (no new sprite downloads yet). Name entry uses the on-screen letter grid."]};
 const testedOk=g=>!!(TESTED[g.id]&&TESTED[g.id][0]=="works");
 const testChip=g=>g.engine=="Web"?"":TESTED[g.id]?`<span class="tchip ${TESTED[g.id][0]}">${TESTED[g.id][0]=="works"?"✓ Tested in FanDex":"Known issues"}</span>`:"";
 const ORDER=new Map(GAMES.map((g,i)=>[g.id,i]));
