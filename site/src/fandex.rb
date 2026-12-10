@@ -170,6 +170,7 @@ module Graphics
           FanDex.report_size
         end
       end
+      FanDex.hook_events
       if FanDex::MODE == "wide"
         FanDex.follow_camera
         FanDex.hook_battles
@@ -371,6 +372,57 @@ class Array
       idx.map { |i| self[i] }
     end
     alias_method :indices, :indexes unless method_defined?(:indices)
+  end
+end
+
+# Fix 7: optional extras that can't work here (Discord "Playing ..." status)
+# sometimes crash old games on newer Ruby. Essentials runs them as event
+# handlers (map change, etc.). Wrap each handler so an error that comes from a
+# Discord script is logged and skipped instead of closing the game.
+module FanDex
+  OPTIONAL_SCRIPT = /discord|rich ?presence/i
+
+  def self.optional_error?(e)
+    (e.backtrace || []).first(3).any? { |l| l.to_s =~ OPTIONAL_SCRIPT }
+  end
+
+  def self.guard_callback(cb)
+    return cb if cb.respond_to?(:fandex_guarded)
+    g = proc do |*a, &b|
+      begin
+        cb.call(*a, &b)
+      rescue StandardError => e
+        raise unless FanDex.optional_error?(e)
+        FanDex.log("Skipped an error in an optional Discord script: #{e.class}")
+        nil
+      end
+    end
+    def g.fandex_guarded; true; end
+    g
+  end
+
+  def self.hook_events
+    return if @events_hooked
+    @event_hook_tries = (@event_hook_tries || 0) + 1
+    return unless @event_hook_tries % 30 == 1
+    return unless defined?(::Event) && ::Event.is_a?(Class)
+    ::Event.class_eval do
+      [:trigger, :trigger2].each do |name|
+        next unless method_defined?(name)
+        next if method_defined?(:"fandex_#{name}")
+        alias_method :"fandex_#{name}", name
+        define_method(name) do |*a, &b|
+          cbs = instance_variable_get(:@callbacks)
+          cbs.map! { |cb| FanDex.guard_callback(cb) } if cbs.is_a?(Array)
+          send(:"fandex_#{name}", *a, &b)
+        end
+      end
+    end
+    @events_hooked = true
+    log("Optional-script guard ready")
+  rescue StandardError => e
+    @events_hooked = true
+    log("Optional-script guard skipped: #{e.class}")
   end
 end
 
