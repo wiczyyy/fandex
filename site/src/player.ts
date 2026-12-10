@@ -26,6 +26,7 @@ type MyGame = {
   binds?: Bind[]; // the game's extra keys on keyboard, controller and screen
   scan?: ScanResult; // keys found in the game's scripts
   cfgv?: number; // settings-file fixes applied to the stored package
+  compatFlipped?: boolean; // old-Ruby mode was switched automatically after a start-up crash
 };
 
 // Games hosted by FanDex with their developer's permission (public/instant.json).
@@ -509,6 +510,9 @@ let playing = false;
 const QUIT_RE = /Unloading (game|core)|Content ran for a total of/i;
 // The game's real shape, reported by the compatibility script ("[FanDex] size 684x384").
 let lastEngineError = "";
+let startMode: "compat" | "plain" | "" = "";
+let madeForEngine = false;
+let firstFrame = false;
 const addLog = (line: string) => {
   const m = /\[FanDex\] size (\d+)x(\d+)/.exec(line);
   if (m && +m[2] > 0) {
@@ -522,6 +526,31 @@ const addLog = (line: string) => {
   // the picture again once it has.
   if (/SET_SYSTEM_AV_INFO|\[Display\] Found display driver|Set video size/.test(line)) {
     for (const ms of [50, 300, 1000]) setTimeout(() => { try { fitScreen(); } catch { /* not playing */ } }, ms);
+  }
+  // Old-Ruby compatibility: if a game stops while its scripts are still loading,
+  // the mode is probably wrong for it. Switch it once and restart.
+  if (/Syntax transform: Compatibility mode/.test(line)) startMode = "compat";
+  else if (/Syntax transform:/.test(line)) startMode = "plain";
+  if (/designed for mkxp-z version/.test(line)) madeForEngine = true;
+  if (/\[FanDex\] size /.test(line)) firstFrame = true;
+  if (/Game threw an exception; terminating/.test(line) && !firstFrame && startMode && current && !current.compatFlipped) {
+    const g = current;
+    const want = startMode === "compat" ? 0 : 2;
+    g.compatFlipped = true;
+    save(games);
+    // Set before the fix finishes: the page may reload as soon as the game quits.
+    sessionStorage.setItem("fandex-autoplay", g.id);
+    void (async () => {
+      try {
+        const fh = await (await opfsDir("games")).getFileHandle(g.id + ".mkxpz");
+        const ok = await fixPackageConfig(fh, (c) => { if (c.syntaxTransform === want) return false; c.syntaxTransform = want; return true; });
+        addLog(`settings: start-up stopped${madeForEngine ? " (game made for this engine)" : ""}; old-Ruby compatibility ${want ? "on" : "off"}, restarting (${ok ? "saved" : "not saved"})`);
+        if (ok) setTimeout(() => (location.href = "./play.html"), 600);
+        else sessionStorage.removeItem("fandex-autoplay");
+      } catch (e) {
+        addLog("settings: could not switch old-Ruby mode (" + String(e) + ")");
+      }
+    })();
   }
   if (/\[libretro ERROR\]/.test(line)) lastEngineError = line.replace(/^.*\] /, "");
   if (/Failed to load content/.test(line)) {
