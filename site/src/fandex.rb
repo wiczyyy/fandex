@@ -135,8 +135,8 @@ module FanDex
 
   # The player page reads this line to give the screen the game's real shape,
   # so the picture is never stretched.
-  def self.report_size
-    log("size #{Graphics.width}x#{Graphics.height}")
+  def self.report_size(w = nil, h = nil)
+    log("size #{w || Graphics.width}x#{h || Graphics.height}")
   rescue StandardError
     nil
   end
@@ -153,6 +153,8 @@ module Graphics
           wide = FanDex.wide_width(width, height)
           fandex_original_resize_screen(wide, height)
           FanDex.widen_settings(width, wide)
+          FanDex.report_size(wide, height)
+          return
         else
           # Title and load screens stay at the game's own shape (centred).
           fandex_original_resize_screen(width, height)
@@ -160,7 +162,7 @@ module Graphics
       else
         fandex_original_resize_screen(width, height)
       end
-      FanDex.report_size
+      FanDex.report_size(width, height)
     end
 
     # Some games set their size without calling resize_screen (in mkxp.json, for
@@ -387,8 +389,19 @@ end
 module FanDex
   OPTIONAL_SCRIPT = /discord|rich ?presence/i
 
+  # Written with plain loops: games often redefine Array and String helpers.
   def self.optional_error?(e)
-    (e.backtrace || []).first(3).any? { |l| l.to_s =~ OPTIONAL_SCRIPT }
+    bt = e.backtrace
+    return false unless bt.is_a?(::Array)
+    i = 0
+    while i < 3 && i < bt.length
+      line = bt[i].to_s.downcase
+      return true if line.index("discord") || line.index("rich presence") || line.index("richpresence")
+      i += 1
+    end
+    false
+  rescue StandardError
+    false
   end
 
   def self.guard_callback(cb)

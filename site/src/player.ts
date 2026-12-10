@@ -522,6 +522,8 @@ const addLog = (line: string) => {
   }
   // The engine rebuilds its display when the game changes shape; fit and centre
   // the picture again once it has.
+  const av = /SET_SYSTEM_AV_INFO: (\d+)x(\d+)/.exec(line);
+  if (av && +av[2] > 0) gameRatio = +av[1] / +av[2];
   if (/SET_SYSTEM_AV_INFO|\[Display\] Found display driver|Set video size/.test(line)) {
     for (const ms of [50, 300, 1000]) setTimeout(() => { try { fitScreen(); } catch { /* not playing */ } }, ms);
   }
