@@ -179,6 +179,7 @@ module Graphics
       FanDex.hook_blur
       FanDex.hook_tiles
       FanDex.ensure_exists(true)
+      FanDex.fix_caller(true)
       if FanDex::MODE == "wide"
         FanDex.hook_map_scene
         FanDex.start_wide_mid_scene if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map) && FanDex.playing?
@@ -873,6 +874,33 @@ module FanDex
   end
 end
 FanDex.ensure_exists
+
+
+# Kernel#caller can end up without its optional arguments here (games call
+# caller(1) to show where a message came from). If so, wrap it so both
+# caller and caller(n, len) work.
+module FanDex
+  def self.fix_caller(log_it = false)
+    m = ::Object.instance_method(:caller)
+    return unless m.arity == 0
+    owner = m.owner
+    priv = owner.private_method_defined?(:caller)
+    owner.send(:define_method, :caller) do |*a|
+      if a.empty?
+        m.bind(self).call
+      else
+        start = a[0].is_a?(Range) ? a[0].first.to_i + 1 : a[0].to_i + 1
+        locs = a[1] ? caller_locations(start, a[1]) : caller_locations(start)
+        (locs || []).map(&:to_s)
+      end
+    end
+    owner.send(:private, :caller) if priv
+    log("Fixed caller(n) (#{owner})") if log_it
+  rescue StandardError => e
+    log("caller fix failed: #{e.class}") if log_it
+  end
+end
+FanDex.fix_caller(true)
 
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
