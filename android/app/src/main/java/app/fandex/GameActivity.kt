@@ -23,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.swordfish.libretrodroid.Variable
 import com.swordfish.libretrodroid.session.LibretroDroidSession
@@ -111,7 +112,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             game = SessionConfig.GameSource.Path(game.gameIni.absolutePath),
             systemDirectory = Setup.systemDir(this).absolutePath,
             savesDirectory = Setup.savesDir(this, game).absolutePath,
-            variables = arrayOf(Variable(Setup.PRELOAD_OPTION, "enabled")),
+            variables = arrayOf(
+                Variable(Setup.PRELOAD_OPTION, "enabled"),
+                Variable("mkxp-z_frameSkip", if (opt("perf", false)) "enabled" else "disabled"),
+            ),
             glesVersion = if (am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) SessionConfig.GlesVersion.GLES_3 else SessionConfig.GlesVersion.GLES_2,
             refreshRate = refresh,
         )
@@ -225,6 +229,16 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         paintToolbar()
     }
 
+    // Performance mode: when the game can't keep up (busy cutscenes), skip
+    // drawing some frames instead of slowing the game down.
+    private fun setPerformance(on: Boolean) {
+        setOpt("perf", on)
+        lifecycleScope.launch {
+            runCatching { session.updateVariables(Variable("mkxp-z_frameSkip", if (on) "enabled" else "disabled")) }
+        }
+        Toast.makeText(this, if (on) "Performance mode on: smoother speed in busy scenes" else "Performance mode off", Toast.LENGTH_SHORT).show()
+    }
+
     private fun speedLabel(v: Float) = if (v % 1f == 0f) "${v.toInt()}×" else "${v}×"
 
     // ---- Quick buttons: a slim bar on the right that tucks away ----
@@ -323,6 +337,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             "Quit to My games",
             "Copy report for Claude",
             if (muted) "Turn sound on" else "Mute sound",
+            "Performance mode: " + if (opt("perf", false)) "on" else "off",
         )
         AlertDialog.Builder(this)
             .setTitle(game.title)
@@ -341,6 +356,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     6 -> { finish(); return@setItems }
                     7 -> CrashReport.copyNow(this, game.title)
                     8 -> { muted = !muted; session.audioEnabled = !muted }
+                    9 -> setPerformance(!opt("perf", false))
                 }
                 if (started) session.start()
             }
@@ -494,7 +510,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             textSize = 12f
             setPadding(dp(8), dp(3), dp(8), dp(3))
             background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(110, 0, 0, 0)) }
-            frame.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+            // Top right, just left of the quick-button bar.
+            frame.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(12); rightMargin = dp(64) })
             info = this
         }
         val bm = getSystemService(BATTERY_SERVICE) as android.os.BatteryManager
