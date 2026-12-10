@@ -88,6 +88,18 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(buttons)
 
+        // Performance mode, for every game (also in the in-game menu).
+        val settings = getSharedPreferences("fandex-settings", MODE_PRIVATE)
+        val perf = android.widget.Switch(this).apply {
+            text = "Performance mode — smoother busy scenes on slower devices"
+            textSize = 14f
+            setTextColor(ink)
+            isChecked = settings.getBoolean("perf", false)
+            setOnCheckedChangeListener { _, on -> settings.edit().putBoolean("perf", on).apply() }
+            setPadding(0, dp(14), 0, 0)
+        }
+        root.addView(perf)
+
         empty = TextView(this).apply {
             text = "No games yet. Add the folder of a game you downloaded (the one with Game.ini in it), or its .zip file."
             setTextColor(soft)

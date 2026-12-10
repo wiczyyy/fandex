@@ -53,6 +53,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun setOpt(name: String, v: Boolean) = prefs.edit().putBoolean(name, v).apply()
     private var autoFire = false
     private var info: TextView? = null
+    private var infoBox: View? = null
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var loading: TextView
     private var attached = false
@@ -529,21 +530,44 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         override fun run() { updateInfo(); ui.postDelayed(this, 20_000) }
     }
 
+    // Time, battery and speed: a small pill in the top-left corner (over the
+    // black bar), with a tab to tuck it away, like the quick-button bar.
+    private var infoText: TextView? = null
+    private var infoTab: TextView? = null
+
     private fun updateInfo() {
-        if (!opt("info", false)) { info?.let { frame.removeView(it) }; info = null; return }
-        val v = info ?: TextView(this).apply {
-            setTextColor(Color.argb(220, 255, 255, 255))
-            textSize = 12f
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(110, 0, 0, 0)) }
-            // Top right, just left of the quick-button bar.
-            frame.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(12); rightMargin = dp(64) })
-            info = this
+        if (!opt("info", false)) { infoBox?.let { frame.removeView(it) }; infoBox = null; info = null; return }
+        if (info == null) {
+            val box = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+                background = glass(16)
+            }
+            val text = TextView(this).apply {
+                setTextColor(Color.argb(230, 255, 255, 255))
+                textSize = 12f
+                setPadding(dp(8), dp(4), dp(4), dp(4))
+            }
+            val tab = TextView(this).apply {
+                setTextColor(Color.WHITE)
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setOnClickListener { buzz(it); setOpt("infoOpen", !opt("infoOpen", true)); updateInfo() }
+            }
+            box.addView(text)
+            box.addView(tab, android.widget.LinearLayout.LayoutParams(dp(30), dp(30)))
+            frame.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(10); leftMargin = dp(8) })
+            info = TextView(this).also { /* marker */ }
+            infoBox = box; infoText = text; infoTab = tab
         }
+        val open = opt("infoOpen", true)
+        infoText?.visibility = if (open) View.VISIBLE else View.GONE
+        infoTab?.text = if (open) "‹" else "›"
         val bm = getSystemService(BATTERY_SERVICE) as android.os.BatteryManager
         val pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
-        v.text = "$time  ·  🔋 $pct%" + if (speed != 1f) "  ·  ${speedLabel(speed)}" else ""
+        infoText?.text = "$time  ·  🔋 $pct%" + if (speed != 1f) "  ·  ${speedLabel(speed)}" else ""
     }
 
     private fun recreateGame() {
@@ -805,6 +829,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             this.gravity = gravity
             if (gravity and Gravity.START == Gravity.START) leftMargin = pd(x) else rightMargin = pd(x)
             bottomMargin = pd(y)
+            // Keep top buttons below the time/battery pill.
+            if (gravity and Gravity.TOP == Gravity.TOP) topMargin = dp(50)
         }
         parent.addView(v)
     }
