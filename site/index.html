@@ -251,7 +251,12 @@ dd{margin:0;font-weight:500;font-size:15px}
 .pi{position:relative;width:100%;height:100%}.pi>svg{display:block;width:100%;height:100%}.cv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;image-rendering:pixelated}
 .cv.ct{object-fit:contain;background:#16141c;padding:8%;box-sizing:border-box;image-rendering:auto}
 .credit{font-size:12.5px;color:var(--soft);margin:10px 0 0}.credit a{color:inherit}
-.shots:empty{display:none}.shots{display:flex;gap:8px;overflow-x:auto;margin:0 0 14px}.shots img{height:130px;border-radius:8px;flex:none}
+.shots:empty{display:none}.shots{display:flex;gap:8px;overflow-x:auto;margin:0 0 14px}.shots img{height:130px;border-radius:8px;flex:none;cursor:zoom-in}
+.lb{position:fixed;inset:0;z-index:100;background:rgba(8,6,12,.92);display:flex;align-items:center;justify-content:center;touch-action:pan-y}.lb[hidden]{display:none!important}
+.lb img{width:94vw;height:86vh;object-fit:contain;image-rendering:pixelated;border-radius:6px;cursor:zoom-out}
+.lbx,.lbn{position:absolute;border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:50%;width:48px;height:48px;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.lbx{top:14px;right:14px;font-size:20px}.lbp{left:14px}.lbnx{right:14px}.lbn[hidden]{display:none}
+.lbc{position:absolute;bottom:16px;color:#ddd;font-size:14px}
 .websec{padding:8px 0 48px}.websec h2{font-size:22px;margin:0 0 4px}.rail h2{font-size:18px;margin:4px 0 2px}.rs{font-size:13px;color:var(--soft);margin:0 0 12px}
 .rlist{display:grid;gap:6px}
 .rlist{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}#rail{border-top:1px solid var(--line);padding-top:28px}
@@ -276,6 +281,7 @@ dd{margin:0;font-weight:500;font-size:15px}
 .tchip{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;margin:0 0 8px;background:#e6f4ec;color:#16703f}.tchip.issues{background:#fdf0e1;color:#8a4b08}
 .dt{display:block;font-size:12.5px;color:var(--soft);margin:-4px 0 8px}
 </style>
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Screenshot" hidden><button class="lbx" id="lbx" aria-label="Close">✕</button><button class="lbn lbp" id="lbp" aria-label="Previous picture">‹</button><img id="lbi" alt=""><button class="lbn lbnx" id="lbn" aria-label="Next picture">›</button><span class="lbc" id="lbc"></span></div>
 <div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="sname"><div class="sheet" id="sheet"></div></div>
 
 <script>
@@ -882,7 +888,7 @@ const playBox=g=>INSTANT.has(g.id)?`<div class="play"><h3>Play instantly</h3><p>
  :g.engine=="Web"?`<div class="play"><h3>Play in your browser</h3><p>This game runs on its own website. Nothing to download.</p><div class="drop"><a class="btn go" href="${esc(g.link)}" target="_blank" rel="noopener">Play on its website ↗</a></div></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
 const open=id=>{const g=ALLG.find(x=>x.id==id);if(!g){close(false);return}
  back=document.activeElement;
- sheet.innerHTML=`<div class="plate">${plate(g,true)}</div><div class="sb">${ART[g.id]?.shots?.length?`<div class="shots">${ART[g.id].shots.map(f=>`<img src="${esc(artUrl(g,f))}" alt="Screenshot of ${esc(g.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}</div>`:""}
+ sheet.innerHTML=`<div class="plate">${plate(g,true)}</div><div class="sb">${ART[g.id]?.shots?.length?`<div class="shots">${ART[g.id].shots.map(f=>`<img class="zoom" src="${esc(artUrl(g,f))}" alt="Screenshot of ${esc(g.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" tabindex="0" title="Tap to zoom">`).join("")}</div>`:""}
  <div class="sh"><div><h2 id="sname">${esc(g.name)}</h2><div class="by" style="font-size:15px;margin-top:6px">by ${esc(g.by)}</div></div><button class="x" id="x" aria-label="Close">×</button></div>
  <p>${esc(g.blurb)}</p>
  <dl><div><dt>Status</dt><dd>${esc(g.status)}</dd></div><div><dt>Version</dt><dd>${esc(g.ver)}</dd></div><div><dt>${g.relPosted?"First posted":"Released"}</dt><dd>${fmt(g.rel)}</dd></div><div><dt>Last updated</dt><dd>${fmt(g.upd)}</dd></div><div><dt>Runs on</dt><dd>${g.plat.map(p=>p=="Android"&&g.android?`Android (${esc(g.android)})`:esc(p)).join(", ")}</dd></div><div><dt>Engine</dt><dd>${esc(g.engine)}</dd></div><div><dt>${g.lang?"Languages":"Region"}</dt><dd>${esc(g.lang||g.region||"Not listed")}</dd></div></dl>
@@ -906,7 +912,18 @@ document.addEventListener("click",e=>{
  if(e.target.id=="seeBrowser"){st.browser=true;st.eng.clear();document.getElementById("onlyBrowser").checked=true;render();document.getElementById("ttl").scrollIntoView({behavior:"smooth"});return}
  const t=e.target.closest(".tile,.row,.mini,.pcard");if(t)open(t.dataset.id);
 });
+// Screenshot viewer: tap a picture to see it full size, swipe or use arrows.
+const lb=document.getElementById("lb"),lbi=document.getElementById("lbi");let lbList=[],lbAt=0;
+const lbShow=i=>{lbAt=(i+lbList.length)%lbList.length;lbi.src=lbList[lbAt];document.getElementById("lbc").textContent=lbList.length>1?`${lbAt+1} of ${lbList.length}`:"";document.getElementById("lbp").hidden=document.getElementById("lbn").hidden=lbList.length<2};
+const lbOpen=img=>{const all=[...document.querySelectorAll("#sheet img.zoom")];lbList=all.map(x=>x.src);lb.hidden=false;lbShow(all.indexOf(img));document.getElementById("lbx").focus()};
+const lbClose=()=>{lb.hidden=true;lbi.removeAttribute("src")};
+document.addEventListener("click",e=>{const z=e.target.closest&&e.target.closest("#sheet img.zoom");if(z){e.stopPropagation();lbOpen(z)}},true);
+lb.addEventListener("click",e=>{if(e.target.id=="lbp")lbShow(lbAt-1);else if(e.target.id=="lbn")lbShow(lbAt+1);else lbClose()});
+let lbX=null;lb.addEventListener("touchstart",e=>{lbX=e.touches[0].clientX},{passive:true});
+lb.addEventListener("touchend",e=>{if(lbX==null)return;const d=e.changedTouches[0].clientX-lbX;lbX=null;if(Math.abs(d)>50&&lbList.length>1){lbShow(lbAt+(d<0?1:-1))}},{passive:true});
 document.addEventListener("keydown",e=>{
+ if(!lb.hidden){if(e.key=="Escape")lbClose();else if(e.key=="ArrowRight")lbShow(lbAt+1);else if(e.key=="ArrowLeft")lbShow(lbAt-1);e.stopImmediatePropagation();return}
+ if((e.key=="Enter"||e.key==" ")&&e.target.classList&&e.target.classList.contains("zoom")){e.preventDefault();lbOpen(e.target);return}
  if(e.key=="Escape"&&ov.classList.contains("open"))close();
  if((e.key=="Enter"||e.key==" ")&&e.target.classList&&(e.target.classList.contains("tile")||e.target.classList.contains("row"))){e.preventDefault();open(e.target.dataset.id)}
 });
