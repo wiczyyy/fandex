@@ -1256,10 +1256,15 @@ module FanDex
     meta = "#{HTTP_DIR}/res-#{id}.json"
     started = Time.now
     until File.exist?(meta)
-      return http_answer(0) if Time.now - started > timeout
+      if Time.now - started > timeout
+        log("Download #{method} #{url.to_s[0, 90]} -> no answer (timed out)")
+        return http_answer(0)
+      end
       (sleep(0.01) rescue nil)
     end
     info = MiniJSON.parse(File.read(meta))
+    @http_logged = (@http_logged || 0) + 1
+    log("Download #{method} #{url.to_s[0, 90]} -> #{info['status']}") if @http_logged <= 25
     data = File.exist?("#{HTTP_DIR}/res-#{id}.bin") ? File.binread("#{HTTP_DIR}/res-#{id}.bin") : ""
     [meta, "#{HTTP_DIR}/res-#{id}.bin"].each { |f| File.delete(f) rescue nil }
     http_answer(info["status"].to_i, data, info["headers"] || {})
