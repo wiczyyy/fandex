@@ -152,7 +152,24 @@ class MainActivity : AppCompatActivity() {
     // the backup up to date.
     private var restoreAsked = false
     private fun offerRestoreOrBackUp() {
-        if (!Backup.hasAccess()) return
+        if (!Backup.hasAccess()) {
+            // Fresh install: the backup can't be seen until file access is on.
+            if (games.isEmpty() && !restoreAsked && !settings.getBoolean("askedAccessForRestore", false)) {
+                restoreAsked = true
+                settings.edit().putBoolean("askedAccessForRestore", true).apply()
+                AlertDialog.Builder(this)
+                    .setTitle("Had FanDex before?")
+                    .setMessage("If you used FanDex on this device before, it can bring back your saves and games from its backup. It needs permission to read your files for that (FanDex needs this to play games from their folders too).")
+                    .setPositiveButton("Allow access") { _, _ ->
+                        runCatching {
+                            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                        }.onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                        restoreAsked = false
+                    }
+                    .setNegativeButton("I'm new", null).show()
+            }
+            return
+        }
         if (games.isEmpty() && Backup.exists() && !restoreAsked) {
             restoreAsked = true
             AlertDialog.Builder(this)
