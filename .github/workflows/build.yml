@@ -232,7 +232,7 @@ jobs:
     if: >-
       always() && needs.engine-cache.result == 'success' &&
       needs.download-rpg-maker-xp-rtp.result == 'success' &&
-      (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped')
+      (needs.build-frontend.result == 'success' || needs.engine-cache.outputs.hit == 'true')
     name: Build FanDex website
     runs-on: ubuntu-latest
     steps:
