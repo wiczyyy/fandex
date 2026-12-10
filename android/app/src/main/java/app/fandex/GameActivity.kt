@@ -83,7 +83,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun startGame() {
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
-        @Suppress("DEPRECATION") val refresh = windowManager.defaultDisplay.refreshRate
+        // Games run at 60 frames a second. On 90/120 Hz screens, ask for 60 Hz so
+        // every game frame is shown for the same time (no judder).
+        val refresh = use60Hz()
         val config = SessionConfig(
             coreFilePath = File(applicationInfo.nativeLibraryDir, Setup.CORE).absolutePath,
             game = SessionConfig.GameSource.Path(game.gameIni.absolutePath),
@@ -94,6 +96,15 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             refreshRate = refresh,
         )
         val surface = SurfaceView(this)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            surface.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                override fun surfaceCreated(h: android.view.SurfaceHolder) {
+                    runCatching { h.surface.setFrameRate(60f, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
+                }
+                override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {}
+                override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
+            })
+        }
         frame.addView(surface, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         session.create(config)
         session.attach(surface)
@@ -137,6 +148,18 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     // ---- Menu ----
+
+    @Suppress("DEPRECATION")
+    private fun use60Hz(): Float {
+        val d = windowManager.defaultDisplay
+        val cur = d.mode
+        val m = d.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight && it.refreshRate in 59f..61f }
+            .minByOrNull { Math.abs(it.refreshRate - 60f) }
+        if (m != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = m.modeId }
+        // Pacing is the same at 60 either way; this lets the engine lock to the screen.
+        return m?.refreshRate ?: if (d.refreshRate > 61f) 60f else d.refreshRate
+    }
 
     private fun addMenuButton() {
         val b = TextView(this).apply {
