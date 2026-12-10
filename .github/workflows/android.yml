@@ -230,14 +230,29 @@ jobs:
           java-version: '17'
       - name: Android build tools
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
+      - name: Unlock FanDex's private signing key
+        env:
+          KEY_PASSWORD: ${{ secrets.FANDEX_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::The FANDEX_KEYSTORE_PASSWORD secret is missing, so the app can't be signed with FanDex's own key."
+            exit 1
+          fi
+          printf '%s' "$KEY_PASSWORD" > "$RUNNER_TEMP/kp"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/fandex-release.keystore.enc \
+            -out "$RUNNER_TEMP/fandex-release.keystore" -pass "file:$RUNNER_TEMP/kp"
+          rm -f "$RUNNER_TEMP/kp"
       - name: Build APK
         env:
           FANDEX_VERSION_CODE: ${{ github.run_number }}
           FANDEX_VERSION_NAME: 0.1.${{ github.run_number }}
+          FANDEX_KEYSTORE: ${{ runner.temp }}/fandex-release.keystore
+          FANDEX_KEYSTORE_PASSWORD: ${{ secrets.FANDEX_KEYSTORE_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
+          rm -f "$FANDEX_KEYSTORE"
           cp app/build/outputs/apk/release/app-release.apk ../FanDex.apk
           ls -la ../FanDex.apk
       - uses: actions/upload-artifact@v7

@@ -15,7 +15,17 @@ android {
     }
 
     signingConfigs {
-        // Early test builds share this key so each new APK installs over the last one.
+        // FanDex's own key: only the GitHub build can unlock it (see android.yml).
+        fandex {
+            def ks = System.getenv("FANDEX_KEYSTORE")
+            if (ks != null && new File(ks).isFile()) {
+                storeFile file(ks)
+                storePassword System.getenv("FANDEX_KEYSTORE_PASSWORD")
+                keyAlias 'fandex'
+                keyPassword System.getenv("FANDEX_KEYSTORE_PASSWORD")
+            }
+        }
+        // Test key for local builds and the compile check.
         test {
             storeFile file('../fandex-test.keystore')
             storePassword 'fandex-test'
@@ -27,7 +37,8 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.test
+            def ks = System.getenv("FANDEX_KEYSTORE")
+            signingConfig (ks != null && new File(ks).isFile()) ? signingConfigs.fandex : signingConfigs.test
         }
         debug {
             signingConfig signingConfigs.test
