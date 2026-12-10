@@ -22,7 +22,7 @@ const { GAMES, TESTED, ART } = ctx.result;
 
 const site = "https://wiczyyy.github.io/fandex/";
 // Backup addresses of this list, for the app to remember (see Catalog.kt).
-const MIRRORS = [];
+const MIRRORS = ["https://wiczy.codeberg.page/fandex/catalog.json"];
 const url = (id, f) => (/^https?:/.test(f) ? f : `${site}art/${id}/${f}`);
 const games = GAMES.filter((g) => g.engine !== "Web").map((g) => ({
   id: g.id, name: g.name, by: g.by, engine: g.engine, status: g.status, ver: g.ver,

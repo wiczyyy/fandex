@@ -294,6 +294,28 @@ jobs:
           npm install
           npm run build
 
+      # A backup of FanDex on Codeberg (codeberg.org/wiczy/fandex): the code, and
+      # the game list at wiczy.codeberg.page/fandex/catalog.json for the app to
+      # fall back on. Skipped until the CODEBERG_TOKEN secret exists.
+      - name: Copy to the backup on Codeberg
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+        run: |
+          if [ -z "$CODEBERG_TOKEN" ]; then echo "No Codeberg token yet, skipping the backup."; exit 0; fi
+          remote="https://wiczy:${CODEBERG_TOKEN}@codeberg.org/wiczy/fandex.git"
+          git fetch -q --unshallow || true
+          git push -q --force "$remote" HEAD:refs/heads/main
+          mkdir -p "$RUNNER_TEMP/cbpages" && cd "$RUNNER_TEMP/cbpages"
+          sed 's#https://wiczyyy.github.io/fandex/#https://wiczy.codeberg.page/fandex/#g' "$GITHUB_WORKSPACE/site/dist/catalog.json" > catalog.json
+          if [ -d "$GITHUB_WORKSPACE/site/dist/art" ]; then cp -r "$GITHUB_WORKSPACE/site/dist/art" .; fi
+          git init -q -b pages
+          git add -A
+          git -c user.name=FanDex -c user.email=fandex@noreply.codeberg.org commit -qm "Backup of the FanDex game list"
+          git push -q --force "$remote" pages
+          echo "Backup copied to Codeberg."
+
       - name: Upload website
         uses: actions/upload-pages-artifact@v5
         with:
