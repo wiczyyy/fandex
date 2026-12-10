@@ -1155,7 +1155,11 @@ if defined?(::Input)
       plain = "fandex_#{name}"
       alias_method plain, name
       define_method(name) do |code, *rest|
-        code = FanDex::KEYS.fetch(code, code) if code.is_a?(Symbol)
+        # Games that map the keyboard themselves (Essentials v21's
+        # Input::DEFAULT_INPUT_MAPPINGS) already get the same keys as
+        # controller buttons from FanDex, so a key would count twice; leave
+        # their key names as the engine answers them.
+        code = FanDex::KEYS.fetch(code, code) if code.is_a?(Symbol) && !defined?(::Input::DEFAULT_INPUT_MAPPINGS)
         send(plain, code, *rest)
       end
     end
