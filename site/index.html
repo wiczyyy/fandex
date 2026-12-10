@@ -172,7 +172,7 @@ button,input,select{font:inherit;color:inherit}
    <div class="sortw"><button class="tbtn" id="sortBtn" aria-haspopup="listbox" aria-expanded="false"><span id="sortLbl">Featured</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="smenu" id="sortMenu" role="listbox" aria-label="Sort games" hidden></div></div>
    <div class="seg" role="group" aria-label="View"><button class="tbtn ic" id="vGrid" aria-pressed="true" aria-label="Grid view" title="Grid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button><button class="tbtn ic" id="vList" aria-pressed="false" aria-label="List view" title="List"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>
-   <button class="tbtn ic" id="copyLink" aria-label="Copy a link to this view" title="Copy link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+   <button class="tbtn ic" id="revBtn" aria-pressed="false" aria-label="Reverse the order" title="Reverse the order"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div></div>
   <div class="grid" id="grid"></div>
  </div>
@@ -260,10 +260,16 @@ dd{margin:0;font-weight:500;font-size:15px}
 .mini{display:flex;align-items:center;gap:10px;border:0;background:none;padding:2px;text-align:left;cursor:pointer;color:var(--ink);font:inherit;min-width:0}
 .mt{flex:none;width:56px;height:36px;border-radius:7px;overflow:hidden;display:block}.mt svg,.mt .pi,.mt img{width:100%;height:100%;display:block}.mt text{display:none}
 .mn{min-width:0;display:grid}.mn b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mn small{font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shelf{margin:0 0 22px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel)}
+.shelf{margin:0 0 22px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel)}
 .shelf .shead{margin:0 0 8px;font-size:14px}.shelf .shead small{color:var(--soft);margin-left:6px}
 .lnk{border:0;background:none;color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 .mrow{display:grid;grid-auto-flow:column;grid-auto-columns:200px;gap:8px;overflow-x:auto;padding-bottom:4px}
+.mrow{grid-auto-columns:300px;gap:10px}
+.pcard{display:flex;gap:12px;align-items:stretch;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:8px;cursor:pointer;color:var(--ink);font:inherit;min-width:0}.pcard:hover{border-color:var(--ink)}
+.pt{flex:none;width:112px;height:76px;border-radius:9px;overflow:hidden;display:block}.pt svg,.pt .pi,.pt img{width:100%;height:100%;display:block}
+.pn{min-width:0;display:flex;flex-direction:column;gap:1px}.pn b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pn small{font-size:12.5px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pm{display:flex;flex-direction:column;gap:1px;font-size:12px;color:var(--soft);margin-top:auto}.pm span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pm .tchip{align-self:flex-start;margin:0 0 2px;font-size:11px;padding:1px 7px}
+.tbtn[aria-pressed="true"]#revBtn{background:var(--ink);color:var(--bg)}
 .mrow .mini{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:5px}.mrow .mini:hover{border-color:var(--ink)}
 .grid:not(.list)>.tile:nth-child(even),.grid.list>.row:nth-child(even){background:var(--alt)}
 .tchip{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;margin:0 0 8px;background:#e6f4ec;color:#16703f}.tchip.issues{background:#fdf0e1;color:#8a4b08}
@@ -377,7 +383,7 @@ const PALS=[["#1f3a5f","#4d7ea8"],["#5b1a2e","#b23a48"],["#1e4d3a","#3f8f6b"],["
 let fol=new Set();
 try{fol=new Set(JSON.parse(localStorage.getItem("fandex-follow")||"[]"))}catch(e){}
 const saveFol=()=>{try{localStorage.setItem("fandex-follow",JSON.stringify([...fol]))}catch(e){}};
-const st={q:"",status:new Set(),plat:new Set(),feat:new Set(),eng:new Set(),only:false,browser:false,sort:"featured",view:"grid"};
+const st={q:"",status:new Set(),plat:new Set(),feat:new Set(),eng:new Set(),only:false,browser:false,sort:"featured",view:"grid",rev:false};
 // Engine families for the filter (every Essentials version counts as Essentials).
 const engOf=g=>/Essentials/.test(g.engine||"")?"Pokémon Essentials":(g.engine&&!/^not listed/i.test(g.engine)?g.engine:"Not listed");
 const ENG=[...new Set(GAMES.map(engOf))].sort((a,b)=>(b=="Pokémon Essentials")-(a=="Pokémon Essentials")||(a=="Not listed")-(b=="Not listed")||a.localeCompare(b));
@@ -802,13 +808,16 @@ const render=()=>{
  const list=GAMES.filter(match);
  const so=(SORTS.find(x=>x[0]==st.sort)||SORTS[0])[3];
  list.sort((a,b)=>so(a,b)||a.name.localeCompare(b.name));
+ if(st.rev)list.reverse();
+ document.getElementById("revBtn").setAttribute("aria-pressed",st.rev);
  const any=st.q||st.status.size||st.plat.size||st.feat.size||st.eng.size||st.browser;
  document.getElementById("ttl").textContent=st.only?"Following":any?"Results":"All games";
  const shelf=document.getElementById("shelf");shelf.hidden=!!(any||st.only);
+ const big=g=>`<button class="pcard" data-id="${g.id}" type="button"><span class="pt">${plate(g)}</span><span class="pn"><b>${esc(g.name)}</b><small>${esc(g.by)}</small><span class="pm">${testedOk(g)?`<span class="tchip works">✓ Tested</span>`:""}<span>${esc(g.status)} · ${esc(g.ver)}</span>${g.upd?`<span>Updated ${fmt(g.upd).replace(/ \d+,/,"")}</span>`:""}</span></span></button>`;
  const mini=g=>`<button class="mini" data-id="${g.id}" type="button"><span class="mt">${plate(g)}</span><span class="mn"><b>${esc(g.name)}</b><small>${testedOk(g)?"✓ Tested":esc(g.by)}</small></span></button>`;
  if(!shelf.hidden){
   const pl=GAMES.filter(g=>g.engine!="Web"&&browserOk(g)).sort((a,b)=>INSTANT.has(b.id)-INSTANT.has(a.id)||testedOk(b)-testedOk(a)||!!ART[b.id]-!!ART[a.id]||(b.upd||"").localeCompare(a.upd||"")).slice(0,14);
-  shelf.innerHTML=`<div class="shead"><span id="shelfT"><b>Load into the FanDex player</b> <small>Download a game, then add it in My games</small></span><button class="lnk" id="seeBrowser" type="button">See all ${GAMES.filter(g=>g.engine!="Web"&&browserOk(g)).length}</button></div><div class="mrow">${pl.map(mini).join("")}</div>`;
+  shelf.innerHTML=`<div class="shead"><span id="shelfT"><b>Load into the FanDex player</b> <small>Download a game, then add it in My games</small></span><button class="lnk" id="seeBrowser" type="button">See all ${GAMES.filter(g=>g.engine!="Web"&&browserOk(g)).length}</button></div><div class="mrow">${pl.map(big).join("")}</div>`;
  }
  const web=WEBG.slice().sort((a,b)=>!!ART[b.id]-!!ART[a.id]||a.name.localeCompare(b.name));
  document.getElementById("rail").innerHTML=`<h2 id="railT">Web games</h2><p class="rs">Fan games that run on their own websites, not in the FanDex player. Nothing to download.</p><div class="rlist">${web.map(g=>`<div class="ritem">${mini(g)}<a class="rgo" href="${esc(g.link)}" target="_blank" rel="noopener" aria-label="Play ${esc(g.name)} on its website">Play ↗</a></div>`).join("")}</div>`;
@@ -824,7 +833,8 @@ const render=()=>{
 // ---- The view lives in the address, so a copied link opens the same view ----
 const saveUrl=()=>{
  const u=new URL(location.href),p=u.searchParams;
- for(const k of ["q","sort","view","status","plat","feat","eng","browser","following"])p.delete(k);
+ for(const k of ["q","sort","view","status","plat","feat","eng","browser","following","rev"])p.delete(k);
+ if(st.rev)p.set("rev","1");
  if(st.q)p.set("q",st.q);
  if(st.sort!="featured")p.set("sort",st.sort);
  if(st.view!="grid")p.set("view",st.view);
@@ -838,6 +848,7 @@ const loadUrl=()=>{
  try{st.view=localStorage.getItem("fandex-view")||"grid"}catch(e){}
  if(p.get("q")){st.q=p.get("q");document.getElementById("q").value=st.q}
  if(p.get("sort")&&SORTS.some(x=>x[0]==p.get("sort")))st.sort=p.get("sort");
+ if(p.get("rev"))st.rev=true;
  if(p.get("view")=="list"||p.get("view")=="grid")st.view=p.get("view");
  for(const k of ["status","plat","feat","eng"])for(const v of (p.get(k)||"").split("|").filter(Boolean)){st[k].add(v);const i=[...document.querySelectorAll(`.side input[data-k="${k}"]`)].find(x=>x.value==v);if(i)i.checked=true}
  if(p.get("browser")){st.browser=true;document.getElementById("onlyBrowser").checked=true}
@@ -876,7 +887,7 @@ document.addEventListener("click",e=>{
  if(e.target.id=="mobf"){const s=document.getElementById("side"),on=s.classList.toggle("show");e.target.setAttribute("aria-expanded",on);return}
  if(e.target.id=="x"||e.target===ov){close();return}
  if(e.target.id=="seeBrowser"){st.browser=true;st.eng.clear();document.getElementById("onlyBrowser").checked=true;render();document.getElementById("ttl").scrollIntoView({behavior:"smooth"});return}
- const t=e.target.closest(".tile,.row,.mini");if(t)open(t.dataset.id);
+ const t=e.target.closest(".tile,.row,.mini,.pcard");if(t)open(t.dataset.id);
 });
 document.addEventListener("keydown",e=>{
  if(e.key=="Escape"&&ov.classList.contains("open"))close();
@@ -897,7 +908,7 @@ const setView=v=>{st.view=v;try{localStorage.setItem("fandex-view",v)}catch(e){}
 document.getElementById("vGrid").onclick=()=>setView("grid");
 document.getElementById("vList").onclick=()=>setView("list");
 // Copy link
-document.getElementById("copyLink").onclick=async e=>{const b=e.currentTarget;saveUrl();try{await navigator.clipboard.writeText(location.href.split("#")[0]);b.classList.add("done");b.title="Link copied";setTimeout(()=>{b.classList.remove("done");b.title="Copy link"},1600)}catch(err){prompt("Copy this link:",location.href.split("#")[0])}};
+document.getElementById("revBtn").onclick=()=>{st.rev=!st.rev;render()};
 const fromHash=()=>{const h=location.hash.slice(1);if(GAMES.some(g=>g.id==h))open(h);else if(ov.classList.contains("open"))close(false)};
 window.addEventListener("hashchange",fromHash);
 loadUrl();render();fromHash();
