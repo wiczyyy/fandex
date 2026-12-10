@@ -21,7 +21,7 @@ permissions:
 
 env:
   # Bump to force the Android engine to be rebuilt.
-  CORE_VERSION: "1"
+  CORE_VERSION: "2"
   LIBRETRODROID_COMMIT: aa8a84c
 
 jobs:
@@ -130,7 +130,10 @@ jobs:
           cat mkxp-z/subprojects/physfs.wrap
       - name: Build
         run: |
-          NDK="$ANDROID_NDK_LATEST_HOME"
+          # The newest NDK's C++ library breaks a bundled audio library (fmt), so use NDK 26.
+          ls "$ANDROID_HOME/ndk"
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"
+          [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
           echo "NDK: $NDK"
           TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
           cd mkxp-z
