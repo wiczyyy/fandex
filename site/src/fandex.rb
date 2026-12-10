@@ -928,6 +928,71 @@ module FanDex
 end
 FanDex.fix_caller(true)
 
+# Keyboard: this engine passes keys through but not typed text, and it only
+# understands key names (:BACKSPACE, :A ...) in RPG Maker VX Ace games. Teach
+# it the names for every game, and build typed text from the keys pressed, so
+# games that ask for typing work with the on-screen or a real keyboard.
+module FanDex
+  KEYS = {}
+  ("A".."Z").each_with_index { |c, i| KEYS[c.to_sym] = 4 + i }
+  (1..9).each { |n| KEYS["NUMBER_#{n}".to_sym] = 29 + n }
+  KEYS[:NUMBER_0] = 39
+  { :RETURN => 40, :ENTER => 40, :ESCAPE => 41, :ESC => 41, :BACKSPACE => 42, :BACK => 42,
+    :TAB => 43, :SPACE => 44, :MINUS => 45, :EQUALS => 46, :LEFTBRACKET => 47,
+    :RIGHTBRACKET => 48, :BACKSLASH => 49, :SEMICOLON => 51, :APOSTROPHE => 52,
+    :GRAVE => 53, :COMMA => 54, :PERIOD => 55, :SLASH => 56, :CAPSLOCK => 57,
+    :RIGHT => 79, :LEFT => 80, :DOWN => 81, :UP => 82, :DELETE => 76, :HOME => 74,
+    :END => 77, :PAGEUP => 75, :PAGEDOWN => 78, :INSERT => 73,
+    :LCTRL => 224, :CTRL => 224, :CONTROL => 224, :LSHIFT => 225, :SHIFT => 225, :LALT => 226, :ALT => 226,
+    :RCTRL => 228, :RSHIFT => 229, :RALT => 230 }.each { |k, v| KEYS[k] = v }
+  (1..12).each { |n| KEYS["F#{n}".to_sym] = 57 + n }
+
+  TYPED = []
+  ("a".."z").each_with_index { |c, i| TYPED << [4 + i, c, c.upcase] }
+  "1234567890".chars.each_with_index { |c, i| TYPED << [30 + i, c, "!@\#$%^&*()"[i]] }
+  [[44, " ", " "], [45, "-", "_"], [46, "=", "+"], [47, "[", "{"], [48, "]", "}"],
+   [49, "\\", "|"], [51, ";", ":"], [52, "'", "\""], [53, "`", "~"], [54, ",", "<"],
+   [55, ".", ">"], [56, "/", "?"]].each { |e| TYPED << e }
+
+  def self.typed_text
+    return "" unless defined?(::Input) && ::Input.respond_to?(:fandex_triggerex?)
+    @caps = !@caps if ::Input.fandex_triggerex?(57)
+    shift = ::Input.fandex_pressex?(225) || ::Input.fandex_pressex?(229)
+    out = +""
+    TYPED.each do |code, low, high|
+      next unless ::Input.fandex_triggerex?(code) || (::Input.respond_to?(:fandex_repeatex?) && ::Input.fandex_repeatex?(code))
+      up = shift
+      up = !up if @caps && low =~ /[a-z]/
+      out << (up ? high : low)
+    end
+    out
+  rescue StandardError
+    ""
+  end
+end
+
+if defined?(::Input)
+  class << ::Input
+    %w[triggerex? pressex? repeatex? releaseex?].each do |name|
+      next unless method_defined?(name)
+      plain = "fandex_#{name}"
+      alias_method plain, name
+      define_method(name) do |code, *rest|
+        code = FanDex::KEYS.fetch(code, code) if code.is_a?(Symbol)
+        send(plain, code, *rest)
+      end
+    end
+
+    if method_defined?(:gets)
+      alias_method :fandex_gets, :gets
+      def gets(*a)
+        text = fandex_gets(*a).to_s
+        text.empty? ? FanDex.typed_text : text
+      end
+    end
+  end
+end
+
 # Downloads (mkxp-z's HTTPLite, used by games like Infinite Fusion to check
 # for updates and fetch sprites) aren't available here. Answer every request
 # as "no connection", so games carry on offline.

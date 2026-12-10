@@ -1,5 +1,5 @@
 diff --git a/libretrodroid/src/main/cpp/environment.cpp b/libretrodroid/src/main/cpp/environment.cpp
-index c904491..96d06e4 100644
+index c904491..983f28b 100644
 --- a/libretrodroid/src/main/cpp/environment.cpp
 +++ b/libretrodroid/src/main/cpp/environment.cpp
 @@ -148,6 +148,17 @@ bool Environment::environment_handle_set_controller_info(const struct retro_cont
@@ -59,7 +59,31 @@ index c904491..96d06e4 100644
  
      switch (level) {
  #if VERBOSE_LOGGING
-@@ -241,6 +281,28 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
+@@ -221,6 +261,12 @@ bool Environment::handle_callback_set_rumble_state(unsigned port, enum retro_rum
+     return true;
+ }
+ 
++// FanDex: keyboard events for cores that ask for them (on-screen keyboard).
++static retro_keyboard_event_t fandex_keyboard_cb = nullptr;
++void fandex_send_keyboard(bool down, unsigned keycode, uint32_t character, uint16_t mods) {
++    if (fandex_keyboard_cb) fandex_keyboard_cb(down, keycode, character, mods);
++}
++
+ bool Environment::callback_environment(unsigned cmd, void *data) {
+     return Environment::getInstance().handle_callback_environment(cmd, data);
+ }
+@@ -231,6 +277,10 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
+             *((bool*) data) = true;
+             return true;
+ 
++        case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
++            fandex_keyboard_cb = data ? static_cast<const struct retro_keyboard_callback*>(data)->callback : nullptr;
++            return true;
++
+         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
+             LOGD("Called SET_PIXEL_FORMAT");
+             pixelFormat = *static_cast<enum retro_pixel_format *>(data);
+@@ -241,6 +291,28 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
              LOGD("Called SET_INPUT_DESCRIPTORS");
              return false;
  
@@ -88,3 +112,63 @@ index c904491..96d06e4 100644
          case RETRO_ENVIRONMENT_GET_VARIABLE:
              LOGD("Called RETRO_ENVIRONMENT_GET_VARIABLE");
              return environment_handle_get_variable(static_cast<struct retro_variable*>(data));
+diff --git a/libretrodroid/src/main/cpp/libretrodroidjni.cpp b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
+index a57de3e..a63a842 100644
+--- a/libretrodroid/src/main/cpp/libretrodroidjni.cpp
++++ b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
+@@ -43,6 +43,8 @@
+ #include "renderers/es3/imagerendereres3.h"
+ #include "utils/jnistring.h"
+ 
++void fandex_send_keyboard(bool down, unsigned keycode, uint32_t character, uint16_t mods); // in environment.cpp
++
+ namespace libretrodroid {
+ 
+ extern "C" {
+@@ -315,6 +317,17 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyEvent
+     LibretroDroid::getInstance().onKeyEvent(port, action, keyCode);
+ }
+ 
++JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyboardEvent(
++    JNIEnv* env,
++    jclass obj,
++    jboolean down,
++    jint keyCode,
++    jint character,
++    jint modifiers
++) {
++    ::fandex_send_keyboard(down, (unsigned) keyCode, (uint32_t) character, (uint16_t) modifiers);
++}
++
+ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_create(
+     JNIEnv* env,
+     jclass obj,
+diff --git a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
+index 7f7da44..cb6f4bc 100644
+--- a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
++++ b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
+@@ -147,6 +147,8 @@ public class LibretroDroid {
+ 
+     public static native void onKeyEvent(int port, int action, int keyCode);
+ 
++    public static native void onKeyboardEvent(boolean down, int keyCode, int character, int modifiers);
++
+     public static native void refreshAspectRatio();
+ 
+     public static native Controller[][] getControllers();
+diff --git a/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt b/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
+index 10a9f2d..75c3028 100644
+--- a/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
++++ b/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
+@@ -195,6 +195,11 @@ object LibretroDroidSession {
+         send { LibretroDroid.onKeyEvent(port, action, keyCode) }
+     }
+ 
++    // Keyboard keys (RETROK_* codes) for cores that read the keyboard.
++    fun sendKeyboardEvent(down: Boolean, keyCode: Int, character: Int = 0, modifiers: Int = 0) {
++        send { LibretroDroid.onKeyboardEvent(down, keyCode, character, modifiers) }
++    }
++
+     fun sendMotionEvent(source: Int, xAxis: Float, yAxis: Float, port: Int = 0) {
+         send { LibretroDroid.onMotionEvent(port, source, xAxis, yAxis) }
+     }

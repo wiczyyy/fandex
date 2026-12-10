@@ -40,7 +40,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var pad: View? = null
     private var started = false
     private var created = false
-    private var speed = 1
+    private var speed = 1f
+    private var fastSpeed = 2f
+    private var keyboard: Keyboard? = null
+    private var toolbar: android.widget.LinearLayout? = null
+    private var editing = false
+    private var editBar: View? = null
+    private var muted = false
     private val prefs by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
     private fun opt(name: String, def: Boolean) = prefs.getBoolean(name, def)
     private fun setOpt(name: String, v: Boolean) = prefs.edit().putBoolean(name, v).apply()
@@ -52,6 +58,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private val held = HashSet<Int>()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    // On-screen button size, from the settings (60%–160%).
+    private fun pd(v: Int) = (v * resources.displayMetrics.density * prefs.getInt("padScale", 100) / 100f).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +73,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val id = intent.getStringExtra("id")
         game = Library.load(this).firstOrNull { it.id == id } ?: run { finish(); return }
         game.played = System.currentTimeMillis()
+        fastSpeed = prefs.getFloat("fastSpeed", 2f)
         Library.update(this, game)
         CrashReport.gameStarted(this, game.title)
 
@@ -146,7 +155,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     .setCancelable(false).show()
             }
         }
-        addMenuButton()
+        addToolbar()
         ui.post(infoTick)
         (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(this, null)
         updatePad()
@@ -173,6 +182,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             CrashReport.gameEnded(this)
         }
         ui.removeCallbacksAndMessages(null)
+        android.view.Choreographer.getInstance().removeFrameCallback(pacer)
         super.onDestroy()
     }
 
@@ -190,17 +200,113 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         return m?.refreshRate ?: if (d.refreshRate > 61f) 60f else d.refreshRate
     }
 
-    private fun addMenuButton() {
-        val b = TextView(this).apply {
-            text = "☰"
-            textSize = 20f
-            setTextColor(Color.argb(200, 255, 255, 255))
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(90, 0, 0, 0)) }
-            setOnClickListener { showMenu() }
-            contentDescription = "Menu"
+    // ---- Speed ----
+    // Whole speeds (2×, 3×) run that many game frames per screen frame.
+    // In-between speeds (1.5×) mix 1 and 2 frames so they average out.
+    private var speedAcc = 0f
+    private val pacer = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(t: Long) {
+            if (speed % 1f == 0f) return
+            speedAcc += speed
+            val n = speedAcc.toInt().coerceAtLeast(1)
+            speedAcc -= n
+            session.frameSpeed = n
+            android.view.Choreographer.getInstance().postFrameCallback(this)
         }
-        frame.addView(b, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
+    }
+
+    private fun setSpeed(v: Float) {
+        speed = v
+        android.view.Choreographer.getInstance().removeFrameCallback(pacer)
+        speedAcc = 0f
+        if (v % 1f == 0f) session.frameSpeed = v.toInt()
+        else android.view.Choreographer.getInstance().postFrameCallback(pacer)
+        updateInfo()
+        paintToolbar()
+    }
+
+    private fun speedLabel(v: Float) = if (v % 1f == 0f) "${v.toInt()}×" else "${v}×"
+
+    // ---- Quick buttons: a slim bar on the right that tucks away ----
+
+    private fun glass(radius: Int = 14, alpha: Int = 150) = GradientDrawable().apply {
+        cornerRadius = dp(radius).toFloat()
+        setColor(Color.argb(alpha, 18, 20, 28))
+        setStroke(dp(1), Color.argb(60, 255, 255, 255))
+    }
+
+    private val toolButtons = HashMap<String, TextView>()
+
+    private fun addToolbar() {
+        val bar = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = glass(22)
+        }
+        fun tool(id: String, label: String, desc: String, onLong: (() -> Unit)? = null, onTap: () -> Unit) {
+            val t = TextView(this).apply {
+                text = label
+                textSize = 17f
+                gravity = Gravity.CENTER
+                contentDescription = desc
+                setTextColor(Color.WHITE)
+                setOnClickListener { buzz(it); onTap() }
+                if (onLong != null) setOnLongClickListener { buzz(it); onLong(); true }
+            }
+            toolButtons[id] = t
+            bar.addView(t, android.widget.LinearLayout.LayoutParams(dp(40), dp(40)).apply { setMargins(0, dp(2), 0, dp(2)) })
+        }
+        tool("menu", "☰", "Menu") { showMenu() }
+        tool("keys", "⌨", "Keyboard") { toggleKeyboard() }
+        tool("fast", "»", "Fast forward (hold to pick the speed)", onLong = { session.stop(); pickSpeed() }) {
+            setSpeed(if (speed == 1f) fastSpeed else 1f)
+        }
+        tool("pad", "◎", "Show or hide on-screen buttons") { forcePad = pad == null; updatePad(); paintToolbar() }
+        tool("edit", "✥", "Move on-screen buttons") { startEditing() }
+        tool("hide", "›", "Tuck the bar away") { setToolbarOpen(!opt("toolbarOpen", true)) }
+        toolbar = bar
+        frame.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(10), dp(8), 0) })
+        setToolbarOpen(opt("toolbarOpen", true))
+    }
+
+    private fun setToolbarOpen(open: Boolean) {
+        setOpt("toolbarOpen", open)
+        for ((id, v) in toolButtons) if (id != "hide") v.visibility = if (open) View.VISIBLE else View.GONE
+        toolButtons["hide"]?.text = if (open) "›" else "‹"
+        toolbar?.background = if (open) glass(22) else glass(22, 90)
+        paintToolbar()
+    }
+
+    private fun paintToolbar() {
+        fun lit(id: String, on: Boolean) {
+            toolButtons[id]?.apply {
+                setTextColor(if (on) Color.BLACK else Color.WHITE)
+                background = if (on) GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(235, 79, 209, 197)) } else null
+            }
+        }
+        lit("keys", keyboard != null)
+        lit("fast", speed != 1f)
+        lit("pad", pad != null)
+        lit("edit", editing)
+        toolButtons["fast"]?.text = if (speed != 1f) speedLabel(speed) else "»"
+        toolButtons["fast"]?.textSize = if (speed != 1f) 12f else 17f
+    }
+
+    // ---- On-screen keyboard ----
+
+    private fun toggleKeyboard() {
+        val k = keyboard
+        if (k != null) {
+            k.releaseAll(); frame.removeView(k); keyboard = null
+        } else {
+            val kb = Keyboard(this, { down, code, ch -> session.sendKeyboardEvent(down, code, ch) }, ::buzz)
+            val w = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+            val h = (resources.displayMetrics.heightPixels * 0.46f).toInt()
+            frame.addView(kb, FrameLayout.LayoutParams(w, h, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
+            keyboard = kb
+        }
+        toolbar?.bringToFront()
+        paintToolbar()
     }
 
     private fun showMenu() {
@@ -209,13 +315,14 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val wide = game.screen == "wide"
         val items = arrayOf(
             "Resume",
-            "Speed: ${speed}×",
+            "Speed: ${speedLabel(speed)} (fast-forward button: ${speedLabel(fastSpeed)})",
             if (wide) "Screen: original shape (restarts the game)" else "Screen: widescreen, beta (restarts the game)",
             if (pad != null) "Hide on-screen buttons" else "Show on-screen buttons",
             "Controls and display…",
             "Restart game",
             "Quit to My games",
             "Copy report for Claude",
+            if (muted) "Turn sound on" else "Mute sound",
         )
         AlertDialog.Builder(this)
             .setTitle(game.title)
@@ -228,11 +335,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                         recreateGame()
                         return@setItems
                     }
-                    3 -> { forcePad = if (pad != null) false else true; updatePad() }
+                    3 -> { forcePad = if (pad != null) false else true; updatePad(); paintToolbar() }
                     4 -> { showOptions(); return@setItems }
                     5 -> { confirmRestart(); return@setItems }
                     6 -> { finish(); return@setItems }
                     7 -> CrashReport.copyNow(this, game.title)
+                    8 -> { muted = !muted; session.audioEnabled = !muted }
                 }
                 if (started) session.start()
             }
@@ -241,13 +349,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     private fun pickSpeed() {
-        val speeds = intArrayOf(1, 2, 3, 4, 6)
+        val speeds = floatArrayOf(1f, 1.25f, 1.5f, 1.75f, 2f, 3f, 4f)
+        val cur = speeds.indexOfFirst { it == speed }.coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("Game speed")
-            .setSingleChoiceItems(speeds.map { if (it == 1) "1× (normal)" else "${it}×" }.toTypedArray(), speeds.indexOf(speed).coerceAtLeast(0)) { d, i ->
-                speed = speeds[i]
-                session.frameSpeed = speed
-                updateInfo()
+            .setSingleChoiceItems(speeds.map { if (it == 1f) "1× (normal)" else speedLabel(it) }.toTypedArray(), cur) { d, i ->
+                if (speeds[i] != 1f) { fastSpeed = speeds[i]; prefs.edit().putFloat("fastSpeed", fastSpeed).apply() }
+                setSpeed(speeds[i])
                 d.dismiss()
             }
             .setOnDismissListener { if (started) session.start() }
@@ -274,12 +382,99 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             .setMultiChoiceItems(names, checked) { _, i, v -> checked[i] = v }
             .setPositiveButton("Done") { _, _ ->
                 keys.forEachIndexed { i, k -> setOpt(k, checked[i]) }
-                if (pad != null) { frame.removeView(pad); pad = null }
-                updatePad()
+                rebuildPad()
                 updateInfo()
             }
+            .setNeutralButton("Button size…") { _, _ -> showButtonLook() }
             .setOnDismissListener { if (started) session.start() }
             .show()
+    }
+
+    private fun rebuildPad() {
+        if (pad != null) { frame.removeView(pad); pad = null }
+        updatePad()
+        toolbar?.bringToFront()
+        keyboard?.bringToFront()
+    }
+
+    // Size and see-through of the on-screen buttons, with live preview.
+    private fun showButtonLook() {
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        fun slider(title: String, key: String, min: Int, max: Int, def: Int, apply: () -> Unit) {
+            val label = TextView(this).apply { textSize = 14f }
+            fun show(v: Int) { label.text = "$title: $v%" }
+            show(prefs.getInt(key, def))
+            val bar = android.widget.SeekBar(this).apply {
+                this.max = max - min
+                progress = prefs.getInt(key, def) - min
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(b: android.widget.SeekBar, p: Int, user: Boolean) {
+                        prefs.edit().putInt(key, p + min).apply(); show(p + min); apply()
+                    }
+                    override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+                    override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+                })
+            }
+            box.addView(label); box.addView(bar)
+        }
+        slider("Button size", "padScale", 60, 160, 100) { rebuildPad() }
+        slider("Buttons visible", "padAlpha", 15, 100, 100) { pad?.alpha = prefs.getInt("padAlpha", 100) / 100f }
+        AlertDialog.Builder(this)
+            .setTitle("On-screen buttons")
+            .setView(box)
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Reset") { _, _ -> prefs.edit().remove("padScale").remove("padAlpha").apply(); rebuildPad() }
+            .setOnDismissListener { if (started) session.start() }
+            .show()
+    }
+
+    // ---- Moving the on-screen buttons ----
+
+    private fun startEditing() {
+        if (pad == null) { forcePad = true; updatePad() }
+        editing = true
+        val bar = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(6), dp(6), dp(6))
+            background = glass(22, 200)
+            addView(TextView(this@GameActivity).apply { text = "Drag buttons to move them"; setTextColor(Color.WHITE); textSize = 13f })
+            fun act(label: String, f: () -> Unit) = addView(TextView(this@GameActivity).apply {
+                text = label; setTextColor(Color.BLACK); textSize = 13f; setTypeface(typeface, Typeface.BOLD)
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(235, 79, 209, 197)) }
+                setOnClickListener { f() }
+            }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+            act("Reset") {
+                val e = prefs.edit(); prefs.all.keys.filter { it.startsWith("pos.") }.forEach { e.remove(it) }; e.apply()
+                rebuildPad()
+            }
+            act("Done") { stopEditing() }
+        }
+        editBar = bar
+        frame.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(10) })
+        paintToolbar()
+    }
+
+    private fun stopEditing() {
+        editing = false
+        editBar?.let { frame.removeView(it) }; editBar = null
+        paintToolbar()
+    }
+
+    // Saved moves are kept as offsets (in dp) from each button's usual place.
+    private fun applySavedPos(v: View, id: String) {
+        val d = resources.displayMetrics.density
+        v.translationX = prefs.getFloat("pos.$id.x", 0f) * d
+        v.translationY = prefs.getFloat("pos.$id.y", 0f) * d
+    }
+
+    private fun savePos(v: View, id: String) {
+        val d = resources.displayMetrics.density
+        prefs.edit().putFloat("pos.$id.x", v.translationX / d).putFloat("pos.$id.y", v.translationY / d).apply()
     }
 
     // Time, battery and speed in a corner, refreshed every 20 seconds.
@@ -300,7 +495,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val bm = getSystemService(BATTERY_SERVICE) as android.os.BatteryManager
         val pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
-        v.text = "$time  ·  🔋 $pct%" + if (speed > 1) "  ·  ${speed}×" else ""
+        v.text = "$time  ·  🔋 $pct%" + if (speed != 1f) "  ·  ${speedLabel(speed)}" else ""
     }
 
     private fun recreateGame() {
@@ -330,10 +525,47 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
-            if (event.repeatCount == 0) session.sendKeyEvent(event.action, code)
+            if (event.repeatCount == 0) {
+                session.sendKeyEvent(event.action, code)
+                if (!isPadKey(event)) retroKey(code)?.let { session.sendKeyboardEvent(event.action == KeyEvent.ACTION_DOWN, it, event.unicodeChar) }
+            }
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // A real keyboard's keys, as the keyboard codes the engine reads.
+    private fun retroKey(code: Int): Int? = when (code) {
+        in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> 'a'.code + (code - KeyEvent.KEYCODE_A)
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> '0'.code + (code - KeyEvent.KEYCODE_0)
+        in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 -> 282 + (code - KeyEvent.KEYCODE_F1)
+        KeyEvent.KEYCODE_SPACE -> 32
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> 13
+        KeyEvent.KEYCODE_DEL -> 8
+        KeyEvent.KEYCODE_FORWARD_DEL -> 127
+        KeyEvent.KEYCODE_ESCAPE -> 27
+        KeyEvent.KEYCODE_TAB -> 9
+        KeyEvent.KEYCODE_SHIFT_LEFT -> 304
+        KeyEvent.KEYCODE_SHIFT_RIGHT -> 303
+        KeyEvent.KEYCODE_CTRL_LEFT -> 306
+        KeyEvent.KEYCODE_ALT_LEFT -> 308
+        KeyEvent.KEYCODE_CAPS_LOCK -> 301
+        KeyEvent.KEYCODE_MINUS -> 45
+        KeyEvent.KEYCODE_EQUALS -> 61
+        KeyEvent.KEYCODE_LEFT_BRACKET -> 91
+        KeyEvent.KEYCODE_RIGHT_BRACKET -> 93
+        KeyEvent.KEYCODE_BACKSLASH -> 92
+        KeyEvent.KEYCODE_SEMICOLON -> 59
+        KeyEvent.KEYCODE_APOSTROPHE -> 39
+        KeyEvent.KEYCODE_GRAVE -> 96
+        KeyEvent.KEYCODE_COMMA -> 44
+        KeyEvent.KEYCODE_PERIOD -> 46
+        KeyEvent.KEYCODE_SLASH -> 47
+        KeyEvent.KEYCODE_DPAD_UP -> 273
+        KeyEvent.KEYCODE_DPAD_DOWN -> 274
+        KeyEvent.KEYCODE_DPAD_RIGHT -> 275
+        KeyEvent.KEYCODE_DPAD_LEFT -> 276
+        else -> null
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
@@ -359,7 +591,11 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun updatePad() {
         val want = forcePad ?: !controllerConnected()
         if (want && pad == null) {
-            pad = buildPad().also { frame.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            pad = buildPad().also {
+                it.alpha = prefs.getInt("padAlpha", 100) / 100f
+                frame.addView(it, FrameLayout.LayoutParams(-1, -1))
+                toolbar?.bringToFront(); keyboard?.bringToFront(); editBar?.bringToFront()
+            }
         } else if (!want && pad != null) {
             frame.removeView(pad); pad = null
         }
@@ -397,19 +633,30 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun key(label: String, code: Int, size: Int = 58): TextView = TextView(this).apply {
+        val id = "k$code"
         text = label
-        textSize = if (label.length > 2) 12f else 18f
+        textSize = (if (label.length > 2) 12f else 18f) * prefs.getInt("padScale", 100) / 100f
         setTypeface(typeface, Typeface.BOLD)
-        setTextColor(Color.argb(220, 255, 255, 255))
+        setTextColor(Color.argb(230, 255, 255, 255))
         gravity = Gravity.CENTER
         background = GradientDrawable().apply {
             shape = if (label.length > 2) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
-            cornerRadius = dp(16).toFloat()
-            setColor(Color.argb(70, 255, 255, 255))
-            setStroke(dp(1), Color.argb(110, 255, 255, 255))
+            cornerRadius = pd(17).toFloat()
+            setColor(Color.argb(80, 18, 20, 28))
+            setStroke(dp(2), Color.argb(150, 255, 255, 255))
         }
-        layoutParams = FrameLayout.LayoutParams(dp(size), dp(if (label.length > 2) 34 else size))
+        layoutParams = FrameLayout.LayoutParams(pd(size), pd(if (label.length > 2) 34 else size))
+        applySavedPos(this, id)
+        var sx = 0f; var sy = 0f; var tx = 0f; var ty = 0f
         setOnTouchListener { v, e ->
+            if (editing) {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; tx = v.translationX; ty = v.translationY; v.alpha = 0.7f }
+                    MotionEvent.ACTION_MOVE -> { v.translationX = tx + e.rawX - sx; v.translationY = ty + e.rawY - sy }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.alpha = 1f; savePos(v, id) }
+                }
+                return@setOnTouchListener true
+            }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.alpha = 0.6f; buzz(v)
@@ -495,8 +742,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun place(parent: FrameLayout, v: View, gravity: Int, x: Int, y: Int) {
         (v.layoutParams as FrameLayout.LayoutParams).apply {
             this.gravity = gravity
-            if (gravity and Gravity.START == Gravity.START) leftMargin = dp(x) else rightMargin = dp(x)
-            bottomMargin = dp(y)
+            if (gravity and Gravity.START == Gravity.START) leftMargin = pd(x) else rightMargin = pd(x)
+            bottomMargin = pd(y)
         }
         parent.addView(v)
     }
