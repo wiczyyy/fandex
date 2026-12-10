@@ -169,9 +169,83 @@ module Graphics
           FanDex.report_size
         end
       end
-      FanDex.follow_camera if FanDex::MODE == "wide"
+      if FanDex::MODE == "wide"
+        FanDex.follow_camera
+        FanDex.hook_battles
+      end
       fandex_original_update(*args)
     end
+  end
+end
+
+# Fix 3: in widescreen, battle backgrounds are pictures made for the game's
+# original width, so they stop short and leave a black strip. Extend them to the
+# full width by continuing the picture as a mirror image past its right edge
+# (seamless where they meet). Pokemon, HP boxes and menus are left where the
+# game puts them.
+module FanDex
+  BATTLE_BG_KEYS = ["battle_bg", "battlebg"].freeze
+
+  def self.widen_battle_bitmap(bmp, width)
+    return nil if bmp.nil? || bmp.disposed? || bmp.width >= width || bmp.width < 64
+    w = bmp.width
+    out = Bitmap.new(width, bmp.height)
+    out.blt(0, 0, bmp, bmp.rect)
+    x = w
+    while x < width
+      src = (2 * w) - 1 - x
+      src = 0 if src < 0
+      out.blt(x, 0, bmp, Rect.new(src, 0, 1, bmp.height))
+      x += 1
+    end
+    out
+  end
+
+  def self.widen_battle_backdrop(sprites)
+    return unless sprites.is_a?(Hash)
+    BATTLE_BG_KEYS.each do |key|
+      spr = sprites[key]
+      next unless spr && !spr.disposed? && spr.respond_to?(:bitmap) && spr.bitmap
+      next unless spr.x <= 0 && (spr.zoom_x - 1.0).abs < 0.01
+      wide = widen_battle_bitmap(spr.bitmap, Graphics.width - spr.x.to_i)
+      next unless wide
+      (@battle_bitmaps ||= []) << wide
+      @battle_bitmaps.shift.dispose while @battle_bitmaps.length > 4
+      spr.bitmap = wide
+      log("Widescreen: battle background extended to #{wide.width} pixels")
+    end
+  rescue StandardError => e
+    log("Widescreen battle background skipped: #{e.class}")
+  end
+
+  # Game scripts load after this file, so wait until the battle scene exists.
+  def self.hook_battles
+    return if @battles_hooked
+    @battle_hook_tries = (@battle_hook_tries || 0) + 1
+    return unless @battle_hook_tries % 30 == 1
+    scenes = []
+    scenes << ::Battle::Scene if defined?(::Battle::Scene) && ::Battle::Scene.is_a?(Class)
+    scenes << ::PokeBattle_Scene if defined?(::PokeBattle_Scene)
+    return if scenes.empty?
+    scenes.each do |klass|
+      [:pbCreateBackdropSprites, :pbBackdrop].each do |name|
+        next unless klass.method_defined?(name) || klass.private_method_defined?(name)
+        next if klass.method_defined?(:"fandex_#{name}") || klass.private_method_defined?(:"fandex_#{name}")
+        klass.class_eval do
+          alias_method :"fandex_#{name}", name
+          define_method(name) do |*a, &b|
+            r = send(:"fandex_#{name}", *a, &b)
+            FanDex.widen_battle_backdrop(@sprites)
+            r
+          end
+        end
+      end
+    end
+    @battles_hooked = true
+    log("Widescreen: battle hook ready")
+  rescue StandardError => e
+    @battles_hooked = true
+    log("Widescreen battle hook skipped: #{e.class}")
   end
 end
 
