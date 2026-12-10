@@ -573,10 +573,23 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         else -> null
     }
 
+    // The left stick moves like the D-pad (games here only read the D-pad).
+    private val stickHeld = HashSet<Int>()
+    private fun stickToDpad(x: Float, y: Float) {
+        val want = HashSet<Int>()
+        if (x > 0.5f) want.add(KeyEvent.KEYCODE_DPAD_RIGHT)
+        if (x < -0.5f) want.add(KeyEvent.KEYCODE_DPAD_LEFT)
+        if (y > 0.5f) want.add(KeyEvent.KEYCODE_DPAD_DOWN)
+        if (y < -0.5f) want.add(KeyEvent.KEYCODE_DPAD_UP)
+        for (k in stickHeld.toList()) if (k !in want) { stickHeld.remove(k); session.sendKeyEvent(KeyEvent.ACTION_UP, k) }
+        for (k in want) if (stickHeld.add(k)) session.sendKeyEvent(KeyEvent.ACTION_DOWN, k)
+    }
+
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (created && (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
             session.sendMotionEvent(LibretroDroidSession.MOTION_SOURCE_DPAD, event.getAxisValue(MotionEvent.AXIS_HAT_X), event.getAxisValue(MotionEvent.AXIS_HAT_Y))
             session.sendMotionEvent(LibretroDroidSession.MOTION_SOURCE_ANALOG_LEFT, event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y))
+            stickToDpad(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y))
             session.sendMotionEvent(LibretroDroidSession.MOTION_SOURCE_ANALOG_RIGHT, event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RZ))
             return true
         }
