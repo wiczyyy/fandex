@@ -35,26 +35,43 @@ object Setup {
     // Games with huge sprite folders (Infinite Fusion and its relatives) take
     // many minutes to index on Android storage. Games made for this engine use
     // exact file names, so switch the index off in their own settings file.
-    private val hugeFolders = listOf("Graphics/CustomBattlers", "Graphics/Battlers/CustomBattlers")
+    private val hugeFolders = listOf("Graphics/CustomBattlers", "Graphics/Battlers/CustomBattlers", "Graphics/Battlers/spritesheets", "Graphics/Battlers/special")
 
     fun fastStart(gameDir: File): Boolean {
-        if (hugeFolders.none { File(gameDir, it).isDirectory }) return false
+        val huge = hugeFolders.firstOrNull { File(gameDir, it).isDirectory }
+        if (huge == null) {
+            android.util.Log.i("FanDex", "fast start: not needed (no huge sprite folder in ${gameDir.name})")
+            return false
+        }
         val conf = File(gameDir, "mkxp.json")
-        if (!conf.isFile) return false
         return runCatching {
+            if (!conf.isFile) {
+                // No settings file: make one with the same old-Ruby mode the engine
+                // uses for games without one, plus the faster start.
+                conf.writeText("{\n  \"pathCache\": false,\n  \"syntaxTransform\": 2\n}\n")
+                android.util.Log.i("FanDex", "fast start: created mkxp.json ($huge)")
+                return@runCatching true
+            }
             val text = conf.readText()
-            val key = Regex("\"pathCache\"\\s*:\\s*(true|false)")
-            val updated = when {
-                key.containsMatchIn(text) -> key.replace(text, "\"pathCache\": false")
-                text.contains("{") -> text.replaceFirst("{", "{\n  \"pathCache\": false,")
-                else -> return@runCatching false
+            // Only real settings count; lines starting with // are comments.
+            val live = Regex("(?m)^(?!\\s*//)(.*?)\"pathCache\"\\s*:\\s*(true|false)")
+            val updated = if (live.containsMatchIn(text)) {
+                live.replace(text) { m -> m.groupValues[1] + "\"pathCache\": false" }
+            } else {
+                val brace = text.indexOf('{')
+                if (brace < 0) return@runCatching false
+                text.substring(0, brace + 1) + "\n  \"pathCache\": false," + text.substring(brace + 1)
             }
             if (updated != text) {
                 val backup = File(gameDir, "mkxp.json.fandex-backup")
                 if (!backup.exists()) conf.copyTo(backup)
                 conf.writeText(updated)
             }
+            android.util.Log.i("FanDex", "fast start: file index off ($huge)")
             true
-        }.getOrDefault(false)
+        }.getOrElse { e ->
+            android.util.Log.w("FanDex", "fast start failed: $e")
+            false
+        }
     }
 }
