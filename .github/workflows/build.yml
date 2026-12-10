@@ -50,7 +50,8 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          sudo apt update
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
+          sudo apt update || true
           sudo apt install -y curl python3-pip innoextract
           pip3 install rpzip
 
@@ -87,7 +88,8 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          sudo apt update
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
+          sudo apt update || true
           sudo apt install -y curl build-essential automake libtool zip universal-ctags ruby
 
       - name: Set up WASI SDK
@@ -127,7 +129,8 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          sudo apt update
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
+          sudo apt update || true
           sudo apt install -y meson cmake
 
       - name: Set up Emscripten SDK
