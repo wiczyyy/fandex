@@ -180,6 +180,7 @@ module Graphics
       FanDex.hook_tiles
       FanDex.hook_text_entry
       FanDex.hook_transfer
+      FanDex.check_cheats
       FanDex.ensure_exists(true)
       FanDex.fix_caller(true)
       if FanDex::MODE == "wide"
@@ -798,6 +799,67 @@ module FanDex
     @transfer_hooked = true
   end
 
+  # Cheats (from the app's menu). The app holds F13 and presses a number:
+  # 1 heal party, 2 items, 3 level up, 4 walk through walls, 5 money.
+  def self.check_cheats
+    return unless defined?(::Input) && ::Input.respond_to?(:fandex_pressex?)
+    held = ::Input.fandex_pressex?(104)
+    @cheat_keys ||= {}
+    (1..5).each do |n|
+      down = held && ::Input.fandex_pressex?(29 + n)
+      run_cheat(n) if down && !@cheat_keys[n]
+      @cheat_keys[n] = down
+    end
+  rescue StandardError => e
+    log("Cheat failed: #{e.class}: #{e.message}")
+  end
+
+  def self.cheat_party
+    t = (defined?($player) && $player) || (defined?($Trainer) && $Trainer)
+    t && t.respond_to?(:party) ? t.party.compact : []
+  end
+
+  def self.give_item(sym, qty)
+    if defined?($bag) && $bag && $bag.respond_to?(:add)
+      $bag.add(sym, qty)
+    elsif defined?($PokemonBag) && $PokemonBag
+      id = (defined?(::PBItems) && ::PBItems.const_defined?(sym)) ? ::PBItems.const_get(sym) : sym
+      $PokemonBag.pbStoreItem(id, qty)
+    end
+  rescue StandardError
+    nil
+  end
+
+  def self.run_cheat(n)
+    case n
+    when 1
+      cheat_party.each { |pk| pk.respond_to?(:heal) ? pk.heal : nil }
+      pbHealAll if cheat_party.empty? && defined?(pbHealAll)
+      log("Cheat: party healed")
+    when 2
+      { :POKEBALL => 20, :ULTRABALL => 10, :RARECANDY => 10, :FULLRESTORE => 10, :MAXREVIVE => 5 }.each { |k, q| give_item(k, q) }
+      log("Cheat: items added")
+    when 3
+      cheat_party.each do |pk|
+        next unless pk.respond_to?(:level=) && pk.level < 100
+        pk.level += 1
+        pk.respond_to?(:calc_stats) ? pk.calc_stats : (pk.calcStats if pk.respond_to?(:calcStats))
+      end
+      log("Cheat: party levelled up")
+    when 4
+      if defined?($game_player) && $game_player.respond_to?(:through=)
+        $game_player.through = !$game_player.through
+        log("Cheat: walk through walls #{$game_player.through ? 'on' : 'off'}")
+      end
+    when 5
+      t = (defined?($player) && $player) || (defined?($Trainer) && $Trainer)
+      if t && t.respond_to?(:money=)
+        t.money += 10_000
+        log("Cheat: money added")
+      end
+    end
+  end
+
   def self.hook_tiles
     return if @tiles_hooked
     @tiles_tries = (@tiles_tries || 0) + 1
@@ -1199,6 +1261,7 @@ module FanDex
 
   def self.typed_text
     return "" unless defined?(::Input) && ::Input.respond_to?(:fandex_triggerex?)
+    return "" if ::Input.fandex_pressex?(104)
     @caps = !@caps if ::Input.fandex_triggerex?(57)
     shift = ::Input.fandex_pressex?(225) || ::Input.fandex_pressex?(229)
     out = +""

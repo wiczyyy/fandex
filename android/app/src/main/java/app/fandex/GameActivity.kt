@@ -241,6 +241,28 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         Toast.makeText(this, if (on) "Performance mode on. Fully applies next time you start the game." else "Performance mode off. Fully applies next time you start the game.", Toast.LENGTH_LONG).show()
     }
 
+    // Cheats for Pokémon Essentials games. The app holds F13 and taps a
+    // number key; FanDex's game script does the rest.
+    private fun showCheats() {
+        val names = arrayOf("Heal party", "Get items (balls, Rare Candies, Full Restores)", "Level up party (+1)", "Walk through walls (on/off)", "Add 10,000 money")
+        AlertDialog.Builder(this)
+            .setTitle("Cheats")
+            .setItems(names) { _, i ->
+                val digit = '1'.code + i
+                ui.postDelayed({
+                    session.sendKeyboardEvent(true, 294, 0)
+                    session.sendKeyboardEvent(true, digit, 0)
+                    ui.postDelayed({
+                        session.sendKeyboardEvent(false, digit, 0)
+                        session.sendKeyboardEvent(false, 294, 0)
+                        Toast.makeText(this, "${names[i].substringBefore(" (")}: done", Toast.LENGTH_SHORT).show()
+                    }, 250)
+                }, 400)
+            }
+            .setOnDismissListener { if (started) session.start() }
+            .show()
+    }
+
     private fun speedLabel(v: Float) = if (v % 1f == 0f) "${v.toInt()}×" else "${v}×"
 
     // ---- Quick buttons: a slim bar on the right that tucks away ----
@@ -340,6 +362,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             "Copy report for Claude",
             if (muted) "Turn sound on" else "Mute sound",
             "Performance mode: " + if (opt("perf", false)) "on" else "off",
+            "Cheats…",
         )
         AlertDialog.Builder(this)
             .setTitle(game.title)
@@ -359,6 +382,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     7 -> CrashReport.copyNow(this, game.title)
                     8 -> { muted = !muted; session.audioEnabled = !muted }
                     9 -> setPerformance(!opt("perf", false))
+                    10 -> { showCheats(); return@setItems }
                 }
                 if (started) session.start()
             }
