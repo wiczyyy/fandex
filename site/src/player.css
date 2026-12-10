@@ -165,3 +165,5 @@ kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bot
 .game .more .opts{border-top:0;padding:10px 0;border-bottom:1px solid var(--line)}
 .game .more .acts{padding-top:10px}
 @media (max-width:520px){.game{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"th gi" "play play" "more more"}.game .gthumb{width:72px;height:48px}.game .gini{font-size:18px}}
+
+@media (max-width:560px){.bar{flex-wrap:wrap;row-gap:6px}.bar nav{margin-left:0;width:100%;gap:16px;font-size:14px;overflow-x:auto;white-space:nowrap}}
