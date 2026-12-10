@@ -178,6 +178,7 @@ module Graphics
       FanDex.hook_events
       FanDex.hook_blur
       FanDex.hook_tiles
+      FanDex.hook_text_entry
       FanDex.ensure_exists(true)
       FanDex.fix_caller(true)
       if FanDex::MODE == "wide"
@@ -708,6 +709,31 @@ module FanDex
     @tile_freeing = false
     @tile_src = nil
     @tile_src_name = nil
+  end
+
+  # Typing names needs a keyboard, and this engine gets no typed letters.
+  # Essentials games also have an on-screen letter grid (PokemonEntryScene2,
+  # picked with the D-pad and A). Use it whenever the game picks the
+  # keyboard version (PokemonEntryScene).
+  def self.hook_text_entry
+    return if @text_entry_hooked
+    @text_entry_tries = (@text_entry_tries || 0) + 1
+    return unless @text_entry_tries % 30 == 1
+    return unless defined?(::PokemonEntryScene) && defined?(::PokemonEntryScene2)
+    @text_entry_hooked = true
+    keyboard_scene = ::PokemonEntryScene
+    grid_scene = ::PokemonEntryScene2
+    keyboard_scene.singleton_class.class_eval do
+      alias_method :fandex_entry_new, :new
+      define_method(:new) do |*a, &b|
+        return grid_scene.new(*a, &b) if equal?(keyboard_scene)
+        fandex_entry_new(*a, &b)
+      end
+    end
+    log("Name entry uses the on-screen letter grid")
+  rescue StandardError => e
+    @text_entry_hooked = true
+    log("Letter grid switch skipped: #{e.class}")
   end
 
   def self.hook_tiles
