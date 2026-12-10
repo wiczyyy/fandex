@@ -1,0 +1,257 @@
+diff --git a/src/physfs.c b/src/physfs.c
+index 6164202..35d5a16 100644
+--- a/src/physfs.c
++++ b/src/physfs.c
+@@ -129,12 +129,80 @@ typedef struct __PHYSFS_NativeIoInfo
+     void *handle;
+     const char *path;
+     int mode;   /* 'r', 'w', or 'a' */
++    /* mkxp-z/FanDex: read-ahead buffer for files opened for reading. Every
++       platform read can be a slow round trip (in the browser it crosses to
++       another thread), and archivers read in many tiny pieces. */
++    PHYSFS_uint8 *buf;
++    PHYSFS_uint64 bufstart; /* file offset of buf[0] */
++    PHYSFS_uint64 buflen;   /* valid bytes in buf */
++    PHYSFS_uint64 pos;      /* logical position */
++    PHYSFS_uint64 hpos;     /* position of the platform handle */
++    PHYSFS_sint64 len;      /* cached length, -1 if unknown */
+ } NativeIoInfo;
+ 
++#define NATIVEIO_BUFSIZE (128 * 1024)
++
++static int nativeIo_syncHandle(NativeIoInfo *info)
++{
++    if (info->hpos != info->pos)
++    {
++        BAIL_IF_ERRPASS(!__PHYSFS_platformSeek(info->handle, info->pos), 0);
++        info->hpos = info->pos;
++    } /* if */
++    return 1;
++} /* nativeIo_syncHandle */
++
+ static PHYSFS_sint64 nativeIo_read(PHYSFS_Io *io, void *buf, PHYSFS_uint64 len)
+ {
+     NativeIoInfo *info = (NativeIoInfo *) io->opaque;
+-    return __PHYSFS_platformRead(info->handle, buf, len);
++    PHYSFS_uint8 *out = (PHYSFS_uint8 *) buf;
++    PHYSFS_uint64 done = 0;
++
++    if (!info->buf)
++        return __PHYSFS_platformRead(info->handle, buf, len);
++
++    while (done < len)
++    {
++        const PHYSFS_uint64 want = len - done;
++        if ((info->pos >= info->bufstart) && (info->pos < info->bufstart + info->buflen))
++        {
++            PHYSFS_uint64 avail = info->bufstart + info->buflen - info->pos;
++            if (avail > want) avail = want;
++            memcpy(out + done, info->buf + (info->pos - info->bufstart), (size_t) avail);
++            info->pos += avail;
++            done += avail;
++            continue;
++        } /* if */
++
++        if (!nativeIo_syncHandle(info))
++            return done ? (PHYSFS_sint64) done : -1;
++
++        if (want >= NATIVEIO_BUFSIZE)
++        {
++            /* Big read: go straight to the file. */
++            const PHYSFS_sint64 rc = __PHYSFS_platformRead(info->handle, out + done, want);
++            if (rc <= 0)
++                return done ? (PHYSFS_sint64) done : rc;
++            info->pos += rc;
++            info->hpos = info->pos;
++            done += rc;
++            continue;
++        } /* if */
++
++        {
++            const PHYSFS_sint64 rc = __PHYSFS_platformRead(info->handle, info->buf, NATIVEIO_BUFSIZE);
++            if (rc <= 0)
++            {
++                info->buflen = 0;
++                return done ? (PHYSFS_sint64) done : rc;
++            } /* if */
++            info->bufstart = info->pos;
++            info->buflen = (PHYSFS_uint64) rc;
++            info->hpos = info->pos + rc;
++        }
++    } /* while */
++
++    return (PHYSFS_sint64) done;
+ } /* nativeIo_read */
+ 
+ static PHYSFS_sint64 nativeIo_write(PHYSFS_Io *io, const void *buffer,
+@@ -147,19 +215,28 @@ static PHYSFS_sint64 nativeIo_write(PHYSFS_Io *io, const void *buffer,
+ static int nativeIo_seek(PHYSFS_Io *io, PHYSFS_uint64 offset)
+ {
+     NativeIoInfo *info = (NativeIoInfo *) io->opaque;
+-    return __PHYSFS_platformSeek(info->handle, offset);
++    if (!info->buf)
++        return __PHYSFS_platformSeek(info->handle, offset);
++    info->pos = offset;  /* the handle follows on the next read */
++    return 1;
+ } /* nativeIo_seek */
+ 
+ static PHYSFS_sint64 nativeIo_tell(PHYSFS_Io *io)
+ {
+     NativeIoInfo *info = (NativeIoInfo *) io->opaque;
+-    return __PHYSFS_platformTell(info->handle);
++    if (!info->buf)
++        return __PHYSFS_platformTell(info->handle);
++    return (PHYSFS_sint64) info->pos;
+ } /* nativeIo_tell */
+ 
+ static PHYSFS_sint64 nativeIo_length(PHYSFS_Io *io)
+ {
+     NativeIoInfo *info = (NativeIoInfo *) io->opaque;
+-    return __PHYSFS_platformFileLength(info->handle);
++    if (!info->buf)
++        return __PHYSFS_platformFileLength(info->handle);
++    if (info->len < 0)
++        info->len = __PHYSFS_platformFileLength(info->handle);
++    return info->len;
+ } /* nativeIo_length */
+ 
+ static PHYSFS_Io *nativeIo_duplicate(PHYSFS_Io *io)
+@@ -178,6 +255,8 @@ static void nativeIo_destroy(PHYSFS_Io *io)
+ {
+     NativeIoInfo *info = (NativeIoInfo *) io->opaque;
+     __PHYSFS_platformClose(info->handle);
++    if (info->buf)
++        allocator.Free(info->buf);
+     allocator.Free((void *) info->path);
+     allocator.Free(info);
+     allocator.Free(io);
+@@ -225,6 +304,12 @@ PHYSFS_Io *__PHYSFS_createNativeIo(const char *path, const int mode)
+     info->handle = handle;
+     info->path = pathdup;
+     info->mode = mode;
++    info->buf = (mode == 'r') ? (PHYSFS_uint8 *) allocator.Malloc(NATIVEIO_BUFSIZE) : NULL;
++    info->bufstart = 0;
++    info->buflen = 0;
++    info->pos = 0;
++    info->hpos = 0;
++    info->len = -1;
+     memcpy(io, &__PHYSFS_nativeIoInterface, sizeof (*io));
+     io->opaque = info;
+     return io;
+diff --git a/src/physfs_archiver_dir.c b/src/physfs_archiver_dir.c
+index 61c0da3..408dd9b 100644
+--- a/src/physfs_archiver_dir.c
++++ b/src/physfs_archiver_dir.c
+@@ -85,6 +85,62 @@ static PHYSFS_EnumerateCallbackResult DIR_enumerate(void *opaque,
+ } /* DIR_enumerate */
+ 
+ 
++/* mkxp-z/FanDex: remember paths that don't exist. The engine's path cache
++   looks up every file of the game in the save directory first, and in the
++   browser each lookup is a slow round trip. Anything that writes clears this. */
++static PHYSFS_uint64 *dirMissTable = NULL;
++static PHYSFS_uint64 dirMissCap = 0, dirMissCount = 0;
++
++static PHYSFS_uint64 dirMissHash(const char *s)
++{
++    PHYSFS_uint64 h = 1469598103934665603ULL;
++    while (*s) { h ^= (PHYSFS_uint8) *s++; h *= 1099511628211ULL; }
++    return h ? h : 1;
++} /* dirMissHash */
++
++static void dirMissClear(void)
++{
++    if (dirMissTable)
++        memset(dirMissTable, 0, (size_t) (dirMissCap * sizeof (PHYSFS_uint64)));
++    dirMissCount = 0;
++} /* dirMissClear */
++
++static int dirMissHas(PHYSFS_uint64 h)
++{
++    PHYSFS_uint64 i;
++    if (!dirMissTable) return 0;
++    for (i = h & (dirMissCap - 1); dirMissTable[i]; i = (i + 1) & (dirMissCap - 1))
++        if (dirMissTable[i] == h) return 1;
++    return 0;
++} /* dirMissHas */
++
++static void dirMissAdd(PHYSFS_uint64 h)
++{
++    PHYSFS_uint64 i;
++    if (dirMissCount * 2 >= dirMissCap)
++    {
++        const PHYSFS_uint64 newCap = dirMissCap ? dirMissCap * 2 : 4096;
++        PHYSFS_uint64 *t = (PHYSFS_uint64 *) allocator.Malloc((size_t) (newCap * sizeof (PHYSFS_uint64)));
++        if (!t) return;
++        memset(t, 0, (size_t) (newCap * sizeof (PHYSFS_uint64)));
++        for (i = 0; i < dirMissCap; i++)
++        {
++            const PHYSFS_uint64 v = dirMissTable[i];
++            PHYSFS_uint64 j;
++            if (!v) continue;
++            for (j = v & (newCap - 1); t[j]; j = (j + 1) & (newCap - 1)) {}
++            t[j] = v;
++        } /* for */
++        if (dirMissTable) allocator.Free(dirMissTable);
++        dirMissTable = t;
++        dirMissCap = newCap;
++    } /* if */
++    for (i = h & (dirMissCap - 1); dirMissTable[i]; i = (i + 1) & (dirMissCap - 1))
++        if (dirMissTable[i] == h) return;
++    dirMissTable[i] = h;
++    dirMissCount++;
++} /* dirMissAdd */
++
+ static PHYSFS_Io *doOpen(void *opaque, const char *name, const int mode)
+ {
+     PHYSFS_Io *io = NULL;
+@@ -93,6 +149,8 @@ static PHYSFS_Io *doOpen(void *opaque, const char *name, const int mode)
+     CVT_TO_DEPENDENT(f, opaque, name);
+     BAIL_IF_ERRPASS(!f, NULL);
+ 
++    if (mode != 'r')
++        dirMissClear();
+     io = __PHYSFS_createNativeIo(f, mode);
+     if (io == NULL)
+     {
+@@ -133,6 +191,7 @@ static int DIR_remove(void *opaque, const char *name)
+ 
+     CVT_TO_DEPENDENT(f, opaque, name);
+     BAIL_IF_ERRPASS(!f, 0);
++    dirMissClear();
+     retval = __PHYSFS_platformDelete(f);
+     __PHYSFS_smallFree(f);
+     return retval;
+@@ -146,6 +205,7 @@ static int DIR_mkdir(void *opaque, const char *name)
+ 
+     CVT_TO_DEPENDENT(f, opaque, name);
+     BAIL_IF_ERRPASS(!f, 0);
++    dirMissClear();
+     retval = __PHYSFS_platformMkDir(f);
+     __PHYSFS_smallFree(f);
+     return retval;
+@@ -163,9 +223,24 @@ static int DIR_stat(void *opaque, const char *name, PHYSFS_Stat *stat)
+     int retval = 0;
+     char *d;
+ 
++    PHYSFS_uint64 h;
++
+     CVT_TO_DEPENDENT(d, opaque, name);
+     BAIL_IF_ERRPASS(!d, 0);
++    h = dirMissHash(d);
++    if (dirMissHas(h))
++    {
++        __PHYSFS_smallFree(d);
++        BAIL(PHYSFS_ERR_NOT_FOUND, 0);
++    } /* if */
+     retval = __PHYSFS_platformStat(d, stat, 0);
++    if (!retval)
++    {
++        const PHYSFS_ErrorCode err = PHYSFS_getLastErrorCode();
++        if (err == PHYSFS_ERR_NOT_FOUND)
++            dirMissAdd(h);
++        PHYSFS_setErrorCode(err);
++    } /* if */
+     __PHYSFS_smallFree(d);
+     return retval;
+ } /* DIR_stat */

@@ -20,7 +20,7 @@ permissions:
 
 env:
   # Bump this to force the game engine to be rebuilt.
-  ENGINE_VERSION: "1"
+  ENGINE_VERSION: "2"
 
 jobs:
   # The engine takes a long time to build, so it is kept between runs and only
@@ -41,7 +41,7 @@ jobs:
           path: |
             retroarch/mkxp-z_libretro.js
             retroarch/mkxp-z_libretro.wasm
-          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules') }}
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/**') }}
           lookup-only: true
 
   download-rpg-maker-xp-rtp:
@@ -164,6 +164,10 @@ jobs:
           echo "[properties]" | tee -a ${{ runner.temp }}/cross.ini
           echo "cmake_toolchain_file = '$(em-config EMSCRIPTEN_ROOT)/cmake/Modules/Platform/Emscripten.cmake'" | tee -a ${{ runner.temp }}/cross.ini
           echo '--------------------------------------------------------------------------------'
+          # FanDex speed patch for PhysFS: read buffer and missing-file memory
+          cp engine-patches/physfs-fandex-speed.patch mkxp-z/subprojects/packagefiles/
+          sed -i 's/^diff_files = \(.*\)$/diff_files = \1, physfs-fandex-speed.patch/' mkxp-z/subprojects/physfs.wrap
+          cat mkxp-z/subprojects/physfs.wrap
           cd mkxp-z
           CLICOLOR_FORCE=1 meson setup build --cross-file ${{ runner.temp }}/cross.ini --buildtype release -Db_lto=true -Dlibretro=true -Dlibretro_save_states=true -Demscripten_threaded=true
 
@@ -219,7 +223,7 @@ jobs:
           path: |
             retroarch/mkxp-z_libretro.js
             retroarch/mkxp-z_libretro.wasm
-          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules') }}
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/**') }}
   build-site:
     needs:
       - engine-cache
@@ -242,7 +246,7 @@ jobs:
           path: |
             retroarch/mkxp-z_libretro.js
             retroarch/mkxp-z_libretro.wasm
-          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules') }}
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/**') }}
           fail-on-cache-miss: true
 
       - name: Download freshly built engine
