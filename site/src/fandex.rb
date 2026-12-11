@@ -1578,7 +1578,10 @@ module FanDex
       # icons packed inside the game's archive are copied out here, a pixel at
       # a time, one icon per frame.
       def icon(pk, egg)
-        path = t { ::GameData::Species.icon_filename_from_pokemon(pk) } || t { pbPokemonIconFile(pk) }
+        icon_for(t { ::GameData::Species.icon_filename_from_pokemon(pk) } || t { pbPokemonIconFile(pk) })
+      end
+
+      def icon_for(path)
         return nil if path.nil? || path.to_s.empty?
         path = path.to_s
         loose = [path, "#{path}.png"].find { |p| t { File.file?(p) } }
@@ -1777,7 +1780,7 @@ module FanDex
           list = items.map do |it|
             id, qty = it.is_a?(Array) ? it : [it, 1]
             n = name_of("Item", id)
-            n ? [n, qty.to_i] : nil
+            n ? [n, qty.to_i, icon_for(t { ::GameData::Item.icon_filename(id) } || t { pbItemIconFile(id) })] : nil
           end.compact
           next if list.empty?
           label = names.is_a?(Array) ? names[i] || names[i - 1] : nil
