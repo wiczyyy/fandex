@@ -622,7 +622,7 @@ setInterval(() => {
   const secs = (performance.now() - stepAt) / 1000;
   if (secs > 20) {
     $("loadSlow").hidden = false;
-    $("loadSlow").textContent = `Still on this step after ${Math.floor(secs)} seconds. Big games can take a minute the first time.`;
+    $("loadSlow").textContent = `Still on this step after ${Math.floor(secs)} seconds. Some games take a minute or more to load, especially the first time. That is normal.`;
     $("loadDetails").hidden = !$("logBox").hidden;
   }
 }, 1000);

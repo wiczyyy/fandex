@@ -171,7 +171,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // screen) gets a window offering to send a report.
     private var stuckFrames = -1L
     private var stuckSince = 0L
-    private var stuckLimit = 30_000L
+    private var stuckLimit = 90_000L
+    private var stuckHinted = false
     private var stuckAsked = false
     private val playStart = System.currentTimeMillis()
 
@@ -180,17 +181,22 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val now = System.currentTimeMillis()
         val f = runCatching { com.swordfish.libretrodroid.LibretroDroid.frameCount() }.getOrDefault(-1L)
         // Menus and other windows pause the game on purpose, so they don't count.
-        if (f != stuckFrames || !hasWindowFocus() || f <= 0) { stuckFrames = f; stuckSince = now; return }
+        if (f != stuckFrames || !hasWindowFocus() || f <= 0) { stuckFrames = f; stuckSince = now; stuckHinted = false; return }
+        // A short note first: many games pause while loading a map or a save.
+        if (!stuckHinted && now - stuckSince >= 15_000L) {
+            stuckHinted = true
+            Toast.makeText(this, "Still loading… Some games take a while here. Hang on.", Toast.LENGTH_LONG).show()
+        }
         if (now - stuckSince < stuckLimit) return
         stuckAsked = true
         android.util.Log.w("FanDex", "The game drew nothing for ${(now - stuckSince) / 1000} s")
         AlertDialog.Builder(this)
             .setTitle("${game.title} isn't responding")
-            .setMessage("The game hasn't drawn anything for ${(now - stuckSince) / 1000} seconds. Some games pause for a while when loading, so you can keep waiting.")
-            .setPositiveButton("Keep waiting") { _, _ -> stuckLimit += 60_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false }
+            .setMessage("The game hasn't drawn anything for ${(now - stuckSince) / 1000} seconds.\n\nSome games take a long time to load a new game, a save or a big map, especially the first time or on slower phones. If it's loading, it will carry on by itself. If it stays stuck, send a report so it can be fixed.")
+            .setPositiveButton("Keep waiting") { _, _ -> stuckLimit += 90_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false }
             .setNeutralButton("Send report") { _, _ ->
                 Reporter.ask(this, game.title, "${game.title} stopped responding.", CrashReport.menuReport(this, game.title), trigger = "stuck") {
-                    stuckLimit += 60_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false
+                    stuckLimit += 90_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false
                 }
             }
             .setNegativeButton("Quit") { _, _ -> finish() }
@@ -246,7 +252,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         lifecycleScope.launch {
             val slow = launch {
                 kotlinx.coroutines.delay(6000)
-                loading.text = "Loading ${game.title}…\n\nBig games can take a few minutes the first time."
+                loading.text = "Loading ${game.title}…\n\nBig games can take a few minutes the first time, and some games also pause for a while when you start a new game or load a save. That is normal."
             }
             CrashReport.loadingShown = true
             runCatching { session.getControllers() }
