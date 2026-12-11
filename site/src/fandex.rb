@@ -1098,7 +1098,8 @@ module FanDex
     end
   end
 end
-FanDex::Paths.install
+# Only in the app: the web player's engine already finds files in any case.
+FanDex::Paths.install if "%FANDEX_PLATFORM%" == "android"
 
 
 # mkxp-z's HTTPLite::JSON (parse / stringify). Games use it for their own
