@@ -1044,15 +1044,27 @@ module FanDex
       false
     end
 
+    # A folder's names, to match them whatever their letter case. Huge folders
+    # (Infinite Fusion's tens of thousands of sprites) take seconds to read,
+    # so those are not matched: their files have to be named exactly.
     def self.listing(dir)
       @dirs.fetch(dir) do
-        h = nil
+        t0 = Time.now
+        h = {}
         begin
-          h = {}
-          ::Dir.entries(dir.empty? ? "." : dir).each { |e| h[e.downcase] ||= e }
+          n = 0
+          ::Dir.each_child(dir.empty? ? "." : dir) do |e|
+            n += 1
+            if n > 4000
+              h = nil
+              break
+            end
+            h[e.downcase] ||= e
+          end
         rescue StandardError
           h = nil
         end
+        FanDex::Prof.add("folder scans", Time.now - t0) if defined?(FanDex::Prof)
         @dirs[dir] = h
       end
     end
@@ -2189,9 +2201,19 @@ module FanDex
         nil
       end
 
+      # Names are looked up once and remembered: some games (Infinite Fusion)
+      # read their data files again on every lookup.
       def name_of(kind, x)
         return nil if x.nil?
         return str(x.name) if x.respond_to?(:name) && !x.is_a?(Integer) && !x.is_a?(Symbol)
+        @names ||= {}
+        k = [kind, x]
+        return @names[k] if @names.key?(k)
+        @names.clear if @names.size > 5000
+        @names[k] = name_lookup(kind, x)
+      end
+
+      def name_lookup(kind, x)
         g = t { Object.const_get("GameData").const_get(kind).get(x).name }
         return str(g) if g
         old = { "Type" => "PBTypes", "Move" => "PBMoves", "Nature" => "PBNatures",
