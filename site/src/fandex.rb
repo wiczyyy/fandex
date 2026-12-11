@@ -205,6 +205,7 @@ module Graphics
       FanDex.hook_transfer
       FanDex.hook_still_tiles
       FanDex.hook_map_log
+      FanDex::MapOpt.install if FanDex::MAP_OPT
       FanDex.check_cheats
       FanDex.ensure_exists(true)
       FanDex.fix_caller(true)
@@ -1206,6 +1207,63 @@ module FanDex
   end
 end
 FanDex::WriteDirs.install
+
+# Map optimization (like JoiPlay's "Optimize map"): characters far off the
+# screen are not moved or redrawn every frame until the player comes near.
+# Events that must keep going (autorun and parallel scripts, cutscene moves,
+# an event that is running) always update. Can be turned off in the app.
+module FanDex
+  MAP_OPT = "%FANDEX_MAP_OPT%" != "no"
+
+  module MapOpt
+    RANGE_X = 14
+    RANGE_Y = 11
+
+    def self.far?(ev)
+      return false unless $game_player && ev.is_a?(::Game_Event)
+      return false if ev.instance_variable_get(:@trigger).to_i >= 3
+      return false if ev.instance_variable_get(:@move_route_forcing)
+      return false if ev.instance_variable_get(:@starting)
+      int = ev.instance_variable_get(:@interpreter)
+      return false if int && int.respond_to?(:running?) && int.running?
+      (ev.x - $game_player.x).abs > RANGE_X || (ev.y - $game_player.y).abs > RANGE_Y
+    rescue StandardError
+      false
+    end
+
+    def self.install
+      return if @installed
+      @tries = (@tries || 0) + 1
+      return unless @tries % 30 == 1
+      return unless defined?(::Game_Event) && ::Game_Event.method_defined?(:update)
+      @installed = true
+      ::Game_Event.class_eval do
+        alias_method :fandex_mapopt_update, :update
+        def update(*a, &b)
+          return if FanDex::MapOpt.far?(self)
+          fandex_mapopt_update(*a, &b)
+        end
+      end
+      if defined?(::Sprite_Character) && ::Sprite_Character.method_defined?(:update)
+        ::Sprite_Character.class_eval do
+          alias_method :fandex_mapopt_update, :update
+          def update(*a, &b)
+            ch = @character
+            if ch && FanDex::MapOpt.far?(ch)
+              self.visible = false
+              return
+            end
+            fandex_mapopt_update(*a, &b)
+          end
+        end
+      end
+      FanDex.log("Map optimization on (far-away characters wait until you come near)")
+    rescue StandardError => e
+      @installed = true
+      FanDex.log("Map optimization skipped: #{e.class}")
+    end
+  end
+end
 
 
 # mkxp-z's HTTPLite::JSON (parse / stringify). Games use it for their own

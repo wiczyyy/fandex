@@ -118,6 +118,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // Battle, Wild, Bag and Dex share one scrolling list, rebuilt when its data changes.
     private val otherList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val otherScroll = ScrollView(ctx).apply { addView(otherList); isVerticalScrollBarEnabled = false }
+    // Touch battle: Bag, Pokémon and Run stay pinned under the moves, always in view.
+    private val battleBar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
+    private lateinit var headBox: LinearLayout
     private var otherKey = ""
     private var types: Pair<List<String>, List<List<Double>>>? = null
     private var inBattle = false
@@ -161,6 +164,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         col.addView(View(context).apply { setBackgroundColor(CompanionColors.LINE) }, LinearLayout.LayoutParams(-1, dp(1)))
         val head = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(8), dp(4), dp(6)) }
         head.addView(place); head.addView(sub)
+        headBox = head
         col.addView(head)
         val body = FrameLayout(context)
         body.addView(mapView, LayoutParams(-1, -1))
@@ -169,6 +173,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         body.addView(otherScroll, LayoutParams(-1, -1))
         body.addView(empty, LayoutParams(-1, -1))
         col.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        col.addView(battleBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         col.addView(tabBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         addView(col, LayoutParams(-1, -1))
         buildTabs()
@@ -319,6 +324,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         regionView.visibility = if (s != null && tab == "map" && hasRegion) View.VISIBLE else View.GONE
         partyScroll.visibility = if (s != null && tab == "party") View.VISIBLE else View.GONE
         otherScroll.visibility = if (s != null && tab in listOf("home", "battle", "wild", "bag", "dex")) View.VISIBLE else View.GONE
+        val battleMoves = s != null && tab == "battle" && s.optJSONObject("battle") != null && battleView == "moves"
+        battleBar.visibility = if (battleMoves) View.VISIBLE else View.GONE
+        // In a battle the screen title isn't needed: more room for the moves.
+        headBox.visibility = if (s != null && tab == "battle" && s.optJSONObject("battle") != null) View.GONE else View.VISIBLE
         if (s == null) { place.text = ""; sub.text = ""; return }
         val tr = s.optJSONObject("trainer")
         strip.text = s.optJSONObject("map")?.optString("name")?.ifEmpty { null } ?: "FanDex"
@@ -510,9 +519,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             otherList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
             i += 2
         }
-        // Bag, Pokémon and Run in one bar
-        val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // Bag, Pokémon and Run in one bar, pinned under the list so it's always in view
+        val bar = battleBar.apply {
+            removeAllViews()
             background = rounded(CompanionColors.BAR, 12, CompanionColors.LINE)
             setPadding(dp(3), dp(3), dp(3), dp(3))
         }
@@ -528,7 +537,6 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             cell.addView(text(label, 13f, col, bold = true).apply { setPadding(dp(6), 0, 0, 0) })
             bar.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        otherList.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
     }
 
     private fun moveButton(mv: JSONObject, index: Int, foeTypes: List<String>): View {
