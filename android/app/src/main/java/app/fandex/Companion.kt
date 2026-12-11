@@ -29,18 +29,18 @@ import java.nio.ByteBuffer
 // script writes to "fandex-companion" in the game's folder.
 object CompanionColors {
     // Dark glass (default) or OLED black, picked in the game's settings.
-    var BG = Color.argb(238, 0x17, 0x15, 0x1C)
-    var CARD = Color.argb(255, 0x1F, 0x1C, 0x25)
-    var LINE = Color.rgb(0x26, 0x23, 0x2D)
-    var TEXT = Color.rgb(0xF1, 0xEF, 0xF5)
-    var SOFT = Color.rgb(0xA9, 0xA3, 0xB3)
-    var TEXT2 = CompanionColors.TEXT2
-    var DEEP = CompanionColors.DEEP
-    var BASE = CompanionColors.BASE
-    var RAISED = CompanionColors.RAISED
-    var BAR = CompanionColors.BAR
-    var PANEL = Color.rgb(0x17, 0x15, 0x1C)
-    var SCREEN = Color.rgb(0x0F, 0x0E, 0x13)
+    var BG: Int = Color.argb(238, 0x17, 0x15, 0x1C)
+    var CARD: Int = Color.argb(255, 0x1F, 0x1C, 0x25)
+    var LINE: Int = Color.rgb(0x26, 0x23, 0x2D)
+    var TEXT: Int = Color.rgb(0xF1, 0xEF, 0xF5)
+    var SOFT: Int = Color.rgb(0xA9, 0xA3, 0xB3)
+    var TEXT2: Int = Color.rgb(0xC9, 0xC3, 0xD4)
+    var DEEP: Int = Color.rgb(0x12, 0x10, 0x16)
+    var BASE: Int = Color.rgb(0x1C, 0x1A, 0x26)
+    var RAISED: Int = Color.rgb(0x2A, 0x26, 0x31)
+    var BAR: Int = Color.rgb(0x1A, 0x18, 0x20)
+    var PANEL: Int = Color.rgb(0x17, 0x15, 0x1C)
+    var SCREEN: Int = Color.rgb(0x0F, 0x0E, 0x13)
     val RED = Color.rgb(0xC8, 0x24, 0x3A)
     val TEAL = Color.rgb(0x3F, 0xC2, 0xA8)
     val TEAL_LIGHT = Color.rgb(0x8F, 0xE3, 0xD2)
@@ -60,9 +60,9 @@ object CompanionColors {
             BAR = Color.rgb(0x0C, 0x0C, 0x0F); PANEL = Color.rgb(0x08, 0x08, 0x0A); SCREEN = Color.BLACK
         } else {
             BG = Color.argb(238, 0x17, 0x15, 0x1C); CARD = Color.argb(255, 0x1F, 0x1C, 0x25); LINE = Color.rgb(0x26, 0x23, 0x2D)
-            TEXT = Color.rgb(0xF1, 0xEF, 0xF5); SOFT = Color.rgb(0xA9, 0xA3, 0xB3); TEXT2 = CompanionColors.TEXT2
-            DEEP = CompanionColors.DEEP; BASE = CompanionColors.BASE; RAISED = CompanionColors.RAISED
-            BAR = CompanionColors.BAR; PANEL = Color.rgb(0x17, 0x15, 0x1C); SCREEN = Color.rgb(0x0F, 0x0E, 0x13)
+            TEXT = Color.rgb(0xF1, 0xEF, 0xF5); SOFT = Color.rgb(0xA9, 0xA3, 0xB3); TEXT2 = Color.rgb(0xC9, 0xC3, 0xD4)
+            DEEP = Color.rgb(0x12, 0x10, 0x16); BASE = Color.rgb(0x1C, 0x1A, 0x26); RAISED = Color.rgb(0x2A, 0x26, 0x31)
+            BAR = Color.rgb(0x1A, 0x18, 0x20); PANEL = Color.rgb(0x17, 0x15, 0x1C); SCREEN = Color.rgb(0x0F, 0x0E, 0x13)
         }
         font = null; fontScale = 1f
         if (prefs.getString("companionFont", "clean") == "retro") {
