@@ -1134,6 +1134,72 @@ end
 # Only in the app: the web player's engine already finds files in any case.
 FanDex::Paths.install if "%FANDEX_PLATFORM%" == "android"
 
+# Saving over a file that came with the game, in a folder (for example
+# Data/Scripts/DownloadedSettings.rb, which Infinite Fusion rewrites after
+# checking for news): the engine keeps the game's own files untouched and saves
+# the new copy in the game's save folder, but it forgets to make the folder
+# there first, so the save fails with "Permission denied". Make it first.
+module FanDex
+  module WriteDirs
+    def self.writing?(a, k)
+      m = k[:mode] || a[0]
+      return m.match?(/[wa+]/) if m.is_a?(String)
+      return (m & (::File::WRONLY | ::File::RDWR | ::File::CREAT)) != 0 if m.is_a?(Integer)
+      false
+    rescue StandardError
+      false
+    end
+
+    def self.prepare(p)
+      return unless p.is_a?(String)
+      d = ::File.dirname(p.tr("\\", "/"))
+      return if d == "." || d == "/" || d.empty?
+      @done ||= {}
+      return if @done[d]
+      @done[d] = true
+      parts = d.split("/")
+      path = d.start_with?("/") ? "" : nil
+      parts.each do |part|
+        next if part.empty?
+        path = path.nil? ? part : "#{path}/#{part}"
+        next if %w[/Game /Save /System /Dist].include?(path)
+        begin
+          ::Dir.mkdir(path)
+        rescue StandardError
+          nil
+        end
+      end
+    rescue StandardError
+      nil
+    end
+
+    def self.install
+      return if @installed
+      @installed = true
+      ::File.class_eval do
+        alias_method :fandex_wd_initialize, :initialize
+        def initialize(p, *a, **k, &b)
+          FanDex::WriteDirs.prepare(p) if FanDex::WriteDirs.writing?(a, k)
+          fandex_wd_initialize(p, *a, **k, &b)
+        end
+      end
+      class << ::File
+        %w[write binwrite].each do |m|
+          next unless method_defined?(m)
+          alias_method :"fandex_wd_#{m}", m
+          define_method(m) do |p, *a, **k, &b|
+            FanDex::WriteDirs.prepare(p)
+            send(:"fandex_wd_#{m}", p, *a, **k, &b)
+          end
+        end
+      end
+    rescue StandardError
+      nil
+    end
+  end
+end
+FanDex::WriteDirs.install
+
 
 # mkxp-z's HTTPLite::JSON (parse / stringify). Games use it for their own
 # data files too, so it has to really work: use Ruby's json library when
