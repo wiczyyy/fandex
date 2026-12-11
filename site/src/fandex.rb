@@ -2627,6 +2627,22 @@ module FanDex
         # Keyed by the picture itself: when the game swaps a "?" for the
         # downloaded sprite mid-battle, the new picture is copied too.
         key = "battle_#{i}_#{bmp.object_id}_#{bmp.width}x#{bmp.height}"
+        # Animated battle sprites (Elite Battle DX and similar) hand the
+        # sprite a new picture every few frames. Keep the first one unless the
+        # picture has stayed the same for a while (a real swap, like a "?"
+        # replaced by a downloaded sprite).
+        @bs_keys ||= {}
+        prev = @bs_keys[i]
+        if prev && prev[0] != key
+          if prev[2] == species && @frame - prev[1] < 120
+            prev[1] = @frame
+            key = prev[0]
+          else
+            @bs_keys[i] = [key, @frame, species]
+          end
+        elsif prev.nil?
+          @bs_keys[i] = [key, @frame, species]
+        end
         out = "icons/#{key[0, 90]}.raw"
         unless t { File.file?("#{DIR}/#{out}") }
           @battle_files ||= []
@@ -2670,6 +2686,7 @@ module FanDex
 
       def battle_command
         touch_keys if @battle
+        hook_battle_menus(t { @battle.scene }) if @battle && !@menus_hooked
         if false
           f = "#{DIR}/cmd.json"
           text = FanDex.shared_read(f)
@@ -2695,22 +2712,65 @@ module FanDex
         act = @pending["act"].to_s
         # Newer Essentials: fightWindow / commandWindow; older ones (Pokemon
         # Infinity): fightwindow / commandwindow.
-        fight = sprites["fightWindow"] || sprites["fightwindow"]
-        cmd = sprites["commandWindow"] || sprites["commandwindow"]
+        # Elite Battle DX keeps them on the scene itself (@fightWindow,
+        # @commandWindow) and may not show them through .visible, so the
+        # battle-menu methods below say which menu is open.
+        fight = sprites["fightWindow"] || sprites["fightwindow"] || t { sc.instance_variable_get(:@fightWindow) }
+        cmd = sprites["commandWindow"] || sprites["commandwindow"] || t { sc.instance_variable_get(:@commandWindow) }
+        hook_battle_menus(sc)
         FanDex.log("Touch battle: #{act} #{@pending['index']} (fight menu #{fight && t { fight.visible } ? 'open' : 'closed'}, command menu #{cmd && t { cmd.visible } ? 'open' : 'closed'})") if (@cmd_logs = (@cmd_logs || 0) + 1) <= 10
-        if fight && t { fight.visible } && act == "move"
-          t { fight.index = @pending["index"].to_i }
+        fight_open = @menu_open == :fight || (@menu_open.nil? && fight && t { fight.visible })
+        cmd_open = @menu_open == :command || (@menu_open.nil? && cmd && t { cmd.visible })
+        if fight && fight_open && act == "move"
+          set_index(fight, @pending["index"].to_i)
           @press_use = true
           @pending = nil
-        elsif cmd && t { cmd.visible }
+        elsif cmd && cmd_open
           target = { "move" => 0, "bag" => 1, "party" => 2, "run" => 3 }[act]
           return (@pending = nil) unless target
-          t { cmd.index = target }
+          set_index(cmd, target)
           @press_use = true
           @pending = nil unless act == "move"
         end
       rescue StandardError
         @pending = nil
+      end
+
+      def set_index(win, n)
+        return if t { win.index = n; true }
+        win.instance_variable_set(:@index, n)
+        t { win.refresh }
+      rescue StandardError
+        nil
+      end
+
+      # Which battle menu is waiting for a choice, told by the scene's own
+      # menu methods (works for custom battle screens too).
+      attr_accessor :menu_open
+
+      def hook_battle_menus(sc)
+        return if @menus_hooked || sc.nil?
+        @menus_hooked = true
+        klass = sc.class
+        { :pbCommandMenuEx => :command, :pbFightMenu => :fight }.each do |m, kind|
+          next unless klass.method_defined?(m)
+          al = :"fandex_menu_#{m}"
+          next if klass.method_defined?(al)
+          klass.class_eval do
+            alias_method al, m
+            define_method(m) do |*a, &b|
+              FanDex::Companion.menu_open = kind
+              begin
+                send(al, *a, &b)
+              ensure
+                FanDex::Companion.menu_open = nil
+              end
+            end
+          end
+        end
+        FanDex.log("Touch battle: menus found (#{klass})")
+      rescue StandardError => e
+        FanDex.log("Touch battle: menu hook skipped (#{e.class})")
       end
 
       def hook_use_button
