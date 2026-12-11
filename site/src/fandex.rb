@@ -818,8 +818,11 @@ module FanDex
       break if helper.length >= max
       helper.insert(c)
       changed = true
+      scene.instance_variable_set(:@fandex_typed, true)
     end
-    if typing && ::Input.fandex_triggerex?(40) && defined?(::PokemonEntryScene2::OK)
+    # Enter jumps to OK only after letters were typed on a keyboard: on a PC,
+    # Enter is also the game's confirm key, which picked OK (the default name).
+    if typing && scene.instance_variable_get(:@fandex_typed) && ::Input.fandex_triggerex?(40) && defined?(::PokemonEntryScene2::OK)
       scene.instance_variable_set(:@cursorpos, ::PokemonEntryScene2::OK)
       sprites = scene.instance_variable_get(:@sprites)
       sprites["cursor"].setCursorPos(::PokemonEntryScene2::OK) if sprites && sprites["cursor"]
