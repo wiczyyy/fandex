@@ -92,6 +92,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     // The FanDex mark and name, as on the website.
+    private lateinit var mineButtons: LinearLayout
+
     private fun logo(): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(ImageView(this).apply { setImageResource(R.drawable.fandex_logo) }, LinearLayout.LayoutParams(dp(40), dp(40)))
@@ -114,79 +116,73 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(22), dp(20), dp(8))
+            setPadding(dp(12), dp(12), dp(12), dp(4))
             background = backdrop()
         }
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(logo(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        // Switch between a list and a grid of covers.
-        head.addView(TextView(this).apply {
-            fun label() { text = if (settings.getBoolean("grid", false)) "☰  List" else "▦  Grid" }
-            label()
-            textSize = 14f
-            setTextColor(ink)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = glass(20)
-            setOnClickListener { settings.edit().putBoolean("grid", !settings.getBoolean("grid", false)).apply(); label(); refresh() }
+        // One slim glass bar: logo, My games | Browse, and small icon buttons.
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(6), dp(6))
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(140, 20, 18, 25)); setStroke(dp(1), Color.argb(26, 255, 255, 255)) }
+        }
+        head.addView(ImageView(this).apply { setImageResource(R.drawable.fandex_logo) }, LinearLayout.LayoutParams(dp(26), dp(26)))
+        val narrow = resources.displayMetrics.widthPixels / resources.displayMetrics.density < 480
+        if (!narrow) head.addView(TextView(this).apply {
+            text = "FanDex"; textSize = 16f; setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD)); setTextColor(ink)
+            setPadding(dp(8), 0, dp(10), 0)
         })
-        root.addView(head)
-        // Tabs: My games and Browse (the website's catalog).
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, 0) }
+        val seg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.argb(90, 0, 0, 0)) }
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
         fun tab(label: String) = TextView(this).apply {
-            text = label; textSize = 14f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+            text = label; textSize = 13f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
         }
         tabMine = tab("My games"); tabBrowse = tab("Browse")
-        tabs.addView(tabMine, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
-        tabs.addView(tabBrowse, LinearLayout.LayoutParams(0, dp(40), 1f))
+        seg.addView(tabMine); seg.addView(tabBrowse)
         tabMine.setOnClickListener { showTab(false) }
         tabBrowse.setOnClickListener { showTab(true) }
-        root.addView(tabs)
+        head.addView(seg)
+        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        fun iconButton(icon: Int, desc: String, fill: Int? = null, tint: Int = ink, onClick: (ImageView) -> Unit) = ImageView(this).apply {
+            setImageResource(icon); setColorFilter(tint)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(fill ?: Color.argb(18, 255, 255, 255)); setStroke(dp(1), fill ?: Color.argb(20, 255, 255, 255))
+            }
+            contentDescription = desc
+            tooltipText = desc
+            setOnClickListener { onClick(this) }
+            setOnLongClickListener { Toast.makeText(this@MainActivity, desc, Toast.LENGTH_SHORT).show(); true }
+        }
+        mineButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun add(v: View, into: LinearLayout) = into.addView(v, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) })
+        add(iconButton(R.drawable.ic_folder_plus, "Add game folder", fill = red, tint = Color.WHITE) { startAddFolder() }, mineButtons)
+        add(iconButton(R.drawable.ic_zip, "Add a .zip") { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, mineButtons)
+        head.addView(mineButtons)
+        // Performance mode, for every game (also in the in-game menu): teal when on.
+        fun perfTint() = if (settings.getBoolean("perf", false)) accent else Color.argb(160, 241, 239, 245)
+        add(iconButton(R.drawable.ic_bolt, "Performance mode: smoother busy scenes on slower devices", tint = perfTint()) { v ->
+            val on = !settings.getBoolean("perf", false)
+            settings.edit().putBoolean("perf", on).apply()
+            v.setColorFilter(perfTint())
+            Toast.makeText(this, if (on) "Performance mode on" else "Performance mode off", Toast.LENGTH_SHORT).show()
+        }, head)
+        // Grid of covers or a list.
+        fun gridIcon() = if (settings.getBoolean("grid", false)) R.drawable.ic_list else R.drawable.ic_grid
+        add(iconButton(gridIcon(), "Grid or list") { v ->
+            settings.edit().putBoolean("grid", !settings.getBoolean("grid", false)).apply()
+            v.setImageResource(gridIcon()); refresh()
+        }, head)
+        root.addView(head)
         val mine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mineView = mine
-        mine.addView(TextView(this).apply {
-            text = "MY GAMES"
-            textSize = 12f
-            letterSpacing = 0.18f
-            setTextColor(soft)
-            setPadding(dp(2), dp(18), 0, dp(10))
-        })
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun button(label: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
-            text = label
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(if (primary) Color.WHITE else ink)
-            background = if (primary) GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(red) } else glass(16)
-            setOnClickListener { onClick() }
-        }
-        buttons.addView(button("+  Add game folder", true) { startAddFolder() },
-            LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(10) })
-        buttons.addView(button("Add .zip", false) { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
-            LinearLayout.LayoutParams(0, dp(50), 1f))
-        mine.addView(buttons)
-
-        // Performance mode, for every game (also in the in-game menu).
-        val perfRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(panelColor); setStroke(dp(1), lineColor) }
-        }
-        val perfText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        perfText.addView(TextView(this).apply { text = "Performance mode"; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(ink) })
-        perfText.addView(TextView(this).apply { text = "Smoother busy scenes on slower devices"; textSize = 12f; setTextColor(soft) })
-        perfRow.addView(perfText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        perfRow.addView(android.widget.Switch(this).apply {
-            isChecked = settings.getBoolean("perf", false)
-            thumbTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(accent, Color.rgb(200, 198, 206)))
-            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.argb(115, 63, 194, 168), Color.argb(60, 255, 255, 255)))
-            setOnCheckedChangeListener { _, on -> settings.edit().putBoolean("perf", on).apply() }
-        })
-        mine.addView(perfRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
         empty = TextView(this).apply {
-            text = "No games yet. Add the folder of a game you downloaded (the one with Game.ini in it), or its .zip file."
+            text = "No games yet. Tap the red folder button at the top to add a game you downloaded (the folder with Game.ini in it), or the zip button to add its .zip file."
             setTextColor(soft)
             textSize = 15f
             setPadding(0, dp(24), 0, 0)
@@ -195,7 +191,7 @@ class MainActivity : AppCompatActivity() {
         list = GridView(this).apply {
             verticalSpacing = dp(8)
             horizontalSpacing = dp(10)
-            setPadding(0, dp(16), 0, 0)
+            setPadding(0, dp(8), 0, 0)
             clipToPadding = false
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
         }
@@ -497,8 +493,9 @@ class MainActivity : AppCompatActivity() {
         browseView.visibility = if (browse) View.VISIBLE else View.GONE
         for ((t, on) in listOf(tabMine to !browse, tabBrowse to browse)) {
             t.setTextColor(if (on) Color.WHITE else soft)
-            t.background = if (on) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) } else glass(14)
+            t.background = if (on) GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(red) } else null
         }
+        if (::mineButtons.isInitialized) mineButtons.visibility = if (browse) View.GONE else View.VISIBLE
         if (browse) {
             if (catalog.isEmpty() && catalogForBadges.isNotEmpty()) catalog = catalogForBadges
             if (catalog.isEmpty()) loadCatalog() else showCatalog()
