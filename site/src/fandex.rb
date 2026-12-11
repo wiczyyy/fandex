@@ -1622,10 +1622,28 @@ module FanDex
         pic = region_picture(region)
         return nil unless pic
         sq = t { ::UI::TownMap::SQUARE_WIDTH } || t { ::PokemonRegionMap_Scene::SQUAREWIDTH } || 16
-        { "x" => x.round(2), "y" => y.round(2), "square" => sq, "picture" => pic,
+        { "x" => x.round(2), "y" => y.round(2), "square" => sq, "picture" => pic, "points" => region_points(region),
           "name" => str(t { ::GameData::TownMap.get(region).name } || "") }
       rescue StandardError
         nil
+      end
+
+      # The places on the Town Map (towns, routes, caves) with their squares,
+      # written once per region for the app to show names when tapped.
+      def region_points(region)
+        @region_points ||= {}
+        return @region_points[region] if @region_points.key?(region)
+        pts = t { ::GameData::TownMap.get(region).point } || t { pbLoadTownMapData[region][2] } ||
+              t { load_data("Data/town_map.dat")[region][2] } || t { load_data("Data/townmap.dat")[region][2] } || []
+        list = pts.map do |pt|
+          next nil unless pt.is_a?(Array) && pt.size >= 3
+          [pt[0].to_i, pt[1].to_i, str(pt[2]), pt[3] ? str(pt[3]) : ""]
+        end.compact
+        name = "region-#{region}.json"
+        put(name, MiniJSON.write(list))
+        @region_points[region] = name
+      rescue StandardError
+        @region_points[region] = nil
       end
 
       def region_picture(region)

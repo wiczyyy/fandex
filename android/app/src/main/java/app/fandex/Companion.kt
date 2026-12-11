@@ -234,7 +234,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                         }
                         val region = j.optJSONObject("map")?.optJSONObject("region")
                         val pic = iconFor(region?.optJSONObject("picture"))
-                        ui.post { state = j; mapView.set(j.optJSONObject("map"), grid); regionView.set(region, pic); render() }
+                        val pts = loadPoints(region?.optString("points"))
+                        ui.post { state = j; mapView.set(j.optJSONObject("map"), grid); regionView.set(region, pic); regionView.points = pts; render() }
                     }
                 }
                 Thread.sleep(250)
@@ -245,6 +246,18 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     override fun onDetachedFromWindow() {
         running = false
         super.onDetachedFromWindow()
+    }
+
+    private var pointsName = ""
+    private var points: List<RegionView.Place> = emptyList()
+    private fun loadPoints(name: String?): List<RegionView.Place> {
+        if (name.isNullOrEmpty() || name == "null") return points
+        if (name != pointsName) runCatching {
+            val a = JSONArray(File(dir, name).readText())
+            points = (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { RegionView.Place(it.optInt(0), it.optInt(1), it.optString(2), it.optString(3)) } }
+            pointsName = name
+        }
+        return points
     }
 
     private var gridName = ""
@@ -326,7 +339,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         if (tab == "map") {
             place.text = map?.optString("name")?.ifEmpty { null } ?: "Unknown place"
             val rn = map?.optJSONObject("region")?.optString("name")?.takeIf { it.isNotEmpty() && it != "null" }
-            sub.text = if (map == null) "" else if (regionView.ready) listOfNotNull(rn, "tap to zoom").joinToString(" · ") else "X ${map.optInt("x")} · Y ${map.optInt("y")} · tap the map to zoom"
+            sub.text = if (map == null) "" else if (regionView.ready) listOfNotNull(rn, "tap a place · double-tap to zoom").joinToString(" · ") else "X ${map.optInt("x")} · Y ${map.optInt("y")} · tap the map to zoom"
         } else {
             val party = s.optJSONArray("party") ?: JSONArray()
             place.text = trainer?.optString("name")?.ifEmpty { null }?.let { "$it's party" } ?: "Party"
@@ -1025,6 +1038,12 @@ class MapView(ctx: Context) : View(ctx) {
 // The region's Town Map from the game, with a Poké Ball where the player is.
 // The ball glides to each new spot as you walk. Tap to zoom in or see it all.
 class RegionView(ctx: Context) : View(ctx) {
+    data class Place(val x: Int, val y: Int, val name: String, val poi: String)
+    var points: List<Place> = emptyList()
+    private var picked: Place? = null
+    private var lastOx = 0f; private var lastOy = 0f; private var lastScale = 1f
+    private val hide = Runnable { picked = null; invalidate() }
+    private var lastTap = 0L
     private var pic: Bitmap? = null
     private var tx = 0f; private var ty = 0f
     private var cx = -1f; private var cy = -1f
@@ -1049,7 +1068,22 @@ class RegionView(ctx: Context) : View(ctx) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!interactive) return false
-        if (e.action == MotionEvent.ACTION_UP) { zoomed = !zoomed; invalidate() }
+        if (e.action == MotionEvent.ACTION_UP) {
+            // A tap on a town, route or other place shows its name; anywhere else zooms.
+            val sq = square * lastScale
+            val gx = kotlin.math.floor((e.x - lastOx) / sq).toInt(); val gy = kotlin.math.floor((e.y - lastOy) / sq).toInt()
+            val hit = points.firstOrNull { it.x == gx && it.y == gy }
+                ?: points.filter { kotlin.math.abs(it.x - gx) <= 1 && kotlin.math.abs(it.y - gy) <= 1 }
+                    .minByOrNull { (it.x - gx) * (it.x - gx) + (it.y - gy) * (it.y - gy) }
+            val now = System.currentTimeMillis()
+            if (now - lastTap < 320) { zoomed = !zoomed; picked = null; lastTap = 0 }
+            else {
+                lastTap = now
+                picked = hit
+                removeCallbacks(hide); if (hit != null) postDelayed(hide, 3000)
+            }
+            invalidate()
+        }
         return true
     }
 
@@ -1072,6 +1106,7 @@ class RegionView(ctx: Context) : View(ctx) {
         c.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         paint.isFilterBitmap = false
         c.drawBitmap(b, null, RectF(ox, oy, ox + iw, oy + ih), paint)
+        lastOx = ox; lastOy = oy; lastScale = scale
         // Poké Ball marker
         val mx = ox + px; val my = oy + py
         val r = maxOf(7f * d, square * scale * 0.55f)
@@ -1087,6 +1122,27 @@ class RegionView(ctx: Context) : View(ctx) {
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.2f * d; paint.color = CompanionColors.BASE
         c.drawCircle(mx, my, r, paint)
         paint.style = Paint.Style.FILL
+        // The tapped place: its square outlined, and its name in a bubble
+        picked?.let { p ->
+            val sq = square * scale
+            val l = ox + p.x * sq; val t = oy + p.y * sq
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 2 * d; paint.color = CompanionColors.TEAL
+            c.drawRoundRect(RectF(l, t, l + sq, t + sq), 3 * d, 3 * d, paint)
+            paint.style = Paint.Style.FILL
+            val label = if (p.poi.isNotEmpty() && p.poi != "null") "${p.name} · ${p.poi}" else p.name
+            paint.textSize = 13 * d; paint.typeface = CompanionColors.font ?: Typeface.DEFAULT_BOLD
+            val tw = paint.measureText(label)
+            val bw = tw + 20 * d; val bh = 28 * d
+            var bx = (l + sq / 2 - bw / 2).coerceIn(4 * d, width - bw - 4 * d)
+            var by = t - bh - 6 * d
+            if (by < 4 * d) by = t + sq + 6 * d
+            paint.color = Color.argb(235, 0x12, 0x10, 0x16)
+            c.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 10 * d, 10 * d, paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = d; paint.color = Color.argb(90, 255, 255, 255)
+            c.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 10 * d, 10 * d, paint)
+            paint.style = Paint.Style.FILL; paint.color = Color.WHITE
+            c.drawText(label, bx + 10 * d, by + bh / 2 + paint.textSize * 0.35f, paint)
+        }
         c.restore()
     }
 }
