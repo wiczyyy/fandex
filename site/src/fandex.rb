@@ -1334,8 +1334,20 @@ module FanDex
    [49, "\\", "|"], [51, ";", ":"], [52, "'", "\""], [53, "`", "~"], [54, ",", "<"],
    [55, ".", ">"], [56, "/", "?"]].each { |e| TYPED << e }
 
+  # Typing only while the FanDex keyboard is open or a real keyboard is in
+  # use: a controller's A arrives as the Z key, which must not type a Z.
+  def self.typing_on?
+    @typing_check = (@typing_check || 0) + 1
+    if @typing.nil? || @typing_check % 30 == 0
+      t = shared_read("fandex-companion/typing.json") rescue nil
+      @typing = PLATFORM != "android" || (t.to_s.include?("true"))
+    end
+    @typing
+  end
+
   def self.typed_text
     return "" unless defined?(::Input) && ::Input.respond_to?(:fandex_triggerex?)
+    return "" unless typing_on?
     return "" if ::Input.fandex_pressex?(104)
     @caps = !@caps if ::Input.fandex_triggerex?(57)
     shift = ::Input.fandex_pressex?(225) || ::Input.fandex_pressex?(229)

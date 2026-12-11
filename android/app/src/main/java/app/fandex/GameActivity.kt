@@ -431,16 +431,29 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     // ---- On-screen keyboard ----
 
+    // Tells the game script whether keys should type letters (FanDex keyboard
+    // open, or a real keyboard in use). Without it, a controller's A (the Z
+    // key to the game) would type a Z on name screens.
+    private var realKeyboard = false
+    private fun setTyping(on: Boolean) {
+        Thread {
+            val dirs = listOf(File(game.dir, "fandex-companion")) + GameFolders.writeDirs(Setup.savesDir(this, game)).map { File(it, "fandex-companion") }
+            dirs.forEach { d -> runCatching { d.mkdirs(); File(d, "typing.json").writeText("{\"on\":$on}") } }
+        }.start()
+    }
+
     private fun toggleKeyboard() {
         val k = keyboard
         if (k != null) {
             k.releaseAll(); frame.removeView(k); keyboard = null
+            if (!realKeyboard) setTyping(false)
         } else {
             val kb = Keyboard(this, { down, code, ch -> session.sendKeyboardEvent(down, code, ch) }, ::buzz)
             val w = (resources.displayMetrics.widthPixels * 0.78f).toInt()
             val h = (resources.displayMetrics.heightPixels * 0.46f).toInt()
             frame.addView(kb, FrameLayout.LayoutParams(w, h, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
             keyboard = kb
+            setTyping(true)
         }
         toolbar?.bringToFront()
         paintToolbar()
@@ -817,7 +830,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             if (event.repeatCount == 0) {
                 session.sendKeyEvent(event.action, code)
-                if (!isPadKey(event)) retroKey(code)?.let { session.sendKeyboardEvent(event.action == KeyEvent.ACTION_DOWN, it, event.unicodeChar) }
+                if (!isPadKey(event)) retroKey(code)?.let {
+                    if (!realKeyboard && event.device?.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) { realKeyboard = true; setTyping(true) }
+                    session.sendKeyboardEvent(event.action == KeyEvent.ACTION_DOWN, it, event.unicodeChar)
+                }
             }
             return true
         }
