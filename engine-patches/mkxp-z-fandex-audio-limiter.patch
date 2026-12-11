@@ -1,0 +1,15 @@
+diff --git a/src/core.cpp b/src/core.cpp
+index 9df67913..df5bd948 100644
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -1392,6 +1392,10 @@ static bool init_sandbox() {
+         ALC_SHORT_SOFT,
+         ALC_FREQUENCY,
+         (ALCint)sample_rate,
++        // FanDex: when music, jingles and sounds add up past full volume,
++        // turn the mix down smoothly instead of clipping it (crackle/static).
++        ALC_OUTPUT_LIMITER_SOFT,
++        ALC_TRUE,
+         0,
+     };
+     al_context = alcCreateContext(al_device, al_attrs);
