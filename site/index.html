@@ -822,7 +822,7 @@ const match=g=>{
 };
 const tileHtml=g=>`<article class="tile" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
   <div class="plate">${plate(g)}<button class="fol" data-f="${g.id}" aria-pressed="${fol.has(g.id)}" aria-label="Follow ${esc(g.name)}">${star}</button></div>
-  <div class="tb"><h3>${esc(g.name)}</h3><span class="by">${esc(g.by)}</span><p>${esc(g.blurb)}</p>${dates(g)?`<span class="dt">${dates(g)}</span>`:""}${testChip(g)}${testChip(g)}
+  <div class="tb"><h3>${esc(g.name)}</h3><span class="by">${esc(g.by)}</span><p>${esc(g.blurb)}</p>${dates(g)?`<span class="dt">${dates(g)}</span>`:""}${testChip(g)}
   <div class="foot"><span class="st ${stc(g.status)}">${esc(g.status)}</span><span class="v">${INSTANT.has(g.id)?"Play instantly · ":""}${esc(g.ver)}</span></div></div></article>`;
 // Compact list row: small picture, name and maker, one-line blurb, feature chips; status, version and platform on the right.
 const rowHtml=g=>`<article class="row" data-id="${g.id}" tabindex="0" aria-label="${esc(g.name)}">
