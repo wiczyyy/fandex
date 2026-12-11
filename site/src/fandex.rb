@@ -197,6 +197,7 @@ module Graphics
         FanDex.base_size ||= [width, height]
         FanDex.report_size
       end
+      fd_t0 = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0)
       FanDex.hook_events
       FanDex.hook_blur
       FanDex.hook_tiles
@@ -215,8 +216,38 @@ module Graphics
         FanDex.hook_battles
         FanDex.hook_menus
       end
-      fandex_original_update(*args)
+      fd_t1 = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0)
+      r = fandex_original_update(*args)
+      FanDex.time_frame(fd_t0, fd_t1)
+      r
     end
+  end
+end
+
+# Where the time goes, for the report: every 20 seconds, how long the game's
+# own work took per frame, how much of that was FanDex, and the slowest frame.
+module FanDex
+  def self.time_frame(t0, t1)
+    now = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0)
+    @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now }
+    f = @tf
+    gap = now - f[:last]
+    f[:last] = now
+    f[:n] += 1
+    f[:ours] += (t1 - t0)
+    f[:worst] = gap if gap > f[:worst]
+    f[:slow] += 1 if gap > 0.05
+    if now - f[:start] >= 20
+      @tf_logs = (@tf_logs || 0) + 1
+      if @tf_logs <= 15
+        fps = f[:n] / (now - f[:start])
+        log(format("Speed: %.0f fps, FanDex %.1f ms a frame, %d slow frames (over 50 ms), slowest %.0f ms",
+                   fps, f[:ours] * 1000 / [f[:n], 1].max, f[:slow], f[:worst] * 1000))
+      end
+      @tf = { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now }
+    end
+  rescue StandardError
+    nil
   end
 end
 
