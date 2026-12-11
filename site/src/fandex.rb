@@ -1003,6 +1003,14 @@ module FanDex
       dir
     end
 
+    # A few pictures a game asked for but that aren't there, for the report.
+    def self.note_missing(p)
+      @missing ||= 0
+      return if @missing >= 12
+      @missing += 1
+      FanDex.log("Picture not found: #{p.to_s[0, 120]}")
+    end
+
     def self.install
       return if @installed
       @installed = true
@@ -1047,6 +1055,7 @@ module FanDex
                 end
               end
             end
+            FanDex::Paths.note_missing(a[0]) unless FanDex::Paths.raw_exist?(q)
             a = [q]
           end
           fandex_raw_initialize(*a)
