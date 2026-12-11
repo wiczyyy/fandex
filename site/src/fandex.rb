@@ -1453,6 +1453,9 @@ module FanDex
 
   def self.http(method, url, body = nil, content_type = nil, timeout = 12)
     return http_answer(0) unless http_online?
+    # If answers aren't getting through, don't freeze the game again: carry on
+    # offline for the rest of the session.
+    return http_answer(0) if @http_dead
     @http_n = (@http_n || 0) + 1
     id = "#{Time.now.to_i}-#{@http_n}"
     req = { "id" => id, "method" => method, "url" => url.to_s,
@@ -1472,6 +1475,7 @@ module FanDex
       break if text && !text.empty?
       if Time.now - started > timeout
         log("Download #{method} #{url.to_s[0, 90]} -> no answer (timed out)")
+        @http_dead = true
         shared_diagnose("#{HTTP_DIR}/res-#{id}.json") if (@http_diag = (@http_diag || 0) + 1) <= 2
         return http_answer(0)
       end
