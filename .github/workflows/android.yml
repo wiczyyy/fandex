@@ -175,13 +175,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Android build tools
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
       - name: Compile
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          for try in 1 2 3; do ./gradlew --no-daemon assembleRelease && break; [ $try = 3 ] && exit 1; echo "Retrying in 90s (download limits)"; sleep 90; done
 
   app:
     needs: [core-cache, core, rtp, app-check]
@@ -228,6 +229,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Android build tools
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
       - name: Unlock FanDex's private signing key
@@ -251,7 +253,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          for try in 1 2 3; do ./gradlew --no-daemon assembleRelease && break; [ $try = 3 ] && exit 1; echo "Retrying in 90s (download limits)"; sleep 90; done
           rm -f "$FANDEX_KEYSTORE"
           cp app/build/outputs/apk/release/app-release.apk ../FanDex.apk
           ls -la ../FanDex.apk
