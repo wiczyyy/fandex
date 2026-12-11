@@ -1369,8 +1369,9 @@ module FanDex
     req = { "id" => id, "method" => method, "url" => url.to_s,
             "contentType" => content_type.to_s, "hasBody" => !body.nil? }
     File.open("#{HTTP_DIR}/req-#{id}.body", "wb") { |f| f.write(body.to_s) } if body
-    File.open("#{HTTP_DIR}/req-#{id}.tmp", "wb") { |f| f.write(MiniJSON.write(req)) }
-    File.rename("#{HTTP_DIR}/req-#{id}.tmp", "#{HTTP_DIR}/req-#{id}.json")
+    # Written in one go (the engine's rename is a copy, which the app could
+    # miss); the app retries a note it finds half-written.
+    File.open("#{HTTP_DIR}/req-#{id}.json", "wb") { |f| f.write(MiniJSON.write(req)) }
     if (@http_n || 0) <= 2
       log("Download note req-#{id}.json written: #{File.exist?("#{HTTP_DIR}/req-#{id}.json")}, folder has #{(Dir.entries(HTTP_DIR).size rescue -1)} entries")
     end

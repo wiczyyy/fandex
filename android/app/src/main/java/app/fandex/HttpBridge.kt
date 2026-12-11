@@ -27,15 +27,16 @@ class HttpBridge(gameDir: File, private val savesDir: File) {
             File(dir, ".nomedia").createNewFile()
         }
         if (!dir.isDirectory) return
+        runCatching { GameFolders.writeDirs(savesDir).forEach { w -> File(w, "fandex-http").listFiles()?.forEach { it.delete() } } }
         running = true
         Thread({
             var n = 0L
             while (running) {
                 runCatching {
                     val ds = dirs()
-                    if (n++ % 2000 == 0L) android.util.Log.i("FanDex", "Downloads: watching " + ds.joinToString { it.absolutePath.substringAfter("files/") + "(" + (it.list()?.size ?: -1) + ")" })
+                    if (n++ % 2000 == 0L) android.util.Log.i("FanDex", "Downloads: watching " + ds.joinToString { it.absolutePath.substringAfter("files/") + "(" + (it.list()?.take(4)?.joinToString(" ") ?: "-") + ")" })
                     for (d in ds) d.listFiles { f -> f.name.startsWith("req-") && f.name.endsWith(".json") }?.forEach { f ->
-                        if (taken.add(f.absolutePath)) {
+                        if (synchronized(taken) { taken.add(f.absolutePath) }) {
                             if (logged++ < 20) android.util.Log.i("FanDex", "Download request " + f.name + " in " + d.absolutePath.substringAfter("files/"))
                             pool.execute { handle(f) }
                         }
@@ -53,6 +54,11 @@ class HttpBridge(gameDir: File, private val savesDir: File) {
 
     private fun handle(note: File) {
         val dir = note.parentFile ?: return
+        // A note still being written: try again shortly.
+        if (runCatching { JSONObject(note.readText()) }.isFailure) {
+            Thread.sleep(30)
+            if (runCatching { JSONObject(note.readText()) }.isFailure) { synchronized(taken) { taken.remove(note.absolutePath) }; return }
+        }
         var id = note.name.removePrefix("req-").removeSuffix(".json")
         var status = 0
         var body = ByteArray(0)
