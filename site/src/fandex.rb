@@ -775,6 +775,10 @@ module FanDex
     return unless @text_entry_tries % 30 == 1
     return unless defined?(::PokemonEntryScene) && defined?(::PokemonEntryScene2)
     @text_entry_hooked = true
+    # In the web player there's a real keyboard: leave the game's own choice
+    # (its Cursor or Keyboard option) alone. Typing into the letter grid as
+    # well mixed the game's control keys (Z, X, C, Enter) into the name.
+    return unless PLATFORM == "android"
     keyboard_scene = ::PokemonEntryScene
     grid_scene = ::PokemonEntryScene2
     keyboard_scene.singleton_class.class_eval do
@@ -1791,6 +1795,7 @@ module FanDex
 
   def self.typed_text
     return "" unless defined?(::Input) && ::Input.respond_to?(:fandex_triggerex?)
+    return "" unless PLATFORM == "android"
     return "" unless typing_on?
     return "" if ::Input.fandex_pressex?(104)
     @caps = !@caps if ::Input.fandex_triggerex?(57)
