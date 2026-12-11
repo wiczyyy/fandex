@@ -71,30 +71,26 @@ class HttpBridge(gameDir: File, private val savesDir: File) {
             val sent = File(dir, "req-$id.body")
             val upload = if (req.optBoolean("hasBody") && sent.isFile) sent.readBytes() else null
             sent.delete()
-            var url = URL(req.getString("url"))
-            var hops = 0
-            while (true) {
-                val c = url.openConnection() as HttpURLConnection
-                c.connectTimeout = 15_000
-                c.readTimeout = 60_000
-                c.instanceFollowRedirects = false
-                c.requestMethod = req.optString("method", "GET")
-                c.setRequestProperty("User-Agent", "FanDex (mkxp-z HTTPLite)")
-                if (upload != null) {
-                    c.doOutput = true
-                    req.optString("contentType").takeIf { it.isNotEmpty() }?.let { c.setRequestProperty("Content-Type", it) }
-                    c.outputStream.use { it.write(upload) }
-                }
-                status = c.responseCode
-                // Follow redirects, including http -> https, which Java won't by itself.
-                if (status in 300..399 && hops < 8) {
-                    val next = c.getHeaderField("Location")
-                    if (next != null) { url = URL(url, next); hops++; c.disconnect(); continue }
-                }
-                c.headerFields.forEach { (k, v) -> if (k != null && v.isNotEmpty()) headers.put(k, v.last()) }
-                body = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes() } ?: ByteArray(0)
-                c.disconnect()
-                break
+            val method = req.optString("method", "GET")
+            val link = req.getString("url")
+            // Files the game fetches at every start (news, settings, the Pokédex
+            // text) are answered from the copy saved last time, at once, and
+            // refreshed in the background for next time. Waiting for them froze
+            // the game for seconds while loading. Pictures aren't kept: the game
+            // saves those itself.
+            val cacheable = method == "GET" && upload == null && !Regex("\\.(png|gif|jpe?g|bmp)(\\?.*)?$", RegexOption.IGNORE_CASE).containsMatchIn(link)
+            val cached = if (cacheable) cacheFile(link) else null
+            if (cached != null && cached.isFile && System.currentTimeMillis() - cached.lastModified() < 7L * 24 * 3600 * 1000) {
+                status = 200
+                body = cached.readBytes()
+                pool.execute { runCatching { val r = fetch(method, link, null, ""); if (r.first == 200) saveCache(cached, r.third) } }
+                android.util.Log.i("FanDex", "Download $id answered from the saved copy")
+            } else {
+                val r = fetch(method, link, upload, req.optString("contentType"))
+                status = r.first
+                r.second.forEach { (k, v) -> headers.put(k, v) }
+                body = r.third
+                if (cached != null && status == 200) saveCache(cached, body)
             }
         }
         runCatching {
@@ -103,6 +99,49 @@ class HttpBridge(gameDir: File, private val savesDir: File) {
             tmp.writeText(JSONObject().put("status", status).put("headers", headers).toString())
             tmp.renameTo(File(dir, "res-$id.json"))
             android.util.Log.i("FanDex", "Download answered $id: $status, ${body.size} bytes")
+        }
+    }
+
+    private val cacheDir by lazy { File(savesDir, "fandex-cache").apply { mkdirs() } }
+
+    private fun cacheFile(link: String): File {
+        val h = java.security.MessageDigest.getInstance("SHA-1").digest(link.toByteArray()).joinToString("") { "%02x".format(it) }
+        return File(cacheDir, h)
+    }
+
+    private fun saveCache(f: File, data: ByteArray) {
+        if (data.size > 8 * 1024 * 1024) return
+        val tmp = File(f.path + ".tmp")
+        tmp.writeBytes(data)
+        tmp.renameTo(f)
+    }
+
+    private fun fetch(method: String, link: String, upload: ByteArray?, contentType: String): Triple<Int, Map<String, String>, ByteArray> {
+        var url = URL(link)
+        var hops = 0
+        while (true) {
+            val c = url.openConnection() as HttpURLConnection
+            c.connectTimeout = 15_000
+            c.readTimeout = 60_000
+            c.instanceFollowRedirects = false
+            c.requestMethod = method
+            c.setRequestProperty("User-Agent", "FanDex (mkxp-z HTTPLite)")
+            if (upload != null) {
+                c.doOutput = true
+                contentType.takeIf { it.isNotEmpty() }?.let { c.setRequestProperty("Content-Type", it) }
+                c.outputStream.use { it.write(upload) }
+            }
+            val status = c.responseCode
+            // Follow redirects, including http -> https, which Java won't by itself.
+            if (status in 300..399 && hops < 8) {
+                val next = c.getHeaderField("Location")
+                if (next != null) { url = URL(url, next); hops++; c.disconnect(); continue }
+            }
+            val headers = HashMap<String, String>()
+            c.headerFields.forEach { (k, v) -> if (k != null && v.isNotEmpty()) headers[k] = v.last() }
+            val body = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes() } ?: ByteArray(0)
+            c.disconnect()
+            return Triple(status, headers, body)
         }
     }
 }
