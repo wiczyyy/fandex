@@ -1414,6 +1414,25 @@ module FanDex
     nil
   end
 
+  # For the report: what the game can see of a file the app left for it.
+  def self.shared_diagnose(rel)
+    dir = File.dirname(rel)
+    ["/Save/#{dir}", dir, "/Game/#{dir}"].each do |d|
+      list = (::Dir.entries(d).reject { |e| e.start_with?(".") }.first(6).join(" ") rescue "error: #{$!.class}: #{$!.message.to_s[0, 60]}")
+      log("  sees #{d}: #{list}")
+    end
+    ["/Save/#{rel}", rel].each do |p|
+      r = begin
+        "read #{::File.binread(p).bytesize} bytes"
+      rescue StandardError => e
+        "#{e.class}: #{e.message.to_s[0, 60]}"
+      end
+      log("  #{p}: #{r}")
+    end
+  rescue StandardError
+    nil
+  end
+
   def self.shared_delete(rel)
     ["/Save/#{rel}", rel].each { |p| (::File.delete(p) rescue nil) }
   end
@@ -1453,6 +1472,7 @@ module FanDex
       break if text && !text.empty?
       if Time.now - started > timeout
         log("Download #{method} #{url.to_s[0, 90]} -> no answer (timed out)")
+        shared_diagnose("#{HTTP_DIR}/res-#{id}.json") if (@http_diag = (@http_diag || 0) + 1) <= 2
         return http_answer(0)
       end
       (sleep(0.02) rescue nil)
@@ -2062,6 +2082,10 @@ module FanDex
         if @battle && @frame % 4 == 0 && @pending.nil?
           f = "#{DIR}/cmd.json"
           text = FanDex.shared_read(f)
+          if (@battle_diag = (@battle_diag || 0) + 1) == 300
+            FanDex.log("Touch battle: listening (#{text ? 'a note is waiting' : 'no note yet'})")
+            FanDex.shared_diagnose(f)
+          end
           if text && !text.empty?
             @pending = (MiniJSON.parse(text) rescue nil)
             FanDex.shared_delete(f)
@@ -2080,6 +2104,7 @@ module FanDex
         act = @pending["act"].to_s
         fight = sprites["fightWindow"]
         cmd = sprites["commandWindow"]
+        FanDex.log("Touch battle: #{act} #{@pending['index']} (fight menu #{fight && t { fight.visible } ? 'open' : 'closed'}, command menu #{cmd && t { cmd.visible } ? 'open' : 'closed'})") if (@cmd_logs = (@cmd_logs || 0) + 1) <= 10
         if fight && t { fight.visible } && act == "move"
           t { fight.index = @pending["index"].to_i }
           @press_use = true

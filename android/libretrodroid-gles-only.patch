@@ -1,8 +1,16 @@
 diff --git a/libretrodroid/src/main/cpp/audio.cpp b/libretrodroid/src/main/cpp/audio.cpp
-index c6e721a..62c940f 100644
+index c6e721a..f7e5147 100644
 --- a/libretrodroid/src/main/cpp/audio.cpp
 +++ b/libretrodroid/src/main/cpp/audio.cpp
-@@ -89,9 +89,37 @@ void Audio::start() {
+@@ -19,6 +19,7 @@
+ 
+ #include "audio.h"
+ #include <cmath>
++#include <algorithm>
+ #include <memory>
+ 
+ namespace libretrodroid {
+@@ -89,9 +90,37 @@ void Audio::start() {
      startRequested = true;
      if (stream != nullptr)
          stream->requestStart();
@@ -40,27 +48,33 @@ index c6e721a..62c940f 100644
      startRequested = false;
      if (stream != nullptr)
          stream->requestStop();
-@@ -120,6 +148,18 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+@@ -120,6 +149,24 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
      auto outputArray = reinterpret_cast<int16_t *>(audioData);
      resampler.resample(temporaryAudioBuffer.get(), currentFramesToSubmit, outputArray, numFrames);
  
-+    // FanDex: louder, without hard clipping (peaks are rounded off softly).
++    // FanDex: louder without distortion. A limiter: the boost backs off
++    // smoothly when the music gets loud (instead of squashing each peak),
++    // and comes back slowly.
 +    float g = gain.load();
 +    if (g > 1.001f) {
++        float peak = 0;
++        for (int32_t i = 0; i < numFrames * 2; i++) { float a = std::fabs((float) outputArray[i]); if (a > peak) peak = a; }
++        float want = peak * g > 30000.0f ? 30000.0f / std::max(peak, 1.0f) : g;
++        if (want < limiterGain) limiterGain = want;                       // fast: no peak gets through
++        else limiterGain += (want - limiterGain) * 0.02f;                 // slow: no pumping
 +        for (int32_t i = 0; i < numFrames * 2; i++) {
-+            float x = outputArray[i] * g / 32768.0f;
-+            float a = x < 0 ? -x : x;
-+            if (a > 0.7f) a = 0.7f + 0.3f * tanhf((a - 0.7f) / 0.3f);
-+            float y = (x < 0 ? -a : a) * 32767.0f;
++            float y = outputArray[i] * limiterGain;
++            if (y > 32767.0f) y = 32767.0f; else if (y < -32768.0f) y = -32768.0f;
 +            outputArray[i] = (int16_t) y;
 +        }
++    }
 +    }
 +
      latencyTuner->tune();
  
      return oboe::DataCallbackResult::Continue;
 diff --git a/libretrodroid/src/main/cpp/audio.h b/libretrodroid/src/main/cpp/audio.h
-index b0cb5ed..f54db8e 100644
+index b0cb5ed..a8e6e44 100644
 --- a/libretrodroid/src/main/cpp/audio.h
 +++ b/libretrodroid/src/main/cpp/audio.h
 @@ -22,6 +22,9 @@
@@ -82,7 +96,7 @@ index b0cb5ed..f54db8e 100644
  
      void start();
      void stop();
-@@ -55,6 +58,14 @@ public:
+@@ -55,6 +58,15 @@ public:
  public:
      void write(const int16_t *data, size_t frames);
      void setPlaybackSpeed(const double newPlaybackSpeed);
@@ -90,6 +104,7 @@ index b0cb5ed..f54db8e 100644
 +    void setGain(float g) { gain.store(g); }
 +    bool isThreaded() const { return (bool) pump; }
 +    std::atomic<float> gain { 1.0f };
++    float limiterGain = 1.0f;
 +    // FanDex: for threaded-audio cores, a thread that asks the core for more
 +    // sound whenever the buffer drops below half full.
 +    void setPump(std::function<void()> fn);
@@ -97,7 +112,7 @@ index b0cb5ed..f54db8e 100644
  
  private:
      static int32_t roundToEven(int32_t x);
-@@ -88,6 +99,11 @@ private:
+@@ -88,6 +100,11 @@ private:
  
      double playbackSpeed = 1.0;
  

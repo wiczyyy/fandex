@@ -457,6 +457,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 val tmp = File(dir, "cmd.json.tmp")
                 tmp.writeText(JSONObject().put("act", act).put("index", index).put("at", System.currentTimeMillis()).toString())
                 tmp.renameTo(File(dir, "cmd.json"))
+                android.util.Log.i("FanDex", "Touch battle: $act $index -> " + dir.absolutePath.substringAfter("files/"))
             }
         }.start()
     }
