@@ -241,9 +241,20 @@ module FanDex
     f[:ours] += (t1 - t0)
     f[:worst] = gap if gap > f[:worst]
     f[:slow] += 1 if gap > 0.05
+    gc_now = (GC.stat(:time) rescue 0)
+    gc_ms = gc_now - (@gc_last || gc_now)
+    @gc_last = gc_now
     if gap > 0.4
       @slow_logs = (@slow_logs || 0) + 1
-      log(format("Slow frame: game stopped for %.1f s (last: %s)", gap, @last_work || "nothing noted")) if @slow_logs <= 40
+      if @slow_logs <= 40
+        parts = FanDex::Prof.take.select { |_, v| v[1] >= 0.05 }.sort_by { |_, v| -v[1] }.first(4)
+        what = parts.map { |k, (n, t)| format("%s %dx %.1f s", k, n, t) }
+        what << format("memory clean-up %.1f s", gc_ms / 1000.0) if gc_ms >= 50
+        what << @last_work if @last_work
+        log(format("Slow frame: game stopped for %.1f s (%s)", gap, what.empty? ? "nothing noted" : what.join(", ")))
+      end
+    else
+      FanDex::Prof.take
     end
     @last_work = nil
     if now - f[:start] >= 20
@@ -1242,6 +1253,73 @@ if defined?(::CFG) && !::CFG.respond_to?(:[])
     end
   end
 end
+
+# Where a long pause goes, for the report: time spent loading pictures and
+# data files is added up between frames and named when a frame is slow.
+module FanDex
+  module Prof
+    @acc = {}
+
+    def self.add(name, t)
+      a = (@acc[name] ||= [0, 0.0])
+      a[0] += 1
+      a[1] += t
+    end
+
+    def self.take
+      r = @acc
+      @acc = {}
+      r
+    end
+
+    def self.install
+      return if @installed
+      @installed = true
+      ::Bitmap.class_eval do
+        alias_method :fandex_prof_initialize, :initialize
+        def initialize(*a, &b)
+          return fandex_prof_initialize(*a, &b) unless a.size == 1 && a[0].is_a?(String)
+          t = Time.now
+          begin
+            fandex_prof_initialize(*a, &b)
+          ensure
+            FanDex::Prof.add("pictures", Time.now - t)
+          end
+        end
+      end
+      if respond_to?(:load_data, true) || Kernel.private_method_defined?(:load_data) || Object.private_method_defined?(:load_data)
+        ::Kernel.module_eval do
+          if private_method_defined?(:load_data) || method_defined?(:load_data)
+            alias_method :fandex_prof_load_data, :load_data
+            def load_data(*a, &b)
+              t = Time.now
+              begin
+                fandex_prof_load_data(*a, &b)
+              ensure
+                FanDex::Prof.add("data files", Time.now - t)
+              end
+            end
+            private :load_data
+          end
+        end
+      end
+      class << ::Marshal
+        alias_method :fandex_prof_load, :load
+        def load(*a, &b)
+          t = Time.now
+          begin
+            fandex_prof_load(*a, &b)
+          ensure
+            FanDex::Prof.add("saved data", Time.now - t)
+          end
+        end
+      end
+    rescue StandardError
+      nil
+    end
+  end
+end
+FanDex::Prof.install
 
 # Map optimization (like JoiPlay's "Optimize map"): characters far off the
 # screen are not moved or redrawn every frame until the player comes near.
