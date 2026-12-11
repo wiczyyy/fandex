@@ -1404,7 +1404,18 @@ module FanDex
   # Files the app leaves for the game (download answers, touch-battle notes)
   # land in the engine's save folder. Read them there directly ("/Save/..."):
   # through the game folder the engine may not see new files.
+  # The engine remembers "file not found" answers to save time, and forgets
+  # them only when the game writes something. So before looking for a file
+  # the app may have just left, write a tiny file to make the engine look again.
+  def self.refresh_files
+    return unless PLATFORM == "android"
+    ::File.open("#{HTTP_DIR}/.wake", "wb") { |f| f.write("1") }
+  rescue StandardError
+    nil
+  end
+
   def self.shared_read(rel, binary = false)
+    refresh_files
     ["/Save/#{rel}", rel].each do |p|
       begin
         return binary ? ::File.binread(p) : ::File.read(p)
@@ -1417,6 +1428,7 @@ module FanDex
 
   # For the report: what the game can see of a file the app left for it.
   def self.shared_diagnose(rel)
+    refresh_files
     dir = File.dirname(rel)
     ["/Save/#{dir}", dir, "/Game/#{dir}"].each do |d|
       list = (::Dir.entries(d).reject { |e| e.start_with?(".") }.first(6).join(" ") rescue "error: #{$!.class}: #{$!.message.to_s[0, 60]}")
@@ -1480,7 +1492,7 @@ module FanDex
         shared_diagnose("#{HTTP_DIR}/res-#{id}.json") if (@http_diag = (@http_diag || 0) + 1) <= 2
         return http_answer(0)
       end
-      (sleep(0.02) rescue nil)
+      (sleep(0.03) rescue nil)
     end
     info = MiniJSON.parse(text)
     @http_logged = (@http_logged || 0) + 1
