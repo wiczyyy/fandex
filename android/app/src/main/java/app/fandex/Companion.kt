@@ -86,7 +86,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private val place = text("", 15f, CompanionColors.TEXT, bold = true)
     private val sub = text("", 12f, CompanionColors.SOFT)
     private val tabViews = HashMap<String, View>()
-    private val empty = text("Waiting for the game…", 13f, CompanionColors.SOFT).apply { gravity = Gravity.CENTER }
+    private val empty = text("Load your save to see your party and map.", 13f, CompanionColors.SOFT).apply { gravity = Gravity.CENTER }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 

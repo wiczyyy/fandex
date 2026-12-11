@@ -943,6 +943,108 @@ module FanDex
 end
 FanDex.ensure_exists
 
+# File names made on Windows: games written there can use backslashes
+# ("Graphics\\Battlers\\x.png") and any letter case, which Windows doesn't
+# mind but Android does. The engine's file index normally sorts this out, but
+# FanDex turns the index off for games with huge sprite folders (Infinite
+# Fusion) so they start quickly. Then a file that isn't found as written is
+# looked up again with forward slashes and without minding case, one folder at
+# a time; each folder is listed once and remembered.
+module FanDex
+  module Paths
+    @dirs = {}
+    @memo = {}
+
+    def self.raw_exist?(p)
+      ::File.respond_to?(:fandex_raw_exist?) ? ::File.fandex_raw_exist?(p) : ::File.exist?(p)
+    rescue StandardError
+      false
+    end
+
+    def self.listing(dir)
+      @dirs.fetch(dir) do
+        h = nil
+        begin
+          h = {}
+          ::Dir.entries(dir.empty? ? "." : dir).each { |e| h[e.downcase] ||= e }
+        rescue StandardError
+          h = nil
+        end
+        @dirs[dir] = h
+      end
+    end
+
+    def self.fix(path)
+      return path unless path.is_a?(String) && !path.empty?
+      p = path.include?("\\") ? path.tr("\\", "/").squeeze("/") : path
+      return p if raw_exist?(p)
+      hit = @memo[p]
+      return hit || p unless hit.nil? && !@memo.key?(p)
+      found = resolve(p)
+      @memo.clear if @memo.size > 20000
+      @memo[p] = found
+      found || p
+    rescue StandardError
+      path
+    end
+
+    def self.resolve(p)
+      abs = p.start_with?("/")
+      parts = p.split("/").reject(&:empty?)
+      return nil if parts.empty?
+      dir = abs ? "/" : ""
+      parts.each do |part|
+        list = listing(dir.empty? ? "" : dir.chomp("/"))
+        return nil unless list
+        real = list[part.downcase]
+        return nil unless real
+        dir = dir.empty? ? real : (dir.end_with?("/") ? dir + real : "#{dir}/#{real}")
+      end
+      dir
+    end
+
+    def self.install
+      return if @installed
+      @installed = true
+      class << ::File
+        alias_method :fandex_raw_exist?, :exist?
+        alias_method :fandex_raw_file?, :file?
+        def exist?(p) fandex_raw_exist?(FanDex::Paths.fix(p)) end
+        def file?(p) fandex_raw_file?(FanDex::Paths.fix(p)) end
+      end
+      class << ::FileTest
+        alias_method :fandex_raw_exist?, :exist?
+        alias_method :fandex_raw_file?, :file?
+        def exist?(p) fandex_raw_exist?(FanDex::Paths.fix(p)) end
+        def file?(p) fandex_raw_file?(FanDex::Paths.fix(p)) end
+      end
+      ::Bitmap.class_eval do
+        alias_method :fandex_raw_initialize, :initialize
+        def initialize(*a)
+          if a.size == 1 && a[0].is_a?(String)
+            q = FanDex::Paths.fix(a[0])
+            unless FanDex::Paths.raw_exist?(q)
+              %w[.png .bmp .jpg].each do |ext|
+                r = FanDex::Paths.fix(q + ext)
+                if FanDex::Paths.raw_exist?(r)
+                  q = r
+                  break
+                end
+              end
+            end
+            a = [q]
+          end
+          fandex_raw_initialize(*a)
+        end
+      end
+      FanDex.log("Windows-style file names are looked up on Android")
+    rescue StandardError => e
+      FanDex.log("File name lookup skipped: #{e.class}")
+    end
+  end
+end
+FanDex::Paths.install
+
 
 # mkxp-z's HTTPLite::JSON (parse / stringify). Games use it for their own
 # data files too, so it has to really work: use Ruby's json library when
