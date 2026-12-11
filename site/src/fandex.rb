@@ -1931,7 +1931,20 @@ module FanDex
       # The Pokémon's battle picture, made by the game's own sprite loader (so
       # fusions and custom sprites look as they do in battle). Copied out once
       # per look, a few rows a frame.
+      # Pokémon pictures saved by earlier sessions can be stale (a game that
+      # downloads its sprites shows "?" until the download is done), so they
+      # are made again once per session.
+      def sweep_sprites
+        return if @sprites_swept
+        @sprites_swept = true
+        (::Dir.entries("#{DIR}/icons") rescue []).each do |f|
+          next unless f.start_with?("front_", "battle_")
+          (::File.delete("#{DIR}/icons/#{f}") rescue nil)
+        end
+      end
+
       def party_sprite(pk)
+        sweep_sprites
         sp = t { pk.species }
         key = "front_#{sp.to_s.gsub(/[^A-Za-z0-9_]/, '_')}_#{t { pk.form } || 0}_#{t { pk.gender } || 0}_#{(t { pk.shiny? } || t { pk.isShiny? }) ? 1 : 0}"
         key += "_#{t { pk.head_id } || ''}_#{t { pk.body_id } || ''}" if pk.respond_to?(:head_id)
@@ -2178,9 +2191,18 @@ module FanDex
         spr = sprites && sprites["pokemon_#{i}"]
         bmp = spr && t { spr.bitmap }
         return nil unless bmp && !t { bmp.disposed? }
-        key = "battle_#{species.to_s.gsub(/[^A-Za-z0-9_]/, '_')}_#{t { b.battlers[i].pokemon.form } || 0}_#{bmp.width}x#{bmp.height}"
+        sweep_sprites
+        # Keyed by the picture itself: when the game swaps a "?" for the
+        # downloaded sprite mid-battle, the new picture is copied too.
+        key = "battle_#{i}_#{bmp.object_id}_#{bmp.width}x#{bmp.height}"
         out = "icons/#{key[0, 90]}.raw"
         unless t { File.file?("#{DIR}/#{out}") }
+          @battle_files ||= []
+          @battle_files << out unless @battle_files.include?(out)
+          while @battle_files.size > 8
+            old = @battle_files.shift
+            (::File.delete("#{DIR}/#{old}") rescue nil)
+          end
           @icon_queue ||= []
           rect = t { spr.src_rect }
           @icon_queue << [bmp, out, true, rect] unless @icon_queue.any? { |q| q[1] == out }
