@@ -806,7 +806,10 @@ module FanDex
     return unless helper
     max = scene.instance_variable_get(:@maxlength) || 99
     changed = false
-    if ::Input.fandex_triggerex?(42) && helper.length > 0
+    # Only while typing on a keyboard: a controller's A or B can arrive as
+    # Enter or Backspace too, which jumped to OK (or deleted a letter).
+    typing = typing_on?
+    if typing && ::Input.fandex_triggerex?(42) && helper.length > 0
       helper.delete
       changed = true
     end
@@ -815,7 +818,7 @@ module FanDex
       helper.insert(c)
       changed = true
     end
-    if ::Input.fandex_triggerex?(40) && defined?(::PokemonEntryScene2::OK)
+    if typing && ::Input.fandex_triggerex?(40) && defined?(::PokemonEntryScene2::OK)
       scene.instance_variable_set(:@cursorpos, ::PokemonEntryScene2::OK)
       sprites = scene.instance_variable_get(:@sprites)
       sprites["cursor"].setCursorPos(::PokemonEntryScene2::OK) if sprites && sprites["cursor"]
@@ -1301,7 +1304,7 @@ if defined?(::CFG) && !::CFG.respond_to?(:[])
   module ::CFG
     def self.fandex_settings
       @settings ||= begin
-        text = (::File.binread("mkxp.json").force_encoding("UTF-8").scrub("?") rescue nil)
+        text = ((::File.file?("mkxp.json") ? ::File.binread("mkxp.json") : nil)&.force_encoding("UTF-8")&.scrub("?") rescue nil)
         h = nil
         if text
           text = text.gsub(%r{/\*.*?\*/}m, "").lines.map { |l| l.sub(%r{(^|[^:"])//.*$}, "\\1") }.join
@@ -1785,6 +1788,11 @@ module FanDex
     refresh_files
     ["/Save/#{rel}", rel].each do |p|
       begin
+        # Look before opening: opening a missing file makes the engine think
+        # its saved file index is out of date and scan the whole game again
+        # (about 45 seconds in Pokemon Infinity).
+        there = ::File.respond_to?(:fandex_raw_file?) ? ::File.fandex_raw_file?(p) : ::File.file?(p)
+        next unless there
         return binary ? ::File.binread(p) : ::File.read(p)
       rescue StandardError
         next
