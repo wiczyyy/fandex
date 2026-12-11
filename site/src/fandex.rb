@@ -2541,7 +2541,8 @@ module FanDex
       def battle_sprite(b, i, species)
         sc = t { b.scene }
         sprites = sc && t { sc.instance_variable_get(:@sprites) }
-        spr = sprites && sprites["pokemon_#{i}"]
+        # "pokemon_1" in newer Essentials, "pokemon1" in older ones (Pokemon Infinity)
+        spr = sprites && (sprites["pokemon_#{i}"] || sprites["pokemon#{i}"])
         bmp = spr && t { spr.bitmap }
         return nil unless bmp && !t { bmp.disposed? }
         sweep_sprites
@@ -2614,8 +2615,10 @@ module FanDex
         sprites = sc && t { sc.instance_variable_get(:@sprites) }
         return unless sprites
         act = @pending["act"].to_s
-        fight = sprites["fightWindow"]
-        cmd = sprites["commandWindow"]
+        # Newer Essentials: fightWindow / commandWindow; older ones (Pokemon
+        # Infinity): fightwindow / commandwindow.
+        fight = sprites["fightWindow"] || sprites["fightwindow"]
+        cmd = sprites["commandWindow"] || sprites["commandwindow"]
         FanDex.log("Touch battle: #{act} #{@pending['index']} (fight menu #{fight && t { fight.visible } ? 'open' : 'closed'}, command menu #{cmd && t { cmd.visible } ? 'open' : 'closed'})") if (@cmd_logs = (@cmd_logs || 0) + 1) <= 10
         if fight && t { fight.visible } && act == "move"
           t { fight.index = @pending["index"].to_i }
