@@ -1208,6 +1208,41 @@ module FanDex
 end
 FanDex::WriteDirs.install
 
+# CFG (mkxp-z's window onto the game's mkxp.json settings): this engine
+# defines the module but not CFG[...], so older Essentials games that read
+# it (Pokémon Infinity, for one) stopped with "undefined method `[]' for
+# module CFG". Answer from mkxp.json, or nothing.
+if defined?(::CFG) && !::CFG.respond_to?(:[])
+  module ::CFG
+    def self.fandex_settings
+      @settings ||= begin
+        text = (::File.binread("mkxp.json").force_encoding("UTF-8").scrub("?") rescue nil)
+        h = nil
+        if text
+          text = text.gsub(%r{/\*.*?\*/}m, "").lines.map { |l| l.sub(%r{(^|[^:"])//.*$}, "\\1") }.join
+          text = text.gsub(/,\s*([}\]])/, "\\1")
+          h = (FanDex::MiniJSON.parse(text) rescue nil) if defined?(FanDex::MiniJSON)
+        end
+        h.is_a?(Hash) ? h : {}
+      rescue StandardError
+        {}
+      end
+    end
+
+    def self.[](key)
+      fandex_settings[key.to_s]
+    end
+
+    def self.[]=(key, value)
+      fandex_settings[key.to_s] = value
+    end
+
+    def self.to_hash
+      fandex_settings.dup
+    end
+  end
+end
+
 # Map optimization (like JoiPlay's "Optimize map"): characters far off the
 # screen are not moved or redrawn every frame until the player comes near.
 # Events that must keep going (autorun and parallel scripts, cutscene moves,
