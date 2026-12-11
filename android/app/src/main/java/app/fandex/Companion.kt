@@ -225,7 +225,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val bmp = runCatching {
             if (key.startsWith("f:")) {
                 val full = BitmapFactory.decodeFile(File(gameDir, key.substring(2)).absolutePath) ?: return@runCatching null
-                if (icon.optBoolean("whole")) full else {
+                if (icon?.optBoolean("whole") == true) full else {
                     val side = minOf(full.width, full.height)
                     Bitmap.createBitmap(full, 0, 0, side, side)
                 }
