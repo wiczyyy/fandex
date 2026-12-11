@@ -233,7 +233,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // (telling the engine 120 on a 60 Hz screen would run the game at half speed).
     @Suppress("DEPRECATION")
     private suspend fun pickRefresh(): Float {
-        if (opt("hz120", true)) {
+        // Off for now: at 120 Hz Infinite Fusion froze on a black screen after
+        // loading (Dec 2026), and the engine rounds 1/120 s down, so a 40 fps game
+        // would show at 30. Needs an engine fix before it can come back.
+        if (false && opt("hz120", false)) {
             val d = windowManager.defaultDisplay
             val cur = d.mode
             val m = d.supportedModes
@@ -587,16 +590,15 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun showOptions() {
         val names = arrayOf("Button vibration", "Show time, battery and speed", "Floating stick instead of D-pad", "Diagonal movement (floating stick)", "Auto-fire button",
-            "Stretch the picture to fill the screen", "Portrait mode (game on top, buttons below)", "Blurred game picture in the side bars", "Animated map tiles (turn off for less lag)",
-            "Smooth motion (120 Hz screen, uses a little more battery)")
-        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn", "stretch", "portrait", "blurbg", "animTiles", "hz120")
-        val defs = booleanArrayOf(true, false, false, false, false, false, false, false, true, true)
+            "Stretch the picture to fill the screen", "Portrait mode (game on top, buttons below)", "Blurred game picture in the side bars", "Animated map tiles (turn off for less lag)")
+        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn", "stretch", "portrait", "blurbg", "animTiles")
+        val defs = booleanArrayOf(true, false, false, false, false, false, false, false, true)
         val checked = BooleanArray(keys.size) { opt(keys[it], defs[it]) }
         AlertDialog.Builder(this)
             .setTitle("Controls and display")
             .setMultiChoiceItems(names, checked) { _, i, v -> checked[i] = v }
             .setPositiveButton("Done") { _, _ ->
-                val before = booleanArrayOf(opt("blurbg", false), opt("animTiles", true), opt("hz120", true))
+                val before = booleanArrayOf(opt("blurbg", false), opt("animTiles", true))
                 keys.forEachIndexed { i, k -> setOpt(k, checked[i]) }
                 requestedOrientation = if (opt("portrait", false)) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                     else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -604,8 +606,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 applyStretch()
                 rebuildPad()
                 updateInfo()
-                if (before[0] != opt("blurbg", false) || before[1] != opt("animTiles", true) || before[2] != opt("hz120", true))
-                    Toast.makeText(this, "Background, map-tile and smooth-motion changes apply the next time you start the game.", Toast.LENGTH_LONG).show()
+                if (before[0] != opt("blurbg", false) || before[1] != opt("animTiles", true))
+                    Toast.makeText(this, "Background and map-tile changes apply the next time you start the game.", Toast.LENGTH_LONG).show()
             }
             .setNeutralButton("Button size…") { _, _ -> showButtonLook() }
             .setNegativeButton("Companion look…") { _, _ -> showCompanionLook() }
