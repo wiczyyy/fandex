@@ -1499,7 +1499,7 @@ module FanDex
         return unless on?
         @frame = (@frame || 0) + 1
         export_icon
-        return unless @frame % 12 == 0
+        return unless @frame % 20 == 0
         return unless defined?(::Game_Map) && $game_map && $game_player
         hook_battle
         state = { "v" => 1, "map" => map_state, "party" => party_state, "trainer" => trainer_state,
@@ -1751,9 +1751,17 @@ module FanDex
         icon_for(t { ::GameData::Species.icon_filename_from_pokemon(pk) } || t { pbPokemonIconFile(pk) })
       end
 
+      # Looked up once per picture: checking files costs the game time.
       def icon_for(path, whole = false)
         return nil if path.nil? || path.to_s.empty?
         path = path.to_s
+        @icon_cache ||= {}
+        hit = @icon_cache[path]
+        return hit if hit
+        @icon_cache[path] = icon_lookup(path, whole)
+      end
+
+      def icon_lookup(path, whole)
         loose = [path, "#{path}.png"].map { |p| FanDex::Paths.fix(p) }.find { |p| t { File.file?(p) } }
         return { "file" => loose, "whole" => whole } if loose
         key = path.gsub(/[^A-Za-z0-9_-]/, "_")[-80, 80] || path.gsub(/[^A-Za-z0-9_-]/, "_")
@@ -1771,29 +1779,38 @@ module FanDex
       def export_icon
         return if @icon_queue.nil? || @icon_queue.empty?
         job = @icon_queue.first
-        path, out, whole = job
+        path, out, whole, rect = job
         unless @exporting && @exporting[:out] == out
-          bmp = t { ::Bitmap.new(path) }
-          unless bmp
+          given = path.is_a?(::Bitmap)
+          bmp = given ? path : t { ::Bitmap.new(path) }
+          if bmp.nil? || t { bmp.disposed? }
             @icon_queue.shift
             return
           end
+          x0 = 0
+          y0 = 0
           h = bmp.height
           w = whole ? bmp.width : [bmp.width, h].min
-          @exporting = { :out => out, :bmp => bmp, :w => w, :h => h, :y => 0, :bytes => [] }
+          if rect && rect.width.to_i > 0 && rect.height.to_i > 0
+            x0 = rect.x.to_i
+            y0 = rect.y.to_i
+            w = [rect.width.to_i, bmp.width - x0].min
+            h = [rect.height.to_i, bmp.height - y0].min
+          end
+          @exporting = { :out => out, :bmp => bmp, :w => w, :h => h, :y => 0, :bytes => [], :x0 => x0, :y0 => y0, :given => given }
         end
         e = @exporting
         rows = [[4096 / [e[:w], 1].max, 1].max, e[:h] - e[:y]].min
         rows.times do
           y = e[:y]
           e[:w].times do |x|
-            c = e[:bmp].get_pixel(x, y)
+            c = e[:bmp].get_pixel(e[:x0] + x, e[:y0] + y)
             e[:bytes] << c.red.to_i << c.green.to_i << c.blue.to_i << c.alpha.to_i
           end
           e[:y] += 1
         end
         return if e[:y] < e[:h]
-        t { e[:bmp].dispose }
+        t { e[:bmp].dispose } unless e[:given]
         Dir.mkdir("#{DIR}/icons") unless File.directory?("#{DIR}/icons")
         File.open("#{DIR}/#{out}.tmp", "wb") { |f| f.write("FDXI" + [e[:w], e[:h]].pack("NN") + e[:bytes].pack("C*")) }
         File.rename("#{DIR}/#{out}.tmp", "#{DIR}/#{out}")
@@ -1851,6 +1868,12 @@ module FanDex
           info = { "name" => str(t { x.name }), "level" => t { x.level }, "hp" => t { x.hp }, "max" => t { x.totalhp },
                    "types" => types, "status" => status_name(t { x.status }) }
           if i.odd?
+            pk = t { x.pokemon }
+            if pk
+              info["info"] = t { pokemon(pk) }
+              info["ability"] = name_of("Ability", t { x.ability } || t { pk.ability })
+            end
+            info["sprite"] = battle_sprite(b, i, t { x.species } || t { pk.species })
             foes << info
           elsif mine.nil?
             info["moves"] = (t { x.moves } || []).compact.map do |m|
@@ -1866,6 +1889,26 @@ module FanDex
           end
         end
         { "wild" => (t { b.wildBattle? } ? true : false), "foes" => foes, "mine" => mine }
+      end
+
+      # The foe's picture, copied from the battle screen itself (so fusions and
+      # custom sprites come out right), a few rows a frame.
+      def battle_sprite(b, i, species)
+        sc = t { b.scene }
+        sprites = sc && t { sc.instance_variable_get(:@sprites) }
+        spr = sprites && sprites["pokemon_#{i}"]
+        bmp = spr && t { spr.bitmap }
+        return nil unless bmp && !t { bmp.disposed? }
+        key = "battle_#{species.to_s.gsub(/[^A-Za-z0-9_]/, '_')}_#{t { b.battlers[i].pokemon.form } || 0}_#{bmp.width}x#{bmp.height}"
+        out = "icons/#{key[0, 90]}.raw"
+        unless t { File.file?("#{DIR}/#{out}") }
+          @icon_queue ||= []
+          rect = t { spr.src_rect }
+          @icon_queue << [bmp, out, true, rect] unless @icon_queue.any? { |q| q[1] == out }
+        end
+        { "raw" => out, "whole" => true }
+      rescue StandardError
+        nil
       end
 
       def status_name(st)
@@ -1972,6 +2015,9 @@ module FanDex
         bag = t { $bag } || t { $PokemonBag }
         return [] unless bag
         pockets = t { bag.pockets } || []
+        # Only rebuild the list when something in the bag changed.
+        sig = pockets.map { |p| p.nil? ? 0 : p.size * 1000 + p.sum { |it| it.is_a?(Array) ? it[1].to_i : 1 } }
+        return @bag[1] if @bag && @bag[0] == sig
         names = t { ::Settings.bag_pocket_names } || t { pbPocketNames } || []
         out = []
         pockets.each_with_index do |items, i|
@@ -1985,6 +2031,7 @@ module FanDex
           label = names.is_a?(Array) ? names[i] || names[i - 1] : nil
           out << { "name" => str(label || "Pocket #{i}"), "items" => list }
         end
+        @bag = [sig, out]
         out
       rescue StandardError
         []

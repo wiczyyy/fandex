@@ -183,6 +183,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                         val grid = loadGrid(j.optJSONObject("map"))
                         val party = j.optJSONArray("party") ?: JSONArray()
                         for (i in 0 until party.length()) iconFor(party.optJSONObject(i)?.optJSONObject("icon"))
+                        j.optJSONObject("battle")?.optJSONArray("foes")?.let { fs ->
+                            for (k in 0 until fs.length()) iconFor(fs.optJSONObject(k)?.optJSONObject("sprite"))
+                        }
                         val bag = j.optJSONArray("bag") ?: JSONArray()
                         for (i in 0 until bag.length()) bag.optJSONObject(i)?.optJSONArray("items")?.let { items ->
                             for (k in 0 until items.length()) iconFor(items.optJSONArray(k)?.optJSONObject(2))
@@ -340,7 +343,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun renderOther(s: JSONObject) {
         loadTypes()
         val data = when (tab) {
-            "home" -> listOf(s.optJSONArray("party"), s.optJSONObject("map")?.let { it.optString("name") + it.optInt("x") + "," + it.optInt("y") }, s.optJSONObject("dex"), s.optJSONArray("wild")).joinToString("|")
+            "home" -> listOf(s.optJSONArray("party"), s.optJSONObject("map")?.optString("name"), s.optJSONObject("dex"), s.optJSONArray("wild")).joinToString("|")
             "battle" -> s.optJSONObject("battle")?.toString() ?: ""
             "wild" -> (s.optJSONArray("wild")?.toString() ?: "") + s.optJSONObject("map")?.optString("name")
             "bag" -> s.optJSONArray("bag")?.toString() ?: ""
@@ -353,7 +356,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             "bag" -> { place.text = "Bag"; sub.text = "" }
             "dex" -> { val d = s.optJSONObject("dex"); place.text = "Pokédex"; sub.text = if (d != null) "${d.optInt("owned")} caught · ${d.optInt("seen")} seen" else "" }
         }
-        val key = tab + data + (if (tab == "bag" || tab == "home") iconsReady() else 0) + bagPocket
+        val key = tab + data + (if (tab == "bag" || tab == "home" || tab == "battle") iconsReady() else 0) + bagPocket
         if (key == otherKey) return
         otherKey = key
         otherList.removeAllViews()
@@ -377,17 +380,26 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val foe = foes.optJSONObject(f) ?: continue
             val ft = strings(foe.optJSONArray("types"))
             val card = box().apply { background = tint(ft.firstOrNull(), ft.getOrNull(1)) }
+            // The foe's own picture from the battle screen, beside its name and HP
+            val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(iconView(foe.optJSONObject("sprite"), 72), LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginEnd = dp(8) })
+            val side = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            head.addView(text(foe.optString("name"), 14f, CompanionColors.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            val info = foe.optJSONObject("info")
+            val g = when (info?.optInt("gender", 2)) { 0 -> " ♂"; 1 -> " ♀"; else -> "" }
+            head.addView(text(foe.optString("name") + g, 15f, CompanionColors.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            if (info?.optBoolean("shiny") == true) head.addView(text("✦ ", 12f, Color.rgb(0xF2, 0xC9, 0x4C)))
             head.addView(text("Lv ${foe.optInt("level")}", 12f, CompanionColors.SOFT))
-            card.addView(head)
+            side.addView(head)
             val max = maxOf(1, foe.optInt("max")); val frac = foe.optInt("hp").toFloat() / max
-            card.addView(HpBarView(context, frac, if (frac > 0.5f) CompanionColors.TEAL else if (frac > 0.2f) Color.rgb(0xE8, 0xB3, 0x3A) else CompanionColors.RED),
+            side.addView(HpBarView(context, frac, if (frac > 0.5f) CompanionColors.TEAL else if (frac > 0.2f) Color.rgb(0xE8, 0xB3, 0x3A) else CompanionColors.RED),
                 LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(5) })
             val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(5), 0, 0) }
-            chips.addView(text("${(frac * 100).toInt()}% HP", 11f, CompanionColors.SOFT), LinearLayout.LayoutParams(0, -2, 1f))
+            chips.addView(text("${foe.optInt("hp")}/${foe.optInt("max")}", 11f, CompanionColors.SOFT), LinearLayout.LayoutParams(0, -2, 1f))
             ft.forEach { chips.addView(chip(it, CompanionColors.type(it)), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) }) }
-            card.addView(chips)
+            side.addView(chips)
+            top.addView(side, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(top)
             // What it's weak to
             types?.let { (names, _) ->
                 val weak = names.mapNotNull { a -> hit(a, ft)?.takeIf { it >= 2.0 }?.let { a to it } }
@@ -411,6 +423,15 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                     r.addView(chip(label, color))
                 } else r.addView(text("Status", 11f, CompanionColors.SOFT))
                 card.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            }
+            // Its nature, ability, stats, IVs and moves
+            if (info != null) {
+                card.addView(section("About it"))
+                val more = details(info)
+                foe.optString("ability").takeIf { it.isNotEmpty() && it != "null" && info.optString("ability").let { a -> a.isEmpty() || a == "null" } }?.let {
+                    card.addView(text("Ability: $it", 12f, CompanionColors.SOFT))
+                }
+                card.addView(more)
             }
             otherList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }

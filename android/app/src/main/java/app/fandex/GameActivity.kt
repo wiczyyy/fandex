@@ -171,6 +171,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             if (isFinishing || isDestroyed) return@launch
             session.attach(surface)
             attached = true
+            runCatching { session.setAudioGain(prefs.getFloat("gain", 1.75f)) }
             frame.removeView(loading)
             applyStretch()
         }
@@ -454,6 +455,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             if (muted) "Turn sound on" else "Mute sound",
             "Performance mode: " + if (opt("perf", false)) "on" else "off",
             "Cheats…",
+            "Volume: ${(prefs.getFloat("gain", 1.75f) * 100).toInt()}%",
         )
         AlertDialog.Builder(this)
             .setTitle(game.title)
@@ -474,10 +476,25 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     8 -> { muted = !muted; session.audioEnabled = !muted }
                     9 -> setPerformance(!opt("perf", false))
                     10 -> { showCheats(); return@setItems }
+                    11 -> { pickVolume(); return@setItems }
                 }
                 if (started) session.start()
             }
             .setOnCancelListener { if (started) session.start() }
+            .show()
+    }
+
+    // Volume boost: many games are quiet on phones. Peaks are rounded off, so
+    // louder doesn't crackle.
+    private fun pickVolume() {
+        val steps = floatArrayOf(1f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+        val cur = steps.indexOfFirst { it == prefs.getFloat("gain", 1.75f) }.coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Volume")
+            .setSingleChoiceItems(steps.map { "${(it * 100).toInt()}%" + if (it == 1f) " (as the game plays it)" else "" }.toTypedArray(), cur) { d, i ->
+                prefs.edit().putFloat("gain", steps[i]).apply()
+                session.setAudioGain(steps[i]); d.dismiss()
+            }
+            .setOnDismissListener { if (started) session.start() }
             .show()
     }
 

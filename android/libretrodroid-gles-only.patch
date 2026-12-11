@@ -1,5 +1,5 @@
 diff --git a/libretrodroid/src/main/cpp/audio.cpp b/libretrodroid/src/main/cpp/audio.cpp
-index c6e721a..795d304 100644
+index c6e721a..62c940f 100644
 --- a/libretrodroid/src/main/cpp/audio.cpp
 +++ b/libretrodroid/src/main/cpp/audio.cpp
 @@ -89,9 +89,37 @@ void Audio::start() {
@@ -40,8 +40,27 @@ index c6e721a..795d304 100644
      startRequested = false;
      if (stream != nullptr)
          stream->requestStop();
+@@ -120,6 +148,18 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+     auto outputArray = reinterpret_cast<int16_t *>(audioData);
+     resampler.resample(temporaryAudioBuffer.get(), currentFramesToSubmit, outputArray, numFrames);
+ 
++    // FanDex: louder, without hard clipping (peaks are rounded off softly).
++    float g = gain.load();
++    if (g > 1.001f) {
++        for (int32_t i = 0; i < numFrames * 2; i++) {
++            float x = outputArray[i] * g / 32768.0f;
++            float a = x < 0 ? -x : x;
++            if (a > 0.7f) a = 0.7f + 0.3f * tanhf((a - 0.7f) / 0.3f);
++            float y = (x < 0 ? -a : a) * 32767.0f;
++            outputArray[i] = (int16_t) y;
++        }
++    }
++
+     latencyTuner->tune();
+ 
+     return oboe::DataCallbackResult::Continue;
 diff --git a/libretrodroid/src/main/cpp/audio.h b/libretrodroid/src/main/cpp/audio.h
-index b0cb5ed..23b5f5a 100644
+index b0cb5ed..b490bfc 100644
 --- a/libretrodroid/src/main/cpp/audio.h
 +++ b/libretrodroid/src/main/cpp/audio.h
 @@ -22,6 +22,9 @@
@@ -63,10 +82,13 @@ index b0cb5ed..23b5f5a 100644
  
      void start();
      void stop();
-@@ -55,6 +58,10 @@ public:
+@@ -55,6 +58,13 @@ public:
  public:
      void write(const int16_t *data, size_t frames);
      void setPlaybackSpeed(const double newPlaybackSpeed);
++    // FanDex: volume boost (1 = as the game plays it), with soft limiting.
++    void setGain(float g) { gain.store(g); }
++    std::atomic<float> gain { 1.0f };
 +    // FanDex: for threaded-audio cores, a thread that asks the core for more
 +    // sound whenever the buffer drops below half full.
 +    void setPump(std::function<void()> fn);
@@ -74,7 +96,7 @@ index b0cb5ed..23b5f5a 100644
  
  private:
      static int32_t roundToEven(int32_t x);
-@@ -88,6 +95,11 @@ private:
+@@ -88,6 +98,11 @@ private:
  
      double playbackSpeed = 1.0;
  
@@ -208,10 +230,10 @@ index c904491..3090c0d 100644
              LOGD("Called RETRO_ENVIRONMENT_GET_VARIABLE");
              return environment_handle_get_variable(static_cast<struct retro_variable*>(data));
 diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
-index 3dd77c1..34d01d5 100644
+index 3dd77c1..2f0e35f 100644
 --- a/libretrodroid/src/main/cpp/libretrodroid.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
-@@ -38,6 +38,13 @@
+@@ -38,6 +38,15 @@
  #include "utils/javautils.h"
  #include "environment.h"
  #include "renderers/es3/framebufferrenderer.h"
@@ -222,10 +244,12 @@ index 3dd77c1..34d01d5 100644
 +// instead of the game's own; 0 means the game's shape.
 +static float fandex_aspect_override = 0.0f;
 +void fandex_set_aspect_override(float v) { fandex_aspect_override = v; }
++// FanDex: volume boost, kept for when the sound starts.
++static float fandex_audio_gain = 1.0f;
  #include "renderers/es2/imagerendereres2.h"
  #include "renderers/es3/imagerendereres3.h"
  #include "utils/utils.h"
-@@ -519,12 +526,13 @@ void LibretroDroid::renderScreenshot(unsigned framebuffer, unsigned width, unsig
+@@ -519,12 +528,18 @@ void LibretroDroid::renderScreenshot(unsigned framebuffer, unsigned width, unsig
  }
  
  float LibretroDroid::getAspectRatio() {
@@ -234,13 +258,22 @@ index 3dd77c1..34d01d5 100644
      return gameAspectRatio > 0 ? gameAspectRatio : defaultAspectRatio;
  }
  
++void LibretroDroid::setAudioGain(float g) {
++    fandex_audio_gain = g;
++    if (audio) audio->setGain(g);
++}
++
  void LibretroDroid::refreshAspectRatio() {
 -    video->updateAspectRatio(getAspectRatio());
 +    if (video) video->updateAspectRatio(getAspectRatio());
  }
  
  void LibretroDroid::setRumbleEnabled(bool enabled) {
-@@ -628,6 +636,11 @@ void LibretroDroid::afterGameLoad() {
+@@ -625,9 +640,15 @@ void LibretroDroid::afterGameLoad() {
+         system_av_info.timing.fps,
+         preferLowLatencyAudio
+     );
++    audio->setGain(fandex_audio_gain);
  
      updateAudioSampleRateMultiplier();
  
@@ -252,8 +285,20 @@ index 3dd77c1..34d01d5 100644
      defaultAspectRatio = findDefaultAspectRatio(system_av_info);
  }
  
+diff --git a/libretrodroid/src/main/cpp/libretrodroid.h b/libretrodroid/src/main/cpp/libretrodroid.h
+index 1eccad2..31d244e 100644
+--- a/libretrodroid/src/main/cpp/libretrodroid.h
++++ b/libretrodroid/src/main/cpp/libretrodroid.h
+@@ -109,6 +109,7 @@ public:
+     void onContextDestroyed();
+ 
+     void refreshAspectRatio();
++    void setAudioGain(float g);
+     float getAspectRatio();
+ 
+     void setViewport(Rect viewportRect);
 diff --git a/libretrodroid/src/main/cpp/libretrodroidjni.cpp b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
-index a57de3e..b86c758 100644
+index a57de3e..3c8c466 100644
 --- a/libretrodroid/src/main/cpp/libretrodroidjni.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
 @@ -43,6 +43,9 @@
@@ -266,7 +311,7 @@ index a57de3e..b86c758 100644
  namespace libretrodroid {
  
  extern "C" {
-@@ -315,6 +318,26 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyEvent
+@@ -315,6 +318,34 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyEvent
      LibretroDroid::getInstance().onKeyEvent(port, action, keyCode);
  }
  
@@ -277,6 +322,14 @@ index a57de3e..b86c758 100644
 +) {
 +    ::fandex_set_aspect_override(ratio);
 +    LibretroDroid::getInstance().refreshAspectRatio();
++}
++
++JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setAudioGain(
++    JNIEnv* env,
++    jclass obj,
++    jfloat gain
++) {
++    LibretroDroid::getInstance().setAudioGain(gain);
 +}
 +
 +JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyboardEvent(
@@ -294,31 +347,37 @@ index a57de3e..b86c758 100644
      JNIEnv* env,
      jclass obj,
 diff --git a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
-index 7f7da44..e076bec 100644
+index 7f7da44..82d544e 100644
 --- a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
 +++ b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
-@@ -147,6 +147,10 @@ public class LibretroDroid {
+@@ -147,6 +147,11 @@ public class LibretroDroid {
  
      public static native void onKeyEvent(int port, int action, int keyCode);
  
 +    public static native void onKeyboardEvent(boolean down, int keyCode, int character, int modifiers);
 +
 +    public static native void setAspectOverride(float ratio);
++    public static native void setAudioGain(float gain);
 +
      public static native void refreshAspectRatio();
  
      public static native Controller[][] getControllers();
 diff --git a/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt b/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
-index 10a9f2d..a87ae23 100644
+index 10a9f2d..e7f5361 100644
 --- a/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
 +++ b/libretrodroid/src/main/java/com/swordfish/libretrodroid/session/LibretroDroidSession.kt
-@@ -195,6 +195,16 @@ object LibretroDroidSession {
+@@ -195,6 +195,21 @@ object LibretroDroidSession {
          send { LibretroDroid.onKeyEvent(port, action, keyCode) }
      }
  
 +    // Picture shape to use instead of the game's (0 = the game's own).
 +    fun setAspectOverride(ratio: Float) {
 +        send { LibretroDroid.setAspectOverride(ratio) }
++    }
++
++    // Volume boost: 1 = as the game plays it.
++    fun setAudioGain(gain: Float) {
++        send { LibretroDroid.setAudioGain(gain) }
 +    }
 +
 +    // Keyboard keys (RETROK_* codes) for cores that read the keyboard.
