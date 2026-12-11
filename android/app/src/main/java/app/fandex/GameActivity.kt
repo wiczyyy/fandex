@@ -113,6 +113,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     }
                 }
                 Setup.fastStart(File(game.dir))
+                Thread { Setup.writeNameIndex(File(game.dir)) }.apply { isDaemon = true }.start()
                 Setup.rubyMode(File(game.dir), filesDir)
             }
             startGame(pickRefresh())

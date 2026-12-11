@@ -37,6 +37,37 @@ object Setup {
     // exact file names, so switch the index off in their own settings file.
     private val hugeFolders = listOf("Graphics/CustomBattlers", "Graphics/Battlers/CustomBattlers", "Graphics/Battlers/spritesheets", "Graphics/Battlers/special")
 
+    // A list of the game's folders and file names, so the game script can match
+    // file names whatever their letter case without reading folders itself
+    // (reading a folder from inside the engine takes about a second each).
+    // Huge sprite folders are left out: their files are always named exactly.
+    fun writeNameIndex(gameDir: File) {
+        runCatching {
+            val out = StringBuilder()
+            val skip = hugeFolders.map { it.lowercase() }.toSet() + setOf("fandex-companion")
+            fun walk(dir: File, rel: String, depth: Int) {
+                val names = dir.list() ?: return
+                if (names.size > 4000) return
+                out.append(if (rel.isEmpty()) "." else rel)
+                names.forEach { out.append('\t').append(it) }
+                out.append('\n')
+                if (depth >= 6) return
+                names.forEach { n ->
+                    val r = if (rel.isEmpty()) n else "$rel/$n"
+                    if (r.lowercase() in skip) return@forEach
+                    val f = File(dir, n)
+                    if (f.isDirectory) walk(f, r, depth + 1)
+                }
+            }
+            walk(gameDir, "", 0)
+            val c = File(gameDir, "fandex-companion").apply { mkdirs() }
+            val tmp = File(c, ".names.tmp")
+            tmp.writeText(out.toString())
+            tmp.renameTo(File(c, ".names"))
+            android.util.Log.i("FanDex", "Name index: ${out.length / 1024} KB")
+        }
+    }
+
     var lastFastStart = "not run"
 
     private fun note(msg: String) {

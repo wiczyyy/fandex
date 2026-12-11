@@ -1057,7 +1057,46 @@ module FanDex
     # A folder's names, to match them whatever their letter case. Huge folders
     # (Infinite Fusion's tens of thousands of sprites) take seconds to read,
     # so those are not matched: their files have to be named exactly.
+    # In the app, folder contents come from a list the app writes at start
+    # (fandex-companion/.names): reading folders from inside the engine is slow.
+    def self.index
+      return @index if @index
+      return nil if @loading
+      now = Time.now
+      return nil if @index_try && now - @index_try < 2
+      @index_try = now
+      @loading = true
+      text = FanDex.shared_read("fandex-companion/.names", true)
+      return nil unless text
+      h = {}
+      text.force_encoding("UTF-8").each_line do |l|
+        l = l.chomp
+        d, rest = l.split("\t", 2)
+        h[d.downcase] = rest || "" if d
+      end
+      FanDex.log("File name list from the app: #{h.size} folders")
+      @index = h
+    rescue StandardError
+      nil
+    ensure
+      @loading = false
+    end
+
     def self.listing(dir)
+      if PLATFORM == "android"
+        return @dirs[dir] if @dirs.key?(dir)
+        idx = index
+        return nil unless idx
+        rel = dir.sub(%r{\A/Game(/|\z)}, "")
+        return @dirs[dir] = nil if rel.start_with?("/")
+        rest = idx[rel.empty? ? "." : rel.downcase]
+        h = nil
+        if rest
+          h = {}
+          rest.split("\t").each { |e| h[e.downcase] ||= e }
+        end
+        return @dirs[dir] = h
+      end
       @dirs.fetch(dir) do
         t0 = Time.now
         h = {}
@@ -1095,6 +1134,8 @@ module FanDex
       hit = @memo[p]
       return hit || p unless hit.nil? && !@memo.key?(p)
       found = resolve(p)
+      # Before the app's file name list is ready, don't remember a miss.
+      return p if found.nil? && PLATFORM == "android" && @index.nil?
       @memo.clear if @memo.size > 20000
       @memo[p] = found
       found || p
@@ -1353,6 +1394,22 @@ module FanDex
   end
 end
 FanDex::Prof.install
+
+# For the report: which music and jingles play, and how loud, to trace a
+# crackling sound back to its file.
+if defined?(::Audio)
+  class << ::Audio
+    %w[bgm_play me_play].each do |m|
+      next unless method_defined?(m)
+      alias_method :"fandex_log_#{m}", m
+      define_method(m) do |name, *a, &b|
+        n = (@fandex_sound_logs = (@fandex_sound_logs || 0) + 1)
+        FanDex.log("Sound: #{m == 'me_play' ? 'jingle' : 'music'} #{name.to_s.split('/').last.to_s[0, 50]} volume #{a[0] || 100} pitch #{a[1] || 100}") if n <= 30
+        send(:"fandex_log_#{m}", name, *a, &b)
+      end
+    end
+  end
+end
 
 # Map optimization (like JoiPlay's "Optimize map"): characters far off the
 # screen are not moved or redrawn every frame until the player comes near.
