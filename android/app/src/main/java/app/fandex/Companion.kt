@@ -450,8 +450,18 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         if (battleView == "moves") buildBattleMoves(b) else buildBattleInfo(b)
     }
 
+    // Touch battle goes to the game as a key press (F13 + a letter), set by the
+    // game screen; the note file is only a fallback.
+    var touch: ((Int) -> Unit)? = null
+
     private fun sendBattle(act: String, index: Int = 0) {
         performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        val key = when (act) {
+            "move" -> "qwer".getOrNull(index)?.code
+            "bag" -> 'b'.code; "party" -> 'p'.code; "run" -> 'n'.code
+            else -> null
+        }
+        touch?.let { t -> if (key != null) { t(key); return } }
         Thread {
             runCatching {
                 val tmp = File(dir, "cmd.json.tmp")

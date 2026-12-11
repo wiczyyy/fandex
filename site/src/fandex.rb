@@ -1398,7 +1398,7 @@ end
 # connection", so games carry on offline.
 module FanDex
   PLATFORM = "%FANDEX_PLATFORM%"
-  HTTP_DIR = "fandex-http"
+  HTTP_DIR = "fandex-companion"
 
   # Files the app leaves for the game (download answers, touch-battle notes)
   # land in the engine's save folder. Read them there directly ("/Save/..."):
@@ -2082,8 +2082,29 @@ module FanDex
       # and the game picks it as if the cursor moved there and A was pressed.
       attr_accessor :press_use
 
+      # The app holds F13 and taps a letter: Q W E R = moves 1-4, B = Bag,
+      # P = Pokémon, N = Run. (Keys reach the game at once; files can lag.)
+      TOUCH_KEYS = { 20 => ["move", 0], 26 => ["move", 1], 8 => ["move", 2], 21 => ["move", 3],
+                     5 => ["bag", 0], 19 => ["party", 0], 17 => ["run", 0] }
+
+      def touch_keys
+        return unless defined?(::Input) && ::Input.respond_to?(:fandex_pressex?)
+        held = ::Input.fandex_pressex?(104)
+        @touch_down ||= {}
+        TOUCH_KEYS.each do |code, (act, idx)|
+          down = held && ::Input.fandex_pressex?(code)
+          if down && !@touch_down[code]
+            @pending = { "act" => act, "index" => idx }
+            @pending_since = @frame
+            hook_use_button
+          end
+          @touch_down[code] = down
+        end
+      end
+
       def battle_command
-        if @battle && @frame % 4 == 0 && @pending.nil?
+        touch_keys if @battle
+        if false
           f = "#{DIR}/cmd.json"
           text = FanDex.shared_read(f)
           if (@battle_diag = (@battle_diag || 0) + 1) == 300
@@ -2098,7 +2119,7 @@ module FanDex
           end
         end
         return unless @pending
-        if @battle.nil? || @frame - @pending_since > 600
+        if @battle.nil? || @frame - @pending_since > 400
           @pending = nil
           return
         end

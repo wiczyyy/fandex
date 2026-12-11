@@ -10,11 +10,12 @@ import java.util.concurrent.Executors
 // internet, so FanDex's game script leaves request notes in the game's
 // "fandex-http" folder; this downloads each one and leaves the answer there.
 class HttpBridge(gameDir: File, private val savesDir: File) {
-    private val dir = File(gameDir, "fandex-http")
+    // The companion's folder: the game reads that one reliably.
+    private val dir = File(gameDir, "fandex-companion")
 
     // The game engine writes into its save folder, not the game's own folder
     // (saves/<game>/mkxp-z/Saves/<title>/...), so look in both.
-    private fun dirs(): List<File> = listOf(dir) + GameFolders.writeDirs(savesDir).map { File(it, "fandex-http").apply { mkdirs() } }
+    private fun dirs(): List<File> = listOf(dir) + GameFolders.writeDirs(savesDir).map { File(it, "fandex-companion").apply { mkdirs() } }
     private val pool = Executors.newFixedThreadPool(4)
     private val taken = HashSet<String>()
     private var logged = 0
@@ -23,11 +24,11 @@ class HttpBridge(gameDir: File, private val savesDir: File) {
     fun start() {
         runCatching {
             dir.mkdirs()
-            dir.listFiles()?.forEach { it.delete() } // leftovers from last time
+            dir.listFiles()?.forEach { if (it.name.startsWith("req-") || it.name.startsWith("res-")) it.delete() } // leftovers from last time
             File(dir, ".nomedia").createNewFile()
         }
         if (!dir.isDirectory) return
-        runCatching { GameFolders.writeDirs(savesDir).forEach { w -> File(w, "fandex-http").listFiles()?.forEach { it.delete() } } }
+        runCatching { GameFolders.writeDirs(savesDir).forEach { w -> File(w, "fandex-companion").listFiles()?.forEach { if (it.name.startsWith("req-") || it.name.startsWith("res-")) it.delete() } } }
         running = true
         Thread({
             var n = 0L

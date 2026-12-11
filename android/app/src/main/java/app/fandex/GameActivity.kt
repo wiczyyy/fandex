@@ -276,6 +276,18 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     // Cheats for Pokémon Essentials games. The app holds F13 and taps a
     // number key; FanDex's game script does the rest.
+    // Touch battle: hold F13, tap the letter for the move or action, let go.
+    private fun touchKey(code: Int) {
+        ui.post {
+            session.sendKeyboardEvent(true, 294, 0)
+            session.sendKeyboardEvent(true, code, 0)
+            ui.postDelayed({
+                session.sendKeyboardEvent(false, code, 0)
+                session.sendKeyboardEvent(false, 294, 0)
+            }, 90)
+        }
+    }
+
     private fun showCheats() {
         val names = arrayOf("Heal party", "Get items (balls, Rare Candies, Full Restores)", "Level up party (+1)", "Walk through walls (on/off)", "Add 10,000 money")
         AlertDialog.Builder(this)
@@ -390,7 +402,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     CompanionColors.configure(this@GameActivity, File(game.dir))
                     val holder = FrameLayout(context).apply { setBackgroundColor(CompanionColors.SCREEN) }
                     val m = (8 * context.resources.displayMetrics.density).toInt()
-                    holder.addView(CompanionPanel(context, File(game.dir), Setup.savesDir(this@GameActivity, game)),
+                    holder.addView(CompanionPanel(context, File(game.dir), Setup.savesDir(this@GameActivity, game)).also { it.touch = ::touchKey },
                         FrameLayout.LayoutParams(-1, -1).apply { setMargins(m, m, m, m) })
                     setContentView(holder)
                 }
@@ -411,7 +423,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             companion = null
         } else {
             CompanionColors.configure(this, File(game.dir))
-            val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game))
+            val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game)).also { it.touch = ::touchKey }
             val dm = resources.displayMetrics
             val portrait = dm.heightPixels > dm.widthPixels
             val lp = if (portrait)
