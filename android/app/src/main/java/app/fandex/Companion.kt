@@ -117,7 +117,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private val partyScroll = ScrollView(ctx).apply { addView(partyList); isVerticalScrollBarEnabled = false }
     // Battle, Wild, Bag and Dex share one scrolling list, rebuilt when its data changes.
     private val otherList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-    private val otherScroll = ScrollView(ctx).apply { addView(otherList); isVerticalScrollBarEnabled = false }
+    private val otherScroll = ScrollView(ctx).apply { addView(otherList); isVerticalScrollBarEnabled = false; isFillViewport = true }
     // Touch battle: Bag, Pokémon and Run stay pinned under the moves, always in view.
     private val battleBar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
     private lateinit var headBox: LinearLayout
@@ -173,7 +173,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         body.addView(otherScroll, LayoutParams(-1, -1))
         body.addView(empty, LayoutParams(-1, -1))
         col.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-        col.addView(battleBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        col.addView(battleBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
         col.addView(tabBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         addView(col, LayoutParams(-1, -1))
         buildTabs()
@@ -512,11 +512,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             for (k in 0..1) {
                 val mv = moves.optJSONObject(i + k)
-                val lp = LinearLayout.LayoutParams(0, -2, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
+                // Full row height: the buttons grow to fill the space above Bag / Pokémon / Run
+                val lp = LinearLayout.LayoutParams(0, -1, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
                 if (mv == null) { row.addView(View(context), lp); continue }
                 row.addView(moveButton(mv, i + k, ft), lp)
             }
-            otherList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            otherList.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(6); height = 0 }.also { row.minimumHeight = dp(64) })
             i += 2
         }
         // Bag, Pokémon and Run in one bar, pinned under the list so it's always in view
@@ -529,12 +530,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val col = if (act == "run") Color.rgb(0xFF, 0x8A, 0x9A) else CompanionColors.TEXT2
             val cell = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-                setPadding(0, dp(9), 0, dp(9))
+                setPadding(0, dp(15), 0, dp(15))
                 background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, rounded(Color.WHITE, 9))
                 setOnClickListener { sendBattle(act) }
             }
-            cell.addView(ImageView(context).apply { setImageResource(icon); setColorFilter(col) }, LinearLayout.LayoutParams(dp(18), dp(18)))
-            cell.addView(text(label, 13f, col, bold = true).apply { setPadding(dp(6), 0, 0, 0) })
+            cell.addView(ImageView(context).apply { setImageResource(icon); setColorFilter(col) }, LinearLayout.LayoutParams(dp(22), dp(22)))
+            cell.addView(text(label, 15f, col, bold = true).apply { setPadding(dp(7), 0, 0, 0) })
             bar.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
         }
     }
@@ -561,7 +562,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val pp = mv.optInt("pp"); val mx = maxOf(1, mv.optInt("max"))
             col.addView(text("$pp/$mx PP", 11f, if (pp == 0) Color.rgb(0xFF, 0x6B, 0x7F) else if (pp * 4 <= mx) Color.rgb(0xE8, 0xB3, 0x3A) else Color.argb(200, 0xF1, 0xEF, 0xF5), bold = pp * 4 <= mx))
         }
-        box.addView(col)
+        box.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
         if (mv.optString("cat") != "status") hit(type, foeTypes)?.let { m ->
             val (label, color) = multLabel(m)
             box.addView(chip(label, color, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE),

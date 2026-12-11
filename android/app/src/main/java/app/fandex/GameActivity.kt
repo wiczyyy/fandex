@@ -50,6 +50,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var muted = false
     private var http: HttpBridge? = null
     private var companion: CompanionPanel? = null
+    private var companionHost: View? = null // portrait split: the panel with its drag handle
+    private var gameSurface: SurfaceView? = null
     private val prefs by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
     private fun opt(name: String, def: Boolean) = prefs.getBoolean(name, def)
     private fun setOpt(name: String, v: Boolean) = prefs.edit().putBoolean(name, v).apply()
@@ -239,6 +241,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             })
         }
         frame.addView(surface, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        gameSurface = surface
         // A game closed a moment ago can still hold the engine; let it go first.
         runCatching { session.create(config) }.onFailure {
             if (it !is IllegalStateException) throw it
@@ -547,14 +550,26 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         if (companion == null && secondDisplay() != null && showOnSecondScreen()) { setOpt("companionSecond", true); paintToolbar(); return }
         val c = companion
         if (c != null) {
-            c.animate().translationX(c.width.toFloat() + dp(80)).alpha(0f).setDuration(180)
-                .withEndAction { frame.removeView(c) }.start()
+            val host = companionHost
+            if (host != null) {
+                frame.removeView(host); companionHost = null
+                gameSurface?.layoutParams = FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
+            } else {
+                c.animate().translationX(c.width.toFloat() + dp(80)).alpha(0f).setDuration(180)
+                    .withEndAction { frame.removeView(c) }.start()
+            }
             companion = null
         } else {
             CompanionColors.configure(this, File(game.dir))
             val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game)).also { it.touch = ::touchKey }
             val dm = resources.displayMetrics
             val portrait = dm.heightPixels > dm.widthPixels
+            if (portrait) {
+                dockCompanion(p)
+                companion = p
+                toolbar?.bringToFront(); paintToolbar()
+                return
+            }
             val lp = if (portrait)
                 FrameLayout.LayoutParams(-1, (dm.heightPixels * 0.42f).toInt(), Gravity.BOTTOM).apply { setMargins(dp(10), 0, dp(10), dp(10)) }
             else
@@ -568,6 +583,46 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
         toolbar?.bringToFront()
         paintToolbar()
+    }
+
+    // Portrait, one screen (like PokeDaisy): the game on top, the companion in
+    // the middle and the on-screen buttons below. Drag the handle to give the
+    // game or the companion more room; the split is remembered.
+    private fun dockCompanion(p: CompanionPanel) {
+        val dm = resources.displayMetrics
+        val screenH = dm.heightPixels
+        val padTop = if (pad != null) screenH - pd(210) else screenH - dp(8)
+        val handleH = dp(22)
+        val gameDefault = (dm.widthPixels * (if (game.screen == "wide") 9f / 16f else 3f / 4f)).toInt()
+        fun clamp(v: Int) = v.coerceIn(screenH / 5, maxOf(screenH / 5, padTop - handleH - dp(150)))
+        var split = clamp(prefs.getInt("splitTop", gameDefault))
+        val host = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val handle = FrameLayout(this).apply {
+            addView(View(this@GameActivity).apply {
+                background = GradientDrawable().apply { cornerRadius = dp(3).toFloat(); setColor(Color.argb(150, 255, 255, 255)) }
+            }, FrameLayout.LayoutParams(dp(46), dp(5), Gravity.CENTER))
+        }
+        host.addView(handle, android.widget.LinearLayout.LayoutParams(-1, handleH))
+        host.addView(p, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+        fun layout() {
+            gameSurface?.layoutParams = FrameLayout.LayoutParams(-1, split, Gravity.TOP)
+            host.layoutParams = FrameLayout.LayoutParams(-1, padTop - split, Gravity.TOP).apply {
+                topMargin = split; leftMargin = dp(6); rightMargin = dp(6)
+            }
+        }
+        var startY = 0f
+        var startSplit = split
+        handle.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { startY = e.rawY; startSplit = split }
+                MotionEvent.ACTION_MOVE -> { split = clamp(startSplit + (e.rawY - startY).toInt()); layout() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> prefs.edit().putInt("splitTop", split).apply()
+            }
+            true
+        }
+        frame.addView(host, FrameLayout.LayoutParams(-1, padTop - split, Gravity.TOP).apply { topMargin = split })
+        layout()
+        companionHost = host
     }
 
     // ---- On-screen keyboard ----
