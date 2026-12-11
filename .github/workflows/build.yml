@@ -173,6 +173,7 @@ jobs:
           git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-path-index.patch
           git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-memory-log.patch
           git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-audio-limiter.patch
+          git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-shader-precision.patch
           cp engine-patches/physfs-fandex-speed.patch mkxp-z/subprojects/packagefiles/
           sed -i 's/^diff_files = \(.*\)$/diff_files = \1, physfs-fandex-speed.patch/' mkxp-z/subprojects/physfs.wrap
           cat mkxp-z/subprojects/physfs.wrap

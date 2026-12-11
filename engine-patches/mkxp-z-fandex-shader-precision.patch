@@ -1,0 +1,22 @@
+diff --git a/shader/common.h b/shader/common.h
+index a34ef548..e8af5bcc 100644
+--- a/shader/common.h
++++ b/shader/common.h
+@@ -1,9 +1,16 @@
+ #ifdef GLSLES
+ 
+ #ifdef FRAGMENT_SHADER
+-/* Only the fragment shader has no default float precision */
++/* Only the fragment shader has no default float precision.
++ * FanDex: use high precision where the phone supports it. With medium
++ * precision, picture positions inside big tilesets were off by a pixel on
++ * phones, which drew thin black or white lines between map tiles. */
++#ifdef GL_FRAGMENT_PRECISION_HIGH
++precision highp float;
++#else
+ precision mediump float;
+ #endif
++#endif
+ 
+ #else
+ 
