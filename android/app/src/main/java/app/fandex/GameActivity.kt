@@ -154,7 +154,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             })
         }
         frame.addView(surface, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        session.create(config)
+        // A game closed a moment ago can still hold the engine; let it go first.
+        runCatching { session.create(config) }.onFailure {
+            if (it !is IllegalStateException) throw it
+            runCatching { session.destroy() }
+            session.create(config)
+        }
         created = true
         // The engine reads the game's files before the first frame. For big games
         // (thousands of pictures) that can take minutes. Show the game only once
