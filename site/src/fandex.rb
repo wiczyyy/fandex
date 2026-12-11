@@ -204,6 +204,7 @@ module Graphics
       FanDex.hook_text_entry
       FanDex.hook_transfer
       FanDex.hook_still_tiles
+      FanDex.hook_map_log
       FanDex.check_cheats
       FanDex.ensure_exists(true)
       FanDex.fix_caller(true)
@@ -239,7 +240,7 @@ module FanDex
     f[:slow] += 1 if gap > 0.05
     if now - f[:start] >= 20
       @tf_logs = (@tf_logs || 0) + 1
-      if @tf_logs <= 15
+      if @tf_logs <= 15 || @tf_logs % 6 == 0
         fps = f[:n] / (now - f[:start])
         log(format("Speed: %.0f fps, FanDex %.1f ms a frame, %d slow frames (over 50 ms), slowest %.0f ms",
                    fps, f[:ours] * 1000 / [f[:n], 1].max, f[:slow], f[:worst] * 1000))
@@ -909,6 +910,38 @@ module FanDex
     log("Map tiles kept still")
   rescue StandardError
     @still_hooked = true
+  end
+
+  # For the report: which map loads, how long it takes and how much memory
+  # the game is using, so a crash on entering a map can be traced.
+  def self.memory_mb
+    (GC.stat(:heap_allocated_pages) * 65536 / 1048576.0).round
+  rescue StandardError
+    -1
+  end
+
+  def self.hook_map_log
+    return if @maplog_hooked
+    @maplog_tries = (@maplog_tries || 0) + 1
+    return unless @maplog_tries % 30 == 1
+    return unless defined?(::Game_Map) && ::Game_Map.method_defined?(:setup)
+    @maplog_hooked = true
+    ::Game_Map.class_eval do
+      alias_method :fandex_logged_setup, :setup
+      define_method(:setup) do |map_id, *a, &b|
+        n = FanDex.instance_variable_set(:@maplog_n, (FanDex.instance_variable_get(:@maplog_n) || 0) + 1)
+        t = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0)
+        FanDex.log("Map #{map_id} loading (Ruby memory about #{FanDex.memory_mb} MB)") if n <= 40
+        r = fandex_logged_setup(map_id, *a, &b)
+        if n <= 40
+          d = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0) - t
+          FanDex.log(format("Map %s ready in %.1f s (Ruby memory about %d MB)", map_id, d, FanDex.memory_mb))
+        end
+        r
+      end
+    end
+  rescue StandardError
+    @maplog_hooked = true
   end
 
   def self.hook_tiles
