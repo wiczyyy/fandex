@@ -1,5 +1,5 @@
 diff --git a/libretrodroid/src/main/cpp/audio.cpp b/libretrodroid/src/main/cpp/audio.cpp
-index c6e721a..2865af1 100644
+index c6e721a..ca631ae 100644
 --- a/libretrodroid/src/main/cpp/audio.cpp
 +++ b/libretrodroid/src/main/cpp/audio.cpp
 @@ -19,6 +19,7 @@
@@ -10,7 +10,24 @@ index c6e721a..2865af1 100644
  #include <memory>
  
  namespace libretrodroid {
-@@ -89,9 +90,37 @@ void Audio::start() {
+@@ -82,16 +83,53 @@ int32_t Audio::computeAudioBufferSize() {
+ 
+ double Audio::computeMaximumLatency() const {
+     double maxLatency = (audioLatencySettings->bufferSizeInVideoFrames / contentRefreshRate) * 1000;
+-    return std::max(maxLatency, 32.0);
++    return std::max(std::max(maxLatency, 32.0), extraLatencyMs);
++}
++
++void Audio::useLongBuffer(double ms) {
++    stopPump();
++    extraLatencyMs = ms;
++    int32_t size = computeAudioBufferSize();
++    fifoBuffer = std::make_unique<oboe::FifoBuffer>(2, size);
++    temporaryAudioBuffer = std::unique_ptr<int16_t[]>(new int16_t[size]);
++    if (startRequested) startPump();
+ }
+ 
+ void Audio::start() {
      startRequested = true;
      if (stream != nullptr)
          stream->requestStart();
@@ -48,7 +65,7 @@ index c6e721a..2865af1 100644
      startRequested = false;
      if (stream != nullptr)
          stream->requestStop();
-@@ -120,6 +149,23 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+@@ -120,6 +158,23 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
      auto outputArray = reinterpret_cast<int16_t *>(audioData);
      resampler.resample(temporaryAudioBuffer.get(), currentFramesToSubmit, outputArray, numFrames);
  
@@ -73,7 +90,7 @@ index c6e721a..2865af1 100644
  
      return oboe::DataCallbackResult::Continue;
 diff --git a/libretrodroid/src/main/cpp/audio.h b/libretrodroid/src/main/cpp/audio.h
-index b0cb5ed..a8e6e44 100644
+index b0cb5ed..344ffab 100644
 --- a/libretrodroid/src/main/cpp/audio.h
 +++ b/libretrodroid/src/main/cpp/audio.h
 @@ -22,6 +22,9 @@
@@ -95,7 +112,7 @@ index b0cb5ed..a8e6e44 100644
  
      void start();
      void stop();
-@@ -55,6 +58,15 @@ public:
+@@ -55,11 +58,24 @@ public:
  public:
      void write(const int16_t *data, size_t frames);
      void setPlaybackSpeed(const double newPlaybackSpeed);
@@ -106,12 +123,21 @@ index b0cb5ed..a8e6e44 100644
 +    float limiterGain = 1.0f;
 +    // FanDex: for threaded-audio cores, a thread that asks the core for more
 +    // sound whenever the buffer drops below half full.
++    // FanDex: a longer sound buffer for cores that mix on their own thread, so a
++    // brief hold-up (reading a music file from storage) doesn't cut the sound.
++    void useLongBuffer(double ms);
 +    void setPump(std::function<void()> fn);
 +    void stopPump();
  
  private:
      static int32_t roundToEven(int32_t x);
-@@ -88,6 +100,11 @@ private:
+     double computeDynamicBufferConversionFactor(double dt);
+     int32_t computeAudioBufferSize();
++    double extraLatencyMs = 0;
+     bool initializeStream();
+     std::unique_ptr<Audio::AudioLatencySettings> findBestLatencySettings(bool preferLowLatencyAudio);
+     double computeMaximumLatency() const;
+@@ -88,6 +104,11 @@ private:
  
      double playbackSpeed = 1.0;
  
@@ -280,7 +306,7 @@ index bac343d..f4743b6 100644
  
      bool gameGeometryUpdated = false;
 diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
-index 3dd77c1..1fe851a 100644
+index 3dd77c1..67ddd43 100644
 --- a/libretrodroid/src/main/cpp/libretrodroid.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
 @@ -32,12 +32,22 @@
@@ -345,7 +371,7 @@ index 3dd77c1..1fe851a 100644
  }
  
  void LibretroDroid::setRumbleEnabled(bool enabled) {
-@@ -622,12 +641,20 @@ void LibretroDroid::afterGameLoad() {
+@@ -622,12 +641,21 @@ void LibretroDroid::afterGameLoad() {
  
      audio = std::make_unique<Audio>(
          (int32_t) std::lround(inputSampleRate),
@@ -360,7 +386,8 @@ index 3dd77c1..1fe851a 100644
      updateAudioSampleRateMultiplier();
  
 +    if (auto cb = fandex_get_audio_callback()) {
-+        LOGI("Core mixes sound on its own thread (threaded audio)");
++        LOGI("Core mixes sound on its own thread (threaded audio): long sound buffer");
++        audio->useLongBuffer(240.0);
 +        audio->setPump([cb]() { cb(); });
 +    }
 +
