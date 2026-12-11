@@ -197,7 +197,7 @@ module Graphics
         FanDex.base_size ||= [width, height]
         FanDex.report_size
       end
-      fd_t0 = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0)
+      fd_t0 = Time.now.to_f
       FanDex.hook_events
       FanDex.hook_blur
       FanDex.hook_tiles
@@ -217,7 +217,7 @@ module Graphics
         FanDex.hook_battles
         FanDex.hook_menus
       end
-      fd_t1 = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0)
+      fd_t1 = Time.now.to_f
       r = fandex_original_update(*args)
       FanDex.time_frame(fd_t0, fd_t1)
       r
@@ -229,7 +229,9 @@ end
 # own work took per frame, how much of that was FanDex, and the slowest frame.
 module FanDex
   def self.time_frame(t0, t1)
-    now = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0)
+    # Real time: the engine's own clock only counts frames, so it can't see
+    # a frame that took long.
+    now = Time.now.to_f
     @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now }
     f = @tf
     gap = now - f[:last]
@@ -935,11 +937,11 @@ module FanDex
       alias_method :fandex_logged_setup, :setup
       define_method(:setup) do |map_id, *a, &b|
         n = FanDex.instance_variable_set(:@maplog_n, (FanDex.instance_variable_get(:@maplog_n) || 0) + 1)
-        t = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0)
+        t = Time.now.to_f
         FanDex.log("Map #{map_id} loading (Ruby memory about #{FanDex.memory_mb} MB)") if n <= 40
         r = fandex_logged_setup(map_id, *a, &b)
         if n <= 40
-          d = (Process.clock_gettime(Process::CLOCK_MONOTONIC) rescue 0) - t
+          d = Time.now.to_f - t
           FanDex.log(format("Map %s ready in %.1f s (Ruby memory about %d MB)", map_id, d, FanDex.memory_mb))
         end
         r
@@ -1737,11 +1739,14 @@ module FanDex
         return unless @frame % 20 == 0
         return unless defined?(::Game_Map) && $game_map && $game_player
         hook_battle
-        state = { "v" => 1, "map" => map_state, "party" => party_state, "trainer" => trainer_state,
-                  "battle" => battle_state }
+        state = { "v" => 1, "map" => timed("map") { map_state }, "party" => timed("party") { party_state },
+                  "trainer" => trainer_state, "battle" => timed("battle") { battle_state } }
         if @frame % 120 == 0 || @extra.nil?
-          @extra = { "wild" => wild_state, "bag" => bag_state, "dex" => dex_state }
-          write_types
+          @extra ||= {}
+          @extra["wild"] = timed("wild") { wild_state }
+          @extra["bag"] = timed("bag") { bag_state }
+          @extra["dex"] = timed("dex") { dex_state }
+          timed("types") { write_types }
         end
         state.merge!(@extra)
         json = MiniJSON.write(state)
@@ -1753,6 +1758,28 @@ module FanDex
           @warned = true
           FanDex.log("Companion: #{e.class}: #{e.message.to_s[0, 120]}")
         end
+      end
+
+      # Each part of the companion's picture of the game is timed (real time).
+      # A part that takes long (Infinite Fusion's huge Pokédex, say) is made
+      # less often, so walking never pauses for it.
+      def timed(part)
+        @slow_parts ||= {}
+        @part_at ||= {}
+        now = Time.now
+        if (gap = @slow_parts[part]) && @part_at[part] && now - @part_at[part] < gap
+          return @last_part && @last_part[part]
+        end
+        r = yield
+        took = Time.now - now
+        @part_at[part] = now
+        (@last_part ||= {})[part] = r
+        if took > 0.04
+          @slow_parts[part] = took > 0.15 ? 60 : 15
+          @slow_logged = (@slow_logged || 0) + 1
+          FanDex.log(format("Companion: %s took %d ms, now made every %d s", part, took * 1000, @slow_parts[part])) if @slow_logged <= 20
+        end
+        r
       end
 
       def put(name, text)
