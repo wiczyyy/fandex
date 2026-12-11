@@ -132,7 +132,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 Variable(Setup.PRELOAD_OPTION, "enabled"),
                 Variable("mkxp-z_frameSkip", if (opt("perf", false)) "enabled" else "disabled"),
                 // JoiPlay's speed trick: skip a slow driver workaround most phones don't need.
-                Variable("mkxp-z_subImageFix", if (opt("perf", false)) "disabled" else "default"),
+                // Performance mode used to turn the driver workaround off too, but on some
+                // screens (AYN Thor) that leaves old text behind in menus.
+                Variable("mkxp-z_subImageFix", "default"),
             ),
             glesVersion = if (am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) SessionConfig.GlesVersion.GLES_3 else SessionConfig.GlesVersion.GLES_2,
             refreshRate = refresh,

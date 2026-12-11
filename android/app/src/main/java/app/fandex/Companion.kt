@@ -74,6 +74,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private val icons = HashMap<String, Bitmap?>()
 
     private val mapView = MapView(ctx)
+    private val regionView = RegionView(ctx)
     private val partyList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val partyScroll = ScrollView(ctx).apply { addView(partyList); isVerticalScrollBarEnabled = false }
     // Battle, Wild, Bag and Dex share one scrolling list, rebuilt when its data changes.
@@ -124,6 +125,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         col.addView(head)
         val body = FrameLayout(context)
         body.addView(mapView, LayoutParams(-1, -1))
+        body.addView(regionView, LayoutParams(-1, -1))
         body.addView(partyScroll, LayoutParams(-1, -1))
         body.addView(otherScroll, LayoutParams(-1, -1))
         body.addView(empty, LayoutParams(-1, -1))
@@ -185,7 +187,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                         for (i in 0 until bag.length()) bag.optJSONObject(i)?.optJSONArray("items")?.let { items ->
                             for (k in 0 until items.length()) iconFor(items.optJSONArray(k)?.optJSONObject(2))
                         }
-                        ui.post { state = j; mapView.set(j.optJSONObject("map"), grid); render() }
+                        val region = j.optJSONObject("map")?.optJSONObject("region")
+                        val pic = iconFor(region?.optJSONObject("picture"))
+                        ui.post { state = j; mapView.set(j.optJSONObject("map"), grid); regionView.set(region, pic); render() }
                     }
                 }
                 Thread.sleep(250)
@@ -218,8 +222,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val bmp = runCatching {
             if (key.startsWith("f:")) {
                 val full = BitmapFactory.decodeFile(File(gameDir, key.substring(2)).absolutePath) ?: return@runCatching null
-                val side = minOf(full.width, full.height)
-                Bitmap.createBitmap(full, 0, 0, side, side)
+                if (icon.optBoolean("whole")) full else {
+                    val side = minOf(full.width, full.height)
+                    Bitmap.createBitmap(full, 0, 0, side, side)
+                }
             } else {
                 val bytes = File(dir, key.substring(2)).readBytes()
                 if (bytes.size < 12 || String(bytes, 0, 4) != "FDXI") return@runCatching null
@@ -249,7 +255,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun render() {
         val s = state
         empty.visibility = if (s == null) View.VISIBLE else View.GONE
-        mapView.visibility = if (s != null && tab == "map") View.VISIBLE else View.GONE
+        // The region's own Town Map when the game has one; the drawn map otherwise.
+        val hasRegion = regionView.ready
+        mapView.visibility = if (s != null && tab == "map" && !hasRegion) View.VISIBLE else View.GONE
+        regionView.visibility = if (s != null && tab == "map" && hasRegion) View.VISIBLE else View.GONE
         partyScroll.visibility = if (s != null && tab == "party") View.VISIBLE else View.GONE
         otherScroll.visibility = if (s != null && tab in listOf("home", "battle", "wild", "bag", "dex")) View.VISIBLE else View.GONE
         if (s == null) { place.text = ""; sub.text = ""; return }
@@ -270,7 +279,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val trainer = s.optJSONObject("trainer")
         if (tab == "map") {
             place.text = map?.optString("name")?.ifEmpty { null } ?: "Unknown place"
-            sub.text = if (map != null) "X ${map.optInt("x")} · Y ${map.optInt("y")} · tap the map to zoom" else ""
+            val rn = map?.optJSONObject("region")?.optString("name")?.takeIf { it.isNotEmpty() && it != "null" }
+            sub.text = if (map == null) "" else if (regionView.ready) listOfNotNull(rn, "tap to zoom").joinToString(" · ") else "X ${map.optInt("x")} · Y ${map.optInt("y")} · tap the map to zoom"
         } else {
             val party = s.optJSONArray("party") ?: JSONArray()
             place.text = trainer?.optString("name")?.ifEmpty { null }?.let { "$it's party" } ?: "Party"
@@ -366,7 +376,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         for (f in 0 until foes.length()) {
             val foe = foes.optJSONObject(f) ?: continue
             val ft = strings(foe.optJSONArray("types"))
-            val card = box().apply { background = tint(ft.firstOrNull()) }
+            val card = box().apply { background = tint(ft.firstOrNull(), ft.getOrNull(1)) }
             val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             head.addView(text(foe.optString("name"), 14f, CompanionColors.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
             head.addView(text("Lv ${foe.optInt("level")}", 12f, CompanionColors.SOFT))
@@ -523,7 +533,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             if (party.length() == 0) t.addView(text("No Pokémon yet", 11f, CompanionColors.SOFT))
         }
         val mapTile = tile("Map", Color.rgb(0x1D, 0x3A, 0x5C), "map") { t ->
-            val mini = MapView(context).apply { interactive = false; set(s.optJSONObject("map"), grid) }
+            val mini: View = if (regionView.ready) RegionView(context).apply { interactive = false; copyFrom(regionView) }
+                else MapView(context).apply { interactive = false; set(s.optJSONObject("map"), grid) }
             t.addView(mini, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         pair(partyTile, mapTile)
@@ -619,10 +630,13 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         background = rounded(color, 8)
     }
 
-    private fun tint(type: String?): android.graphics.drawable.Drawable {
+    // The card's colour: its type, or both types for a dual-type Pokémon.
+    private fun tint(type: String?, type2: String? = null): android.graphics.drawable.Drawable {
         val c = CompanionColors.type(type)
-        val dark = Color.rgb(Color.red(c) * 45 / 100, Color.green(c) * 45 / 100, Color.blue(c) * 45 / 100)
-        return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(dark, Color.rgb(0x1C, 0x1A, 0x26))).apply {
+        fun dark(x: Int) = Color.rgb(Color.red(x) * 45 / 100, Color.green(x) * 45 / 100, Color.blue(x) * 45 / 100)
+        val base = Color.rgb(0x1C, 0x1A, 0x26)
+        val colors = if (!type2.isNullOrEmpty() && type2 != type) intArrayOf(dark(c), dark(CompanionColors.type(type2)), base) else intArrayOf(dark(c), base)
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
             cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.argb(60, Color.red(c), Color.green(c), Color.blue(c)))
         }
     }
@@ -632,7 +646,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val types = p.optJSONArray("types") ?: JSONArray()
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = tint(types.optString(0, ""))
+            background = tint(types.optString(0, ""), types.optString(1, ""))
             setPadding(dp(8), dp(8), dp(8), dp(8))
             if (!big) setOnClickListener { open = i; buildParty(state?.optJSONArray("party") ?: JSONArray()) }
         }
@@ -695,7 +709,16 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             for (k in 0 until 6) r.addView(text(values(k), 11f, color, bold).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
             grid.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
         }
-        gridRow("", { labels[it] }, CompanionColors.SOFT)
+        // The nature's raised stat gets ▲, the lowered one ▼.
+        val nud = p.optJSONArray("nature_up_down")
+        val up = nud?.optInt(0, -1) ?: -1; val down = nud?.optInt(1, -1) ?: -1
+        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        head.addView(text("", 10f, CompanionColors.SOFT), LinearLayout.LayoutParams(dp(26), -2))
+        for (k in 0 until 6) {
+            val (lab, col) = when (k) { up -> "${labels[k]}▲" to CompanionColors.TEAL_LIGHT; down -> "${labels[k]}▼" to Color.rgb(0xFF, 0x6B, 0x7F); else -> labels[k] to CompanionColors.SOFT }
+            head.addView(text(lab, 11f, col, bold = k == up || k == down).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        grid.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
         if (stats != null) gridRow("", { stats.optString(it, "–").replace("null", "–") }, CompanionColors.TEXT, bold = true)
         if (iv != null) gridRow("IV", { iv.optString(it, "–").replace("null", "–") }, CompanionColors.TEAL_LIGHT)
         if (ev != null) gridRow("EV", { ev.optString(it, "–").replace("null", "–") }, CompanionColors.SOFT)
@@ -806,6 +829,75 @@ class MapView(ctx: Context) : View(ctx) {
         val (dx, dy) = when (m.optInt("dir")) { 4 -> -1f to 0f; 6 -> 1f to 0f; 8 -> 0f to -1f; else -> 0f to 1f }
         paint.color = Color.WHITE
         c.drawCircle(cx + dx * r * 0.5f, cy + dy * r * 0.5f, r * 0.28f, paint)
+        c.restore()
+    }
+}
+
+// The region's Town Map from the game, with a Poké Ball where the player is.
+// The ball glides to each new spot as you walk. Tap to zoom in or see it all.
+class RegionView(ctx: Context) : View(ctx) {
+    private var pic: Bitmap? = null
+    private var tx = 0f; private var ty = 0f
+    private var cx = -1f; private var cy = -1f
+    private var square = 16f
+    private var zoomed = true
+    var interactive = true
+    val ready get() = pic != null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val d = resources.displayMetrics.density
+
+    fun set(region: JSONObject?, bmp: Bitmap?) {
+        if (region == null || bmp == null) { pic = null; invalidate(); return }
+        pic = bmp
+        square = region.optDouble("square", 16.0).toFloat()
+        tx = region.optDouble("x").toFloat(); ty = region.optDouble("y").toFloat()
+        if (cx < 0 || kotlin.math.abs(cx - tx) > 6 || kotlin.math.abs(cy - ty) > 6) { cx = tx; cy = ty }
+        invalidate()
+    }
+
+    fun copyFrom(o: RegionView) { pic = o.pic; square = o.square; tx = o.tx; ty = o.ty; cx = o.tx; cy = o.ty; zoomed = true }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!interactive) return false
+        if (e.action == MotionEvent.ACTION_UP) { zoomed = !zoomed; invalidate() }
+        return true
+    }
+
+    override fun onDraw(c: Canvas) {
+        val b = pic ?: return
+        paint.color = Color.rgb(0x12, 0x10, 0x16)
+        c.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), 14 * d, 14 * d, paint)
+        // Glide toward the latest spot
+        cx += (tx - cx) * 0.18f; cy += (ty - cy) * 0.18f
+        if (kotlin.math.abs(tx - cx) > 0.01f || kotlin.math.abs(ty - cy) > 0.01f) postInvalidateOnAnimation()
+        val fit = minOf(width.toFloat() / b.width, height.toFloat() / b.height)
+        val scale = if (zoomed) fit * 2.2f else fit
+        val px = (cx + 0.5f) * square * scale; val py = (cy + 0.5f) * square * scale
+        val iw = b.width * scale; val ih = b.height * scale
+        var ox = if (zoomed) (width / 2f - px).coerceIn(minOf(0f, width - iw), 0f) else (width - iw) / 2f
+        var oy = if (zoomed) (height / 2f - py).coerceIn(minOf(0f, height - ih), 0f) else (height - ih) / 2f
+        if (iw < width) ox = (width - iw) / 2f
+        if (ih < height) oy = (height - ih) / 2f
+        c.save()
+        c.clipRect(0f, 0f, width.toFloat(), height.toFloat())
+        paint.isFilterBitmap = false
+        c.drawBitmap(b, null, RectF(ox, oy, ox + iw, oy + ih), paint)
+        // Poké Ball marker
+        val mx = ox + px; val my = oy + py
+        val r = maxOf(7f * d, square * scale * 0.55f)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(70, 0, 0, 0); c.drawCircle(mx + d, my + 1.5f * d, r + d, paint)
+        paint.color = Color.WHITE; c.drawCircle(mx, my, r, paint)
+        paint.color = CompanionColors.RED
+        c.drawArc(RectF(mx - r, my - r, mx + r, my + r), 180f, 180f, true, paint)
+        paint.color = Color.rgb(0x1C, 0x1A, 0x26)
+        c.drawRect(mx - r, my - r * 0.12f, mx + r, my + r * 0.12f, paint)
+        c.drawCircle(mx, my, r * 0.38f, paint)
+        paint.color = Color.WHITE; c.drawCircle(mx, my, r * 0.24f, paint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.2f * d; paint.color = Color.rgb(0x1C, 0x1A, 0x26)
+        c.drawCircle(mx, my, r, paint)
+        paint.style = Paint.Style.FILL
         c.restore()
     }
 }

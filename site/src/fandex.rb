@@ -1548,7 +1548,7 @@ module FanDex
         end
         { "id" => id, "name" => map_name(id), "w" => $game_map.width, "h" => $game_map.height,
           "x" => $game_player.x, "y" => $game_player.y, "dir" => $game_player.direction,
-          "events" => events, "grid" => "map-#{id}.txt" }
+          "events" => events, "grid" => "map-#{id}.txt", "region" => region_state(id) }
       end
 
       def map_name(id)
@@ -1595,7 +1595,53 @@ module FanDex
           rows << row
         end
         put("map-#{id}.txt", rows.join("\n"))
+        @grid_kinds = rows.join.chars.uniq.join
         @grid_id = id
+      end
+
+      # The region's Town Map picture and where the player is on it, in map
+      # squares (fractions while walking, so the marker can glide).
+      def region_state(id)
+        pos = t { ::GameData::MapMetadata.get(id).town_map_position } ||
+              t { pbGetMetadata(id, ::MetadataMapPosition) }
+        return nil unless pos.is_a?(Array) && pos.size >= 3
+        region = pos[0].to_i
+        x = pos[1].to_f
+        y = pos[2].to_f
+        size = t { ::GameData::MapMetadata.get(id).town_map_size } || t { pbGetMetadata(id, ::MetadataMapSize) }
+        if size.is_a?(Array) && size[0].to_i > 0
+          sw = size[0].to_i
+          sh = (size[1].to_s.length.to_f / sw).ceil
+          x += $game_player.x.to_f * sw / [$game_map.width, 1].max if sw > 1
+          y += $game_player.y.to_f * sh / [$game_map.height, 1].max if sh > 1
+        end
+        pic = region_picture(region)
+        return nil unless pic
+        sq = t { ::UI::TownMap::SQUARE_WIDTH } || t { ::PokemonRegionMap_Scene::SQUAREWIDTH } || 16
+        { "x" => x.round(2), "y" => y.round(2), "square" => sq, "picture" => pic,
+          "name" => str(t { ::GameData::TownMap.get(region).name } || "") }
+      rescue StandardError
+        nil
+      end
+
+      def region_picture(region)
+        @region_pics ||= {}
+        return @region_pics[region] if @region_pics.key?(region)
+        file = t { ::GameData::TownMap.get(region).filename }
+        file ||= t { pbLoadTownMapData[region][1] }
+        file ||= t { load_data("Data/townmap.dat")[region][1] }
+        path = nil
+        if file
+          ["Graphics/UI/Town Map/#{file}", "Graphics/Pictures/#{file}", "Graphics/Pictures/RegionMap/#{file}"].each do |p|
+            base = p.sub(/\.png\z/i, "")
+            if t { File.file?(base + ".png") } || t { File.file?(base) }
+              path = t { File.file?(base + ".png") } ? base + ".png" : base
+              break
+            end
+          end
+          path ||= "Graphics/Pictures/#{file}"
+        end
+        @region_pics[region] = path ? icon_for(path, true) : nil
       end
 
       def terrain_kind(tag)
@@ -1666,9 +1712,29 @@ module FanDex
           "nature" => name_of("Nature", t { pk.nature }), "ability" => name_of("Ability", t { pk.ability }),
           "item" => name_of("Item", item),
           "stats" => [t { pk.totalhp }, t { pk.attack }, t { pk.defense }, t { pk.spatk }, t { pk.spdef }, t { pk.speed }],
-          "iv" => six(t { pk.iv }), "ev" => six(t { pk.ev }),
+          "iv" => six(t { pk.iv }), "ev" => six(t { pk.ev }), "nature_up_down" => nature_stats(t { pk.nature }),
           "icon" => icon(pk, egg)
         }
+      end
+
+      # Which stat the nature raises and lowers, as places in HP/Atk/Def/SpA/SpD/Spe.
+      def nature_stats(n)
+        return nil if n.nil?
+        order = { :ATTACK => 1, :DEFENSE => 2, :SPECIAL_ATTACK => 3, :SPECIAL_DEFENSE => 4, :SPEED => 5 }
+        ch = t { n.stat_changes } || t { ::GameData::Nature.get(n).stat_changes }
+        if ch.is_a?(Array)
+          up = ch.find { |c| c[1].to_i > 0 }
+          down = ch.find { |c| c[1].to_i < 0 }
+          return nil unless up && down
+          return [order[up[0]], order[down[0]]]
+        end
+        if n.is_a?(Integer)
+          old = [1, 2, 5, 3, 4] # Atk, Def, Spe, SpA, SpD
+          u = n / 5
+          d = n % 5
+          return u == d ? nil : [old[u], old[d]]
+        end
+        nil
       end
 
       # v19+ keeps IVs/EVs by stat name; older versions in a list with speed 4th.
@@ -1685,40 +1751,58 @@ module FanDex
         icon_for(t { ::GameData::Species.icon_filename_from_pokemon(pk) } || t { pbPokemonIconFile(pk) })
       end
 
-      def icon_for(path)
+      def icon_for(path, whole = false)
         return nil if path.nil? || path.to_s.empty?
         path = path.to_s
-        loose = [path, "#{path}.png"].find { |p| t { File.file?(p) } }
-        return { "file" => loose } if loose
+        loose = [path, "#{path}.png"].map { |p| FanDex::Paths.fix(p) }.find { |p| t { File.file?(p) } }
+        return { "file" => loose, "whole" => whole } if loose
         key = path.gsub(/[^A-Za-z0-9_-]/, "_")[-80, 80] || path.gsub(/[^A-Za-z0-9_-]/, "_")
         out = "icons/#{key}.raw"
         unless t { File.file?("#{DIR}/#{out}") }
           @icon_queue ||= []
-          @icon_queue << [path, out] unless @icon_queue.any? { |q| q[1] == out }
+          @icon_queue << [path, out, whole] unless @icon_queue.any? { |q| q[1] == out }
         end
-        { "raw" => out }
+        { "raw" => out, "whole" => whole }
       end
 
+      # Copies pictures packed in the game's archive out for the app, a few
+      # rows a frame so the game never stalls (big pictures like the region
+      # map take a few seconds in the background).
       def export_icon
         return if @icon_queue.nil? || @icon_queue.empty?
-        path, out = @icon_queue.shift
-        bmp = t { ::Bitmap.new(path) }
-        return unless bmp
-        h = bmp.height
-        w = [bmp.width, h].min
-        bytes = []
-        h.times do |y|
-          w.times do |x|
-            c = bmp.get_pixel(x, y)
-            bytes << c.red.to_i << c.green.to_i << c.blue.to_i << c.alpha.to_i
+        job = @icon_queue.first
+        path, out, whole = job
+        unless @exporting && @exporting[:out] == out
+          bmp = t { ::Bitmap.new(path) }
+          unless bmp
+            @icon_queue.shift
+            return
           end
+          h = bmp.height
+          w = whole ? bmp.width : [bmp.width, h].min
+          @exporting = { :out => out, :bmp => bmp, :w => w, :h => h, :y => 0, :bytes => [] }
         end
-        t { bmp.dispose }
+        e = @exporting
+        rows = [[4096 / [e[:w], 1].max, 1].max, e[:h] - e[:y]].min
+        rows.times do
+          y = e[:y]
+          e[:w].times do |x|
+            c = e[:bmp].get_pixel(x, y)
+            e[:bytes] << c.red.to_i << c.green.to_i << c.blue.to_i << c.alpha.to_i
+          end
+          e[:y] += 1
+        end
+        return if e[:y] < e[:h]
+        t { e[:bmp].dispose }
         Dir.mkdir("#{DIR}/icons") unless File.directory?("#{DIR}/icons")
-        File.open("#{DIR}/#{out}.tmp", "wb") { |f| f.write("FDXI" + [w, h].pack("NN") + bytes.pack("C*")) }
+        File.open("#{DIR}/#{out}.tmp", "wb") { |f| f.write("FDXI" + [e[:w], e[:h]].pack("NN") + e[:bytes].pack("C*")) }
         File.rename("#{DIR}/#{out}.tmp", "#{DIR}/#{out}")
+        @exporting = nil
+        @icon_queue.shift
         @last = nil
       rescue StandardError
+        @exporting = nil
+        @icon_queue.shift if @icon_queue
         nil
       end
     end
@@ -1864,6 +1948,17 @@ module FanDex
               end
               out << { "kind" => (names && names[k]).to_s, "list" => rows.values.sort_by { |r| -r["chance"] } }
             end
+          end
+        end
+        # Only what can really be met here: grass Pokémon need grass on the
+        # map, water ones need water (some games keep other lists on a map,
+        # such as starters on the first town).
+        grid = @grid_id == id ? (@grid_kinds || "") : ""
+        out = out.select do |g|
+          k = g["kind"].to_s.downcase
+          if k =~ /rod|water|surf|fish/ then grid.include?("w")
+          elsif k =~ /land|grass/ then grid.include?("g")
+          else true
           end
         end
         @wild = [key, out]
