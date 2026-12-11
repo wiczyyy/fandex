@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
         // Always the dark look, dialogs included.
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES)
         super.onCreate(savedInstanceState)
+        Reporter.lightModeForSlowPhones(this)
         window.statusBarColor = Color.parseColor("#0f0e13")
         window.navigationBarColor = Color.parseColor("#0f0e13")
 

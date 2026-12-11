@@ -180,3 +180,7 @@ input[type=checkbox]{accent-color:var(--teal)}
 .themebtn:hover{color:var(--ink);border-color:var(--soft)}.themebtn svg{width:18px;height:18px}
 .themebtn .ic-sun{display:none}.themebtn.isdark .ic-sun{display:block}.themebtn.isdark .ic-moon{display:none}
 @media (max-width:560px){.themebtn{margin-left:auto}.bar nav{order:3}}
+.rbody{display:grid;gap:10px;padding:0 16px 16px}
+.rbody textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;background:var(--card);color:var(--ink)}
+.rlog{display:flex;gap:8px;align-items:center}
+.ract{display:flex;gap:10px;align-items:center;flex-wrap:wrap}

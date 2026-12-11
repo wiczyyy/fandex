@@ -137,6 +137,28 @@ object Reporter {
         Toast.makeText(ctx, "Report copied", Toast.LENGTH_SHORT).show()
     }
 
+    // Weaker phones (little memory or few processor cores) start with the
+    // lighter settings: frame skipping on and animated map tiles off. Done once,
+    // so the player's own choices are kept afterwards.
+    fun isSlowPhone(ctx: Context): Boolean = runCatching {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        am.isLowRamDevice || mi.totalMem < 3L * 1024 * 1024 * 1024 || Runtime.getRuntime().availableProcessors() <= 4
+    }.getOrDefault(false)
+
+    fun lightModeForSlowPhones(ctx: Context) {
+        val p = prefs(ctx)
+        if (p.getBoolean("lightChecked", false)) return
+        val e = p.edit().putBoolean("lightChecked", true)
+        if (isSlowPhone(ctx)) {
+            if (!p.contains("perf")) e.putBoolean("perf", true)
+            if (!p.contains("animTiles")) e.putBoolean("animTiles", false)
+            if (!p.contains("mapOpt")) e.putBoolean("mapOpt", true)
+            android.util.Log.i("FanDex", "Slower phone: lighter settings switched on")
+        }
+        e.apply()
+    }
+
     // ----- Speed summaries (only for players who said yes) -----
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("fandex-settings", Context.MODE_PRIVATE)
@@ -173,7 +195,7 @@ object Reporter {
             append("Frame rate: about $avg fps on average, lowest $low (game aims for $target)\n")
             append("Slow frames (game stopped): $slowFrames\n")
             append(deviceDetails(act)).append("\n")
-            append("Settings: ${settingsSummary(act)}\n")
+            append("Settings: ${settingsSummary(act)}${if (isSlowPhone(act)) " (slower phone: lighter settings by default)" else ""}\n")
             append("Last speed lines:\n")
             speed.takeLast(4).forEach { append("  ").append(it.removePrefix("I ").trim()).append("\n") }
             lines.filter { it.contains("Slow frame:") }.takeLast(3).forEach { append("  ").append(it.removePrefix("I ").trim()).append("\n") }

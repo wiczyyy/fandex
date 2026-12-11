@@ -508,6 +508,8 @@ const log: string[] = [];
 // When a game quits itself (its own Quit option), RetroArch would show its menu.
 // Go back to My games instead; saves are already written to storage.
 let playing = false;
+let gameErr = "";
+let crashAsked = false;
 const QUIT_RE = /Unloading (game|core)|Content ran for a total of/i;
 // The game's real shape, reported by the compatibility script ("[FanDex] size 684x384").
 let lastEngineError = "";
@@ -521,7 +523,15 @@ const addLog = (line: string) => {
   }
   if (playing && QUIT_RE.test(line)) {
     playing = false;
-    setTimeout(() => (location.href = "./play.html"), 300);
+    if (gameErr && firstFrame) {
+      const err = gameErr;
+      setTimeout(() => openReport(`${current?.title ?? "The game"} ran into an error and closed: ${err}`, "error", () => (location.href = "./play.html")), 300);
+    } else setTimeout(() => (location.href = "./play.html"), 300);
+  }
+  if (/\[mkxp-z exception\]/.test(line) && !gameErr) gameErr = line.replace(/^.*\[mkxp-z exception\]\s*/, "").slice(0, 300);
+  if (/Sandbox (trap|error)|RuntimeError: (memory access out of bounds|unreachable)/i.test(line) && !crashAsked && firstFrame) {
+    crashAsked = true;
+    setTimeout(() => openReport(`${current?.title ?? "The game"} crashed.`, "crash"), 300);
   }
   // The engine rebuilds its display when the game changes shape; fit and centre
   // the picture again once it has.
@@ -642,6 +652,68 @@ $("copyLog").onclick = async () => {
   const text = [`FanDex ${navigator.userAgent}`, `isolated=${crossOriginIsolated} threads=${typeof SharedArrayBuffer !== "undefined"}`, ...log].join("\n");
   await navigator.clipboard.writeText(text).catch(() => undefined);
   $("copyLog").textContent = "Copied";
+};
+// Player reports: sent to the FanDex report relay, which files them as GitHub
+// issues for the developer. Its address is kept in report-endpoint.txt.
+let reportTrigger = "menu";
+let afterReport: (() => void) | null = null;
+const reportText = () =>
+  [`FanDex web player ${BUILD}`, navigator.userAgent, `isolated=${crossOriginIsolated} threads=${typeof SharedArrayBuffer !== "undefined"}`, ...log].join("\n");
+const openReport = (intro: string | null, trigger = "menu", then: (() => void) | null = null) => {
+  reportTrigger = trigger;
+  afterReport = then;
+  $("reportTitle").textContent = intro ? "Send this to the developer?" : "Send a report";
+  $("reportIntro").textContent = intro ?? "";
+  $("reportIntro").hidden = !intro;
+  $("reportState").textContent = "";
+  ($("reportSend") as HTMLButtonElement).disabled = false;
+  const d = $("reportDlg") as HTMLDialogElement;
+  if (!d.open) d.showModal();
+};
+($("reportDlg") as HTMLDialogElement).addEventListener("close", () => {
+  const t = afterReport;
+  afterReport = null;
+  t?.();
+});
+$("reportBtn").onclick = () => openReport(null);
+$("reportBtn2").onclick = () => openReport(null);
+$("reportSend").onclick = async () => {
+  const btn = $("reportSend") as HTMLButtonElement;
+  btn.disabled = true;
+  $("reportState").textContent = "Sending…";
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const details = [
+    `Browser: ${navigator.userAgent}`,
+    `Processor cores: ${navigator.hardwareConcurrency || "?"}${mem ? `, memory about ${mem} GB` : ""}`,
+    `Screen: ${screen.width}x${screen.height}`,
+  ].join("\n");
+  const uaData = (navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } }).userAgentData;
+  const device = uaData?.platform ? `${uaData.platform}${uaData.mobile ? " (phone)" : ""}` : (navigator.platform || "Browser");
+  let ok = false;
+  try {
+    const url = (await (await fetch("./report-endpoint.txt", { cache: "no-store" })).text()).trim().split("\n").find((l) => l.startsWith("https://"));
+    if (url) {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          app: "FanDex", kind: "report", where: "web", version: String(BUILD), device,
+          game: current?.title ?? "(no game)", text: ($("reportText") as HTMLTextAreaElement).value.trim(),
+          details, log: ($("reportLog") as HTMLInputElement).checked ? reportText() : "", trigger: reportTrigger,
+        }),
+      });
+      ok = r.ok;
+    }
+  } catch { ok = false; }
+  if (ok) {
+    $("reportState").textContent = "Sent. Thank you!";
+    ($("reportText") as HTMLTextAreaElement).value = "";
+    setTimeout(() => ($("reportDlg") as HTMLDialogElement).close(), 1200);
+  } else {
+    btn.disabled = false;
+    await navigator.clipboard.writeText(reportText()).catch(() => undefined);
+    $("reportState").textContent = "Couldn't send. The details were copied instead, so you can paste them somewhere.";
+  }
 };
 const cached = async (name: string) => {
   // Engine threads are started from this file, and Chrome won't start a thread from

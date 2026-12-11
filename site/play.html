@@ -86,7 +86,7 @@
       <div id="loading" class="loading"><div class="spin"></div><span id="loadText">Loading the engine</span>
         <span id="loadSlow" class="slow" hidden></span>
         <button id="loadDetails" class="btn" hidden>Show details</button>
-        <div id="logBox" class="logbox" hidden><pre id="logText"></pre><button id="copyLog" class="btn">Copy details</button></div>
+        <div id="logBox" class="logbox" hidden><pre id="logText"></pre><button id="copyLog" class="btn">Copy details</button> <button id="reportBtn" class="btn">Send report</button></div>
       </div>
       <div class="hud">
         <button id="exit" class="hbtn" aria-label="Exit game">✕</button>
@@ -104,7 +104,7 @@
         <button data-mode="wide" role="menuitemradio">Widescreen (beta)<small>Shows more of the map. Restarts the game</small></button>
       </div>
       <div id="playLog" class="playlog" hidden>
-        <div class="plhead"><b>What the engine is doing</b><span><button id="copyLog2" class="btn">Copy details</button> <button id="closeLog" class="btn">Close</button></span></div>
+        <div class="plhead"><b>What the engine is doing</b><span><button id="reportBtn2" class="btn">Send report</button> <button id="copyLog2" class="btn">Copy details</button> <button id="closeLog" class="btn">Close</button></span></div>
         <pre id="playLogText"></pre>
       </div>
       <div id="pad" class="pad" hidden>
@@ -121,6 +121,17 @@
     <dialog id="keysDlg" class="keysDlg">
       <form method="dialog" class="khead"><h2>Buttons</h2><button class="x" title="Close">✕</button></form>
       <div class="kbody"></div>
+    </dialog>
+
+    <dialog id="reportDlg" class="keysDlg">
+      <form method="dialog" class="khead"><h2 id="reportTitle">Send a report</h2><button class="x" title="Close">✕</button></form>
+      <div class="kbody rbody">
+        <p id="reportIntro" class="soft"></p>
+        <p class="soft">It includes your browser and device type, the game's name and the player's log. No saves or personal files.</p>
+        <textarea id="reportText" rows="4" placeholder="What happened? (optional)"></textarea>
+        <label class="rlog"><input id="reportLog" type="checkbox" checked /> Include the log (helps the most)</label>
+        <div class="ract"><button id="reportSend" class="btn go">Send</button> <span id="reportState" class="soft"></span></div>
+      </div>
     </dialog>
 
     <template id="gameTpl">
