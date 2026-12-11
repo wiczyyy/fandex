@@ -1,5 +1,5 @@
 diff --git a/libretrodroid/src/main/cpp/audio.cpp b/libretrodroid/src/main/cpp/audio.cpp
-index c6e721a..f7e5147 100644
+index c6e721a..2865af1 100644
 --- a/libretrodroid/src/main/cpp/audio.cpp
 +++ b/libretrodroid/src/main/cpp/audio.cpp
 @@ -19,6 +19,7 @@
@@ -48,7 +48,7 @@ index c6e721a..f7e5147 100644
      startRequested = false;
      if (stream != nullptr)
          stream->requestStop();
-@@ -120,6 +149,24 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+@@ -120,6 +149,23 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
      auto outputArray = reinterpret_cast<int16_t *>(audioData);
      resampler.resample(temporaryAudioBuffer.get(), currentFramesToSubmit, outputArray, numFrames);
  
@@ -67,7 +67,6 @@ index c6e721a..f7e5147 100644
 +            if (y > 32767.0f) y = 32767.0f; else if (y < -32768.0f) y = -32768.0f;
 +            outputArray[i] = (int16_t) y;
 +        }
-+    }
 +    }
 +
      latencyTuner->tune();
