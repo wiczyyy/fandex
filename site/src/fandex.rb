@@ -1348,6 +1348,24 @@ module FanDex
   PLATFORM = "%FANDEX_PLATFORM%"
   HTTP_DIR = "fandex-http"
 
+  # Files the app leaves for the game (download answers, touch-battle notes)
+  # land in the engine's save folder. Read them there directly ("/Save/..."):
+  # through the game folder the engine may not see new files.
+  def self.shared_read(rel, binary = false)
+    ["/Save/#{rel}", rel].each do |p|
+      begin
+        return binary ? ::File.binread(p) : ::File.read(p)
+      rescue StandardError
+        next
+      end
+    end
+    nil
+  end
+
+  def self.shared_delete(rel)
+    ["/Save/#{rel}", rel].each { |p| (::File.delete(p) rescue nil) }
+  end
+
   def self.http_answer(status, body = "", headers = {})
     r = { :status => status, :body => body, :headers => headers }
     r["status"] = status
@@ -1377,18 +1395,21 @@ module FanDex
     end
     meta = "#{HTTP_DIR}/res-#{id}.json"
     started = Time.now
-    until File.exist?(meta)
+    text = nil
+    loop do
+      text = shared_read(meta)
+      break if text && !text.empty?
       if Time.now - started > timeout
         log("Download #{method} #{url.to_s[0, 90]} -> no answer (timed out)")
         return http_answer(0)
       end
-      (sleep(0.01) rescue nil)
+      (sleep(0.02) rescue nil)
     end
-    info = MiniJSON.parse(File.read(meta))
+    info = MiniJSON.parse(text)
     @http_logged = (@http_logged || 0) + 1
     log("Download #{method} #{url.to_s[0, 90]} -> #{info['status']}") if @http_logged <= 25
-    data = File.exist?("#{HTTP_DIR}/res-#{id}.bin") ? File.binread("#{HTTP_DIR}/res-#{id}.bin") : ""
-    [meta, "#{HTTP_DIR}/res-#{id}.bin"].each { |f| File.delete(f) rescue nil }
+    data = shared_read("#{HTTP_DIR}/res-#{id}.bin", true) || ""
+    [meta, "#{HTTP_DIR}/res-#{id}.bin"].each { |f| shared_delete(f) }
     http_answer(info["status"].to_i, data, info["headers"] || {})
   rescue StandardError => e
     log("Download failed: #{e.class}")
@@ -1988,9 +2009,10 @@ module FanDex
       def battle_command
         if @battle && @frame % 4 == 0 && @pending.nil?
           f = "#{DIR}/cmd.json"
-          if File.exist?(f)
-            @pending = (MiniJSON.parse(File.read(f)) rescue nil)
-            (File.delete(f) rescue nil)
+          text = FanDex.shared_read(f)
+          if text && !text.empty?
+            @pending = (MiniJSON.parse(text) rescue nil)
+            FanDex.shared_delete(f)
             @pending_since = @frame
             hook_use_button
           end
