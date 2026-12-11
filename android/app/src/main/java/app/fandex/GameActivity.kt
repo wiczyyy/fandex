@@ -420,8 +420,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun paintToolbar() {
         fun lit(id: String, on: Boolean) {
             toolButtons[id]?.apply {
-                setTextColor(if (on) Color.BLACK else Color.WHITE)
-                background = if (on) GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(235, 79, 209, 197)) } else null
+                setTextColor(Color.WHITE)
+                // Same red as the companion's tab bar: dark red with a red outline.
+                background = if (on) GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(0x3B, 0x18, 0x20)); setStroke(dp(2), Color.rgb(0xC8, 0x24, 0x3A)) } else null
             }
         }
         lit("keys", keyboard != null)
@@ -725,9 +726,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             tag = "editBar"
             addView(TextView(this@GameActivity).apply { text = "Drag to move · tap to change"; setTextColor(Color.WHITE); textSize = 13f })
             fun act(label: String, f: () -> Unit) = addView(TextView(this@GameActivity).apply {
-                text = label; setTextColor(Color.BLACK); textSize = 13f; setTypeface(typeface, Typeface.BOLD)
+                text = label; setTextColor(Color.WHITE); textSize = 13f; setTypeface(typeface, Typeface.BOLD)
                 setPadding(dp(14), dp(6), dp(14), dp(6))
-                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(235, 79, 209, 197)) }
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.rgb(0x3B, 0x18, 0x20)); setStroke(dp(1), Color.rgb(0xC8, 0x24, 0x3A)) }
                 setOnClickListener { f() }
             }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
             act("+ Button") {
@@ -1083,11 +1084,11 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         gravity = Gravity.CENTER
         layoutParams = FrameLayout.LayoutParams(dp(58), dp(34))
         fun paint() {
-            setTextColor(if (isOn()) Color.BLACK else Color.argb(220, 255, 255, 255))
+            setTextColor(if (isOn()) Color.WHITE else Color.argb(220, 255, 255, 255))
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
-                setColor(if (isOn()) Color.argb(220, 79, 209, 197) else Color.argb(70, 255, 255, 255))
-                setStroke(dp(1), Color.argb(110, 255, 255, 255))
+                setColor(if (isOn()) Color.rgb(0x3B, 0x18, 0x20) else Color.argb(70, 255, 255, 255))
+                setStroke(dp(1), if (isOn()) Color.rgb(0xC8, 0x24, 0x3A) else Color.argb(110, 255, 255, 255))
             }
         }
         paint()

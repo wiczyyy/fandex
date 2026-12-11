@@ -64,10 +64,11 @@ class Keyboard(
     }
 
     private fun paint(v: TextView, on: Boolean) {
-        v.setTextColor(if (on) Color.BLACK else Color.WHITE)
+        v.setTextColor(Color.WHITE)
         v.background = GradientDrawable().apply {
             cornerRadius = dp(6).toFloat()
-            setColor(if (on) Color.argb(230, 79, 209, 197) else Color.argb(60, 255, 255, 255))
+            setColor(if (on) Color.rgb(0x3B, 0x18, 0x20) else Color.argb(60, 255, 255, 255))
+            if (on) setStroke(dp(1), Color.rgb(0xC8, 0x24, 0x3A))
         }
     }
 
