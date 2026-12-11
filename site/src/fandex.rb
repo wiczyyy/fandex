@@ -1037,6 +1037,16 @@ module FanDex
   module Paths
     @dirs = {}
     @memo = {}
+    # Folders never scanned to match letter case: reading a huge folder takes
+    # seconds in this engine. Infinite Fusion's sprite folders are known; any
+    # other folder that turns out slow to read is added while playing.
+    @skip = ["graphics/custombattlers", "graphics/battlers/custombattlers", "graphics/battlers/spritesheets",
+             "graphics/battlers/special", "graphics/battlers/spritesheets_base", "graphics/battlers/spritesheets_custom"]
+
+    def self.skipped?(p)
+      d = p.downcase
+      @skip.any? { |k| d == k || d.start_with?(k + "/") }
+    end
 
     def self.raw_exist?(p)
       ::File.respond_to?(:fandex_raw_exist?) ? ::File.fandex_raw_exist?(p) : ::File.exist?(p)
@@ -1064,7 +1074,16 @@ module FanDex
         rescue StandardError
           h = nil
         end
-        FanDex::Prof.add("folder scans", Time.now - t0) if defined?(FanDex::Prof)
+        took = Time.now - t0
+        FanDex::Prof.add("folder scans", took) if defined?(FanDex::Prof)
+        if took > 0.25
+          # Too slow to read: leave this folder (and the folder it's in, if it
+          # is one of many such folders) alone from now on.
+          parts = dir.downcase.split("/").reject(&:empty?)
+          @skip << parts.join("/")
+          @skip << parts[0..-2].join("/") if parts.size >= 3
+          FanDex.log(format("Folder %s took %.1f s to read; its file names are now used as given", dir[0, 80], took))
+        end
         @dirs[dir] = h
       end
     end
@@ -1084,11 +1103,13 @@ module FanDex
     end
 
     def self.resolve(p)
+      return nil if skipped?(p)
       abs = p.start_with?("/")
       parts = p.split("/").reject(&:empty?)
       return nil if parts.empty?
       dir = abs ? "/" : ""
       parts.each do |part|
+        return nil if !dir.empty? && skipped?(dir.chomp("/"))
         list = listing(dir.empty? ? "" : dir.chomp("/"))
         return nil unless list
         real = list[part.downcase]
