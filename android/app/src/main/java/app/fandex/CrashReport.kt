@@ -63,6 +63,11 @@ object CrashReport {
     }.getOrDefault("")
 
     fun copyNow(ctx: Context, title: String) {
+        Reporter.copy(ctx, menuReport(ctx, title))
+    }
+
+    // What the engine is doing right now (from the in-game menu).
+    fun menuReport(ctx: Context, title: String): String {
         val log = runCatching {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "5000"))
             p.inputStream.bufferedReader().readLines()
@@ -84,9 +89,7 @@ object CrashReport {
             append("\nEngine:\n${engineLog(ctx).ifBlank { "(no engine messages yet)" }}\n")
             append("\nLog:\n${log.ifBlank { "(the app couldn't read its log)" }}\n")
         }
-        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("FanDex report", report))
-        android.widget.Toast.makeText(ctx, "Report copied. Paste it to Claude.", android.widget.Toast.LENGTH_LONG).show()
+        return report
     }
 
     // Called when the library screen opens.
@@ -116,6 +119,11 @@ object CrashReport {
         }
         crashFile(ctx).delete()
         runningFile(ctx).delete()
+        val name = game ?: "FanDex"
+        if (ctx is android.app.Activity) {
+            Reporter.ask(ctx, name, "$name closed unexpectedly.", report, trigger = "crash")
+            return
+        }
         val view = TextView(ctx).apply {
             text = report.take(12000)
             textSize = 11f
@@ -123,14 +131,9 @@ object CrashReport {
             setPadding(40, 20, 40, 0)
         }
         AlertDialog.Builder(ctx)
-            .setTitle(if (game != null) "$game closed unexpectedly" else "FanDex closed unexpectedly")
-            .setMessage("Copy this report and send it to Claude so it can be fixed.")
+            .setTitle("$name closed unexpectedly")
             .setView(android.widget.ScrollView(ctx).apply { addView(view) })
-            .setPositiveButton("Copy report") { _, _ ->
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                    .setPrimaryClip(ClipData.newPlainText("FanDex report", report))
-                android.widget.Toast.makeText(ctx, "Report copied", android.widget.Toast.LENGTH_SHORT).show()
-            }
+            .setPositiveButton("Copy report") { _, _ -> Reporter.copy(ctx, report) }
             .setNegativeButton("Close", null)
             .show()
     }

@@ -210,6 +210,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refresh()
         CrashReport.showIfAny(this)
+        Reporter.pendingSpeedCheck(this)
         offerRestoreOrBackUp()
         checkPendingDownload()
         checkForAppUpdate()

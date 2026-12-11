@@ -147,11 +147,55 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             if (isFinishing) return
             if (runCatching { com.swordfish.libretrodroid.LibretroDroid.takeShutdownRequest() }.getOrDefault(false)) {
                 android.util.Log.i("FanDex", "The game quit; closing it")
-                finish()
+                val err = gameError()
+                if (err != null) {
+                    Reporter.ask(this@GameActivity, game.title, "${game.title} ran into an error and closed:\n$err",
+                        CrashReport.menuReport(this@GameActivity, game.title), trigger = "error") { finish() }
+                } else finish()
                 return
             }
+            checkStuck()
             window.decorView.postDelayed(this, 500)
         }
+    }
+
+    // The game's own error message, if it stopped because of one.
+    private fun gameError(): String? = runCatching {
+        val lines = File(filesDir, "engine-log.txt").readLines()
+        val i = lines.indexOfFirst { it.contains("[mkxp-z exception]") || it.contains("Game threw an exception") }
+        if (i < 0) null else lines.drop(i).filter { it.contains("[mkxp-z exception]") }.take(3)
+            .joinToString("\n") { it.substringAfter("[mkxp-z exception]").trim() }.ifBlank { "(no details)" }
+    }.getOrNull()
+
+    // A game that stops drawing for a long time (frozen, or stuck on a black
+    // screen) gets a window offering to send a report.
+    private var stuckFrames = -1L
+    private var stuckSince = 0L
+    private var stuckLimit = 30_000L
+    private var stuckAsked = false
+    private val playStart = System.currentTimeMillis()
+
+    private fun checkStuck() {
+        if (!attached || !started || stuckAsked) return
+        val now = System.currentTimeMillis()
+        val f = runCatching { com.swordfish.libretrodroid.LibretroDroid.frameCount() }.getOrDefault(-1L)
+        // Menus and other windows pause the game on purpose, so they don't count.
+        if (f != stuckFrames || !hasWindowFocus() || f <= 0) { stuckFrames = f; stuckSince = now; return }
+        if (now - stuckSince < stuckLimit) return
+        stuckAsked = true
+        android.util.Log.w("FanDex", "The game drew nothing for ${(now - stuckSince) / 1000} s")
+        AlertDialog.Builder(this)
+            .setTitle("${game.title} isn't responding")
+            .setMessage("The game hasn't drawn anything for ${(now - stuckSince) / 1000} seconds. Some games pause for a while when loading, so you can keep waiting.")
+            .setPositiveButton("Keep waiting") { _, _ -> stuckLimit += 60_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false }
+            .setNeutralButton("Send report") { _, _ ->
+                Reporter.ask(this, game.title, "${game.title} stopped responding.", CrashReport.menuReport(this, game.title), trigger = "stuck") {
+                    stuckLimit += 60_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false
+                }
+            }
+            .setNegativeButton("Quit") { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
     }
 
     private fun startGame(refresh: Float) {
@@ -222,6 +266,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     .setTitle("The game stopped")
                     .setMessage("${game.title} couldn't keep running.\n\n${err.message ?: err.javaClass.simpleName}")
                     .setPositiveButton("Back to My games") { _, _ -> finish() }
+                    .setNeutralButton("Send report") { _, _ ->
+                        Reporter.ask(this@GameActivity, game.title, "${game.title} couldn't keep running.", CrashReport.menuReport(this@GameActivity, game.title), trigger = "error") { finish() }
+                    }
                     .setCancelable(false).show()
             }
         }
@@ -253,6 +300,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             if (attached) session.detach()
             session.destroy()
             CrashReport.gameEnded(this)
+            // The library checks how fast it ran (see Reporter.afterGame).
+            prefs.edit().putString("pendingSpeedGame", game.title)
+                .putFloat("pendingSpeedMin", ((System.currentTimeMillis() - playStart) / 60000.0).toFloat()).apply()
         }
         ui.removeCallbacksAndMessages(null)
         android.view.Choreographer.getInstance().removeFrameCallback(pacer)
@@ -556,7 +606,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             "Controls and display…",
             "Restart game",
             "Quit to My games",
-            "Copy report for Claude",
+            "Send a report…",
             if (muted) "Turn sound on" else "Mute sound",
             "Performance mode: " + if (opt("perf", false)) "on" else "off",
             "Cheats…",
@@ -577,7 +627,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     4 -> { showOptions(); return@setItems }
                     5 -> { confirmRestart(); return@setItems }
                     6 -> { finish(); return@setItems }
-                    7 -> CrashReport.copyNow(this, game.title)
+                    7 -> {
+                        Reporter.ask(this, game.title, null, CrashReport.menuReport(this, game.title), extra = "Sent from the game menu") { if (started && !isFinishing) session.start() }
+                        return@setItems
+                    }
                     8 -> { muted = !muted; session.audioEnabled = !muted }
                     9 -> setPerformance(!opt("perf", false))
                     10 -> { showCheats(); return@setItems }
@@ -630,9 +683,11 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun showOptions() {
         val names = arrayOf("Button vibration", "Show time, battery and speed", "Floating stick instead of D-pad", "Diagonal movement (floating stick)", "Auto-fire button",
             "Stretch the picture to fill the screen", "Portrait mode (game on top, buttons below)", "Blurred game picture in the side bars", "Animated map tiles (turn off for less lag)",
-            "Map optimization (far-away characters wait; turn off if a game acts oddly)")
-        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn", "stretch", "portrait", "blurbg", "animTiles", "mapOpt")
-        val defs = booleanArrayOf(true, false, false, false, false, false, false, false, true, true)
+            "Map optimization (far-away characters wait; turn off if a game acts oddly)",
+            "Send a speed summary to the developer when a game runs slowly")
+        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn", "stretch", "portrait", "blurbg", "animTiles", "mapOpt", "speedShareOn")
+        val defs = booleanArrayOf(true, false, false, false, false, false, false, false, true, true, false)
+        setOpt("speedShareOn", prefs.getString("speedShare", "ask") == "yes")
         val checked = BooleanArray(keys.size) { opt(keys[it], defs[it]) }
         AlertDialog.Builder(this)
             .setTitle("Controls and display")
@@ -640,6 +695,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             .setPositiveButton("Done") { _, _ ->
                 val before = booleanArrayOf(opt("blurbg", false), opt("animTiles", true), opt("mapOpt", true))
                 keys.forEachIndexed { i, k -> setOpt(k, checked[i]) }
+                prefs.edit().putString("speedShare", if (opt("speedShareOn", false)) "yes" else if (prefs.getString("speedShare", "ask") == "ask") "ask" else "no").apply()
                 requestedOrientation = if (opt("portrait", false)) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                     else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 session.viewportAlignment = if (opt("portrait", false)) com.swordfish.libretrodroid.ViewportAlignment.TOP else com.swordfish.libretrodroid.ViewportAlignment.CENTER
