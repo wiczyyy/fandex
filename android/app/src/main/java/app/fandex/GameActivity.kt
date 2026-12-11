@@ -68,6 +68,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        watchUiThread()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -116,6 +117,26 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
             startGame(pickRefresh())
         }
+    }
+
+    // For the report: buttons reach the game through the app's main thread, so
+    // if that thread is busy (drawing the companion, say), the game gets the
+    // press late. Note every time it was busy for a quarter second or more.
+    private var uiStalls = 0
+    private fun watchUiThread() {
+        var last = 0L
+        val cb = object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(t: Long) {
+                if (last != 0L) {
+                    val ms = (t - last) / 1_000_000
+                    if (ms >= 250 && uiStalls++ < 40)
+                        android.util.Log.i("FanDex", "App busy for $ms ms (buttons wait meanwhile)")
+                }
+                last = t
+                if (!isFinishing) android.view.Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+        android.view.Choreographer.getInstance().postFrameCallback(cb)
     }
 
     private fun startGame(refresh: Float) {

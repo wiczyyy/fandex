@@ -238,6 +238,11 @@ module FanDex
     f[:ours] += (t1 - t0)
     f[:worst] = gap if gap > f[:worst]
     f[:slow] += 1 if gap > 0.05
+    if gap > 0.4
+      @slow_logs = (@slow_logs || 0) + 1
+      log(format("Slow frame: game stopped for %.1f s (last: %s)", gap, @last_work || "nothing noted")) if @slow_logs <= 40
+    end
+    @last_work = nil
     if now - f[:start] >= 20
       @tf_logs = (@tf_logs || 0) + 1
       if @tf_logs <= 15 || @tf_logs % 6 == 0
@@ -1581,6 +1586,7 @@ module FanDex
     end
     meta = "#{HTTP_DIR}/res-#{id}.json"
     started = Time.now
+    @last_work = "download #{url.to_s.split('/').last.to_s[0, 40]}"
     text = nil
     loop do
       text = shared_read(meta)
@@ -1595,7 +1601,7 @@ module FanDex
     end
     info = MiniJSON.parse(text)
     @http_logged = (@http_logged || 0) + 1
-    log("Download #{method} #{url.to_s[0, 90]} -> #{info['status']}") if @http_logged <= 25
+    log(format("Download %s %s -> %s (%.1f s)", method, url.to_s[0, 90], info['status'], Time.now - started)) if @http_logged <= 120
     data = shared_read("#{HTTP_DIR}/res-#{id}.bin", true) || ""
     [meta, "#{HTTP_DIR}/res-#{id}.bin"].each { |f| shared_delete(f) }
     http_answer(info["status"].to_i, data, info["headers"] || {})
