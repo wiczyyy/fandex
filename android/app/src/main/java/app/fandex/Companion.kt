@@ -182,7 +182,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                     if (j != null) {
                         val grid = loadGrid(j.optJSONObject("map"))
                         val party = j.optJSONArray("party") ?: JSONArray()
-                        for (i in 0 until party.length()) iconFor(party.optJSONObject(i)?.optJSONObject("icon"))
+                        for (i in 0 until party.length()) {
+                            iconFor(party.optJSONObject(i)?.optJSONObject("icon"))
+                            iconFor(party.optJSONObject(i)?.optJSONObject("sprite"))
+                        }
                         j.optJSONObject("battle")?.optJSONArray("foes")?.let { fs ->
                             for (k in 0 until fs.length()) iconFor(fs.optJSONObject(k)?.optJSONObject("sprite"))
                         }
@@ -672,8 +675,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             if (!big) setOnClickListener { open = i; buildParty(state?.optJSONArray("party") ?: JSONArray()) }
         }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val size = if (big) 56 else 44
-        row.addView(iconView(p.optJSONObject("icon"), size), LinearLayout.LayoutParams(dp(size), dp(size)).apply { marginEnd = dp(8) })
+        val size = if (big) 72 else 52
+        // The battle picture once it's ready; the party icon until then.
+        val pic = p.optJSONObject("sprite")?.takeIf { cachedIcon(it) != null } ?: p.optJSONObject("icon")
+        row.addView(iconView(pic, size), LinearLayout.LayoutParams(dp(size), dp(size)).apply { marginEnd = dp(8) })
         val mid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val name = p.optString("name").ifEmpty { p.optString("species") }

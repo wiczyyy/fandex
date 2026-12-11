@@ -1674,7 +1674,33 @@ module FanDex
       def party_state
         pl = player
         list = (pl && t { pl.party }) || []
-        list.compact.first(6).map { |pk| pokemon(pk) }
+        list.compact.first(6).map do |pk|
+          h = pokemon(pk)
+          h["sprite"] = party_sprite(pk) unless h["egg"]
+          h
+        end
+      end
+
+      # The Pokémon's battle picture, made by the game's own sprite loader (so
+      # fusions and custom sprites look as they do in battle). Copied out once
+      # per look, a few rows a frame.
+      def party_sprite(pk)
+        sp = t { pk.species }
+        key = "front_#{sp.to_s.gsub(/[^A-Za-z0-9_]/, '_')}_#{t { pk.form } || 0}_#{t { pk.gender } || 0}_#{(t { pk.shiny? } || t { pk.isShiny? }) ? 1 : 0}"
+        key += "_#{t { pk.head_id } || ''}_#{t { pk.body_id } || ''}" if pk.respond_to?(:head_id)
+        out = "icons/#{key[0, 90]}.raw"
+        @sprite_cache ||= {}
+        return @sprite_cache[out] if @sprite_cache.key?(out)
+        unless t { File.file?("#{DIR}/#{out}") }
+          anim = t { ::GameData::Species.sprite_bitmap_from_pokemon(pk) } || t { pbLoadPokemonBitmap(pk) }
+          bmp = anim && (t { anim.bitmap } || (anim.is_a?(::Bitmap) ? anim : nil))
+          return (@sprite_cache[out] = nil) unless bmp
+          @icon_queue ||= []
+          @icon_queue << [bmp, out, false, nil, anim] unless @icon_queue.any? { |q| q[1] == out }
+        end
+        @sprite_cache[out] = { "raw" => out, "whole" => true }
+      rescue StandardError
+        nil
       end
 
       def name_of(kind, x)
@@ -1779,7 +1805,7 @@ module FanDex
       def export_icon
         return if @icon_queue.nil? || @icon_queue.empty?
         job = @icon_queue.first
-        path, out, whole, rect = job
+        path, out, whole, rect, owner = job
         unless @exporting && @exporting[:out] == out
           given = path.is_a?(::Bitmap)
           bmp = given ? path : t { ::Bitmap.new(path) }
@@ -1797,20 +1823,26 @@ module FanDex
             w = [rect.width.to_i, bmp.width - x0].min
             h = [rect.height.to_i, bmp.height - y0].min
           end
-          @exporting = { :out => out, :bmp => bmp, :w => w, :h => h, :y => 0, :bytes => [], :x0 => x0, :y0 => y0, :given => given }
+          # Big pictures (some games draw battlers at 3x) are copied at about
+          # 96 pixels across, which is plenty for the companion.
+          step = owner ? [(w / 96.0).floor, 1].max : 1
+          @exporting = { :out => out, :bmp => bmp, :w => w / step, :h => h / step, :step => step, :y => 0, :bytes => [],
+                         :x0 => x0, :y0 => y0, :given => given, :owner => owner }
         end
         e = @exporting
         rows = [[4096 / [e[:w], 1].max, 1].max, e[:h] - e[:y]].min
         rows.times do
           y = e[:y]
           e[:w].times do |x|
-            c = e[:bmp].get_pixel(e[:x0] + x, e[:y0] + y)
+            st = e[:step] || 1
+            c = e[:bmp].get_pixel(e[:x0] + x * st, e[:y0] + y * st)
             e[:bytes] << c.red.to_i << c.green.to_i << c.blue.to_i << c.alpha.to_i
           end
           e[:y] += 1
         end
         return if e[:y] < e[:h]
         t { e[:bmp].dispose } unless e[:given]
+        t { e[:owner].dispose } if e[:owner]
         Dir.mkdir("#{DIR}/icons") unless File.directory?("#{DIR}/icons")
         File.open("#{DIR}/#{out}.tmp", "wb") { |f| f.write("FDXI" + [e[:w], e[:h]].pack("NN") + e[:bytes].pack("C*")) }
         File.rename("#{DIR}/#{out}.tmp", "#{DIR}/#{out}")
