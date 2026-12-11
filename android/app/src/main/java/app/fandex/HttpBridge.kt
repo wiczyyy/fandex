@@ -17,6 +17,7 @@ class HttpBridge(gameDir: File, private val savesDir: File) {
     private fun dirs(): List<File> = listOf(dir) + GameFolders.writeDirs(savesDir).map { File(it, "fandex-http").apply { mkdirs() } }
     private val pool = Executors.newFixedThreadPool(4)
     private val taken = HashSet<String>()
+    private var logged = 0
     @Volatile private var running = false
 
     fun start() {
@@ -28,10 +29,18 @@ class HttpBridge(gameDir: File, private val savesDir: File) {
         if (!dir.isDirectory) return
         running = true
         Thread({
+            var n = 0L
             while (running) {
-                for (d in dirs()) d.listFiles { f -> f.name.startsWith("req-") && f.name.endsWith(".json") }?.forEach { f ->
-                    if (taken.add(f.absolutePath)) pool.execute { handle(f) }
-                }
+                runCatching {
+                    val ds = dirs()
+                    if (n++ % 2000 == 0L) android.util.Log.i("FanDex", "Downloads: watching " + ds.joinToString { it.absolutePath.substringAfter("files/") + "(" + (it.list()?.size ?: -1) + ")" })
+                    for (d in ds) d.listFiles { f -> f.name.startsWith("req-") && f.name.endsWith(".json") }?.forEach { f ->
+                        if (taken.add(f.absolutePath)) {
+                            if (logged++ < 20) android.util.Log.i("FanDex", "Download request " + f.name + " in " + d.absolutePath.substringAfter("files/"))
+                            pool.execute { handle(f) }
+                        }
+                    }
+                }.onFailure { android.util.Log.w("FanDex", "Downloads: " + it) }
                 Thread.sleep(15)
             }
         }, "fandex-http").apply { isDaemon = true }.start()
@@ -86,6 +95,7 @@ class HttpBridge(gameDir: File, private val savesDir: File) {
             val tmp = File(dir, "res-$id.json.tmp")
             tmp.writeText(JSONObject().put("status", status).put("headers", headers).toString())
             tmp.renameTo(File(dir, "res-$id.json"))
+            android.util.Log.i("FanDex", "Download answered $id: $status, ${body.size} bytes")
         }
     }
 }

@@ -1347,7 +1347,7 @@ module FanDex
     false
   end
 
-  def self.http(method, url, body = nil, content_type = nil, timeout = 30)
+  def self.http(method, url, body = nil, content_type = nil, timeout = 12)
     return http_answer(0) unless http_online?
     @http_n = (@http_n || 0) + 1
     id = "#{Time.now.to_i}-#{@http_n}"
@@ -1356,6 +1356,9 @@ module FanDex
     File.open("#{HTTP_DIR}/req-#{id}.body", "wb") { |f| f.write(body.to_s) } if body
     File.open("#{HTTP_DIR}/req-#{id}.tmp", "wb") { |f| f.write(MiniJSON.write(req)) }
     File.rename("#{HTTP_DIR}/req-#{id}.tmp", "#{HTTP_DIR}/req-#{id}.json")
+    if (@http_n || 0) <= 2
+      log("Download note req-#{id}.json written: #{File.exist?("#{HTTP_DIR}/req-#{id}.json")}, folder has #{(Dir.entries(HTTP_DIR).size rescue -1)} entries")
+    end
     meta = "#{HTTP_DIR}/res-#{id}.json"
     started = Time.now
     until File.exist?(meta)
