@@ -27,6 +27,7 @@ type MyGame = {
   scan?: ScanResult; // keys found in the game's scripts
   cfgv?: number; // settings-file fixes applied to the stored package
   compatFlipped?: boolean; // old-Ruby mode was switched automatically after a start-up crash
+  modernForced?: boolean; // old-Ruby mode was switched off because the game is made for this engine
 };
 
 // Games hosted by FanDex with their developer's permission (public/instant.json).
@@ -531,7 +532,30 @@ const addLog = (line: string) => {
   // the mode is probably wrong for it. Switch it once and restart.
   if (/Syntax transform: Compatibility mode/.test(line)) startMode = "compat";
   else if (/Syntax transform:/.test(line)) startMode = "plain";
-  if (/designed for mkxp-z version/.test(line)) madeForEngine = true;
+  if (/designed for mkxp-z version/.test(line)) {
+    madeForEngine = true;
+    // A game made for this engine needs modern Ruby: if it was started in
+    // old-Ruby mode, switch that off once and restart straight away (Pokemon
+    // Miragea's Traveler stopped while loading its scripts otherwise).
+    if (startMode === "compat" && current && !current.modernForced) {
+      const g = current;
+      g.modernForced = true;
+      g.compatFlipped = true;
+      save(games);
+      sessionStorage.setItem("fandex-autoplay", g.id);
+      void (async () => {
+        try {
+          const fh = await (await opfsDir("games")).getFileHandle(g.id + ".mkxpz");
+          const ok = await fixPackageConfig(fh, (c) => { if (c.syntaxTransform === 0) return false; c.syntaxTransform = 0; return true; });
+          addLog(`settings: game made for this engine; old-Ruby compatibility off, restarting (${ok ? "saved" : "not saved"})`);
+          if (ok) setTimeout(() => (location.href = "./play.html"), 600);
+          else sessionStorage.removeItem("fandex-autoplay");
+        } catch (e) {
+          addLog("settings: could not switch old-Ruby mode (" + String(e) + ")");
+        }
+      })();
+    }
+  }
   if (/\[FanDex\] size /.test(line)) firstFrame = true;
   if (/Game threw an exception; terminating/.test(line) && !firstFrame && startMode && current && !current.compatFlipped) {
     const g = current;
