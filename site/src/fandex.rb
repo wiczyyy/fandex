@@ -1774,6 +1774,7 @@ module FanDex
         took = Time.now - now
         @part_at[part] = now
         (@last_part ||= {})[part] = r
+        @slow_parts.delete(part) if took <= 0.04
         if took > 0.04
           @slow_parts[part] = took > 0.15 ? 60 : 15
           @slow_logged = (@slow_logged || 0) + 1
@@ -1954,9 +1955,15 @@ module FanDex
       def party_state
         pl = player
         list = (pl && t { pl.party }) || []
+        @party_cache ||= {}
         list.compact.first(6).map do |pk|
+          sig = [pk.object_id, t { pk.species }, t { pk.level }, t { pk.hp }, t { pk.exp }, t { pk.status },
+                 t { pk.item }, t { pk.moves.map { |m| [t { m.id }, t { m.pp }] } }, t { pk.name }, t { pk.form }]
+          c = @party_cache[pk.object_id]
+          next c[1] if c && c[0] == sig && !(c[1]["sprite"].nil? && !c[1]["egg"] && !@slow_loader)
           h = pokemon(pk)
           h["sprite"] = party_sprite(pk) unless h["egg"]
+          @party_cache[pk.object_id] = [sig, h]
           h
         end
       end
@@ -1970,10 +1977,12 @@ module FanDex
       def sweep_sprites
         return if @sprites_swept
         @sprites_swept = true
+        fresh = !(::File.file?("#{DIR}/icons/sprites-v2") rescue false)
         (::Dir.entries("#{DIR}/icons") rescue []).each do |f|
-          next unless f.start_with?("front_", "battle_")
+          next unless f.start_with?("battle_") || (fresh && f.start_with?("front_"))
           (::File.delete("#{DIR}/icons/#{f}") rescue nil)
         end
+        (::File.open("#{DIR}/icons/sprites-v2", "wb") { |x| x.write("1") } rescue nil) if fresh
       end
 
       def party_sprite(pk)
@@ -1985,7 +1994,15 @@ module FanDex
         @sprite_cache ||= {}
         return @sprite_cache[out] if @sprite_cache.key?(out)
         unless t { File.file?("#{DIR}/#{out}") }
+          return nil if @slow_loader
+          started = Time.now
           anim = t { ::GameData::Species.sprite_bitmap_from_pokemon(pk) } || t { pbLoadPokemonBitmap(pk) }
+          if Time.now - started > 0.4
+            # This game's own sprite loader is slow (it may build or download
+            # the picture): don't hold the game up for the companion again.
+            @slow_loader = true
+            FanDex.log(format("Companion: party picture took %.1f s, using small icons instead", Time.now - started))
+          end
           bmp = anim && (t { anim.bitmap } || (anim.is_a?(::Bitmap) ? anim : nil))
           return (@sprite_cache[out] = nil) unless bmp
           @icon_queue ||= []
@@ -2156,6 +2173,23 @@ module FanDex
 
       # -- Battles ------------------------------------------------------------
       # Remember the battle while it runs (pbStartBattle runs the whole battle).
+      def battles_done
+        @battles_done ||= 0
+      end
+
+      attr_writer :battles_done
+
+      # Pokédex counts: Infinite Fusion's Pokédex is huge, so counting it
+      # takes long. They only change in battles, so count again only after a
+      # battle or on a new map.
+      def dex_counts(pl)
+        sig = [t { $game_map.map_id }, battles_done]
+        return @dex_counts[1] if @dex_counts && @dex_counts[0] == sig
+        seen, owned = dex_counts(pl)
+        @dex_counts = [sig, [seen, owned]]
+        [seen, owned]
+      end
+
       def hook_battle
         return if @battle_hooked
         @battle_tries = (@battle_tries || 0) + 1
@@ -2173,6 +2207,7 @@ module FanDex
               fandex_companion_start(*a, &b)
             ensure
               FanDex::Companion.battle = nil
+              FanDex::Companion.battles_done += 1
             end
           end
         end
@@ -2379,7 +2414,7 @@ module FanDex
       def wild_state
         id = $game_map.map_id
         pl = player
-        key = [id, t { pl.pokedex.owned_count } || t { pl.pokedexOwned }, t { pl.pokedex.seen_count } || t { pl.pokedexSeen }]
+        key = [id] + dex_counts(pl)
         return @wild[1] if @wild && @wild[0] == key
         out = []
         version = t { $PokemonGlobal.encounter_version } || 0
