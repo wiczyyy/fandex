@@ -1419,6 +1419,8 @@ module FanDex
       end
 
       def put(name, text)
+        (Dir.mkdir(DIR) rescue nil) unless @made_dir
+        @made_dir = true
         File.open("#{DIR}/#{name}.tmp", "wb") { |f| f.write(text) }
         File.rename("#{DIR}/#{name}.tmp", "#{DIR}/#{name}")
       end
@@ -1458,7 +1460,6 @@ module FanDex
 
       # One letter per tile: # wall, . floor, g grass, w water, l ledge.
       def write_grid(id)
-        @grid_id = id
         m = $game_map
         data = m.data
         pass = t { m.passages } || t { m.instance_variable_get(:@passages) }
@@ -1492,6 +1493,7 @@ module FanDex
           rows << row
         end
         put("map-#{id}.txt", rows.join("\n"))
+        @grid_id = id
       end
 
       def terrain_kind(tag)
@@ -1687,7 +1689,6 @@ module FanDex
       # The game's own type chart, written once: how much each type hits each.
       def write_types
         return if @types_written
-        @types_written = true
         ids = []
         if defined?(::GameData::Type)
           t { ::GameData::Type.each { |ty| ids << ty.id unless t { ty.pseudo_type } } }
@@ -1700,6 +1701,7 @@ module FanDex
         base = 1.0 if base <= 0
         chart = ids.map { |a| ids.map { |d| (eff(a, d).to_f / base).round(2) } }
         put("types.json", MiniJSON.write({ "names" => ids.map { |i| name_of("Type", i) }, "chart" => chart }))
+        @types_written = true
       rescue StandardError
         nil
       end

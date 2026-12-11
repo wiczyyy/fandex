@@ -52,8 +52,15 @@ object CompanionColors {
 }
 
 @SuppressLint("ViewConstructor")
-class CompanionPanel(ctx: Context, private val gameDir: File) : FrameLayout(ctx) {
-    private val dir = File(gameDir, "fandex-companion")
+class CompanionPanel(ctx: Context, private val gameDir: File, private val savesDir: File) : FrameLayout(ctx) {
+    // The game script writes here. The engine routes the game's writes into its
+    // save folder, so use whichever copy is newest.
+    @Volatile private var dir = File(gameDir, "fandex-companion")
+    private fun findDir(): File {
+        val all = listOf(File(gameDir, "fandex-companion")) +
+            GameFolders.writeDirs(savesDir).map { File(it, "fandex-companion").apply { File(this, "icons").mkdirs() } }
+        return all.maxByOrNull { File(it, "state.json").lastModified() } ?: dir
+    }
     private val ui = Handler(Looper.getMainLooper())
     private var running = false
     private var lastState = ""
@@ -163,7 +170,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File) : FrameLayout(ctx)
         super.onAttachedToWindow()
         running = true
         Thread({
+            var n = 0
             while (running) {
+                if (n++ % 8 == 0) dir = findDir()
                 val s = runCatching { File(dir, "state.json").readText() }.getOrNull()
                 if (s != null && s != lastState) {
                     lastState = s

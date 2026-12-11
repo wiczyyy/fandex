@@ -9,8 +9,12 @@ import java.util.concurrent.Executors
 // Downloads for games (mkxp-z's HTTPLite). The game's engine can't reach the
 // internet, so FanDex's game script leaves request notes in the game's
 // "fandex-http" folder; this downloads each one and leaves the answer there.
-class HttpBridge(gameDir: File) {
+class HttpBridge(gameDir: File, private val savesDir: File) {
     private val dir = File(gameDir, "fandex-http")
+
+    // The game engine writes into its save folder, not the game's own folder
+    // (saves/<game>/mkxp-z/Saves/<title>/...), so look in both.
+    private fun dirs(): List<File> = listOf(dir) + GameFolders.writeDirs(savesDir).map { File(it, "fandex-http").apply { mkdirs() } }
     private val pool = Executors.newFixedThreadPool(4)
     private val taken = HashSet<String>()
     @Volatile private var running = false
@@ -25,8 +29,8 @@ class HttpBridge(gameDir: File) {
         running = true
         Thread({
             while (running) {
-                dir.listFiles { f -> f.name.startsWith("req-") && f.name.endsWith(".json") }?.forEach { f ->
-                    if (taken.add(f.name)) pool.execute { handle(f) }
+                for (d in dirs()) d.listFiles { f -> f.name.startsWith("req-") && f.name.endsWith(".json") }?.forEach { f ->
+                    if (taken.add(f.absolutePath)) pool.execute { handle(f) }
                 }
                 Thread.sleep(15)
             }
@@ -39,6 +43,7 @@ class HttpBridge(gameDir: File) {
     }
 
     private fun handle(note: File) {
+        val dir = note.parentFile ?: return
         var id = note.name.removePrefix("req-").removeSuffix(".json")
         var status = 0
         var body = ByteArray(0)
@@ -83,4 +88,11 @@ class HttpBridge(gameDir: File) {
             tmp.renameTo(File(dir, "res-$id.json"))
         }
     }
+}
+
+// Where the game engine writes: each game gets its own folder under its save
+// folder, named after the game's title.
+object GameFolders {
+    fun writeDirs(savesDir: File): List<File> =
+        File(savesDir, "mkxp-z/Saves").listFiles { f -> f.isDirectory }?.toList() ?: emptyList()
 }

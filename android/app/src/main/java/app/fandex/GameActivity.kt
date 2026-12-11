@@ -99,13 +99,17 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 Setup.prepare(this@GameActivity, game.screen, still = !opt("animTiles", true))
-                http = HttpBridge(File(game.dir)).also { it.start() }
+                http = HttpBridge(File(game.dir), Setup.savesDir(this@GameActivity, game)).also { it.start() }
                 // The companion panel's folder: the game script writes there only if it exists.
                 runCatching {
                     val c = File(game.dir, "fandex-companion")
                     c.mkdirs()
                     c.listFiles()?.forEach { if (it.isFile && !it.name.startsWith(".")) it.delete() }
                     File(c, ".nomedia").createNewFile()
+                    // The engine writes into its save folder: clear last time's there too.
+                    GameFolders.writeDirs(Setup.savesDir(this@GameActivity, game)).forEach { w ->
+                        File(w, "fandex-companion").listFiles()?.forEach { if (it.isFile && it.name.endsWith(".json")) it.delete() }
+                    }
                 }
                 Setup.fastStart(File(game.dir))
                 Setup.rubyMode(File(game.dir), filesDir)
@@ -179,6 +183,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
         }
         addToolbar()
+        // Two screens: the companion opens on the other one by itself.
+        if (opt("companionSecond", true) && secondDisplay() != null) { showOnSecondScreen(); paintToolbar() }
         ui.post(infoTick)
         (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(this, null)
         updatePad()
@@ -198,6 +204,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     override fun onDestroy() {
+        runCatching { second?.dismiss() }; second = null
         if (created) {
             (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(this)
             if (attached) session.detach()
@@ -342,7 +349,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
         }
         lit("keys", keyboard != null)
-        lit("dex", companion != null)
+        lit("dex", companion != null || second != null)
         lit("fast", speed != 1f)
         lit("pad", pad != null)
         lit("edit", editing)
@@ -352,14 +359,49 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     // ---- Companion panel (live map and party) ----
 
+    // ---- Second screen (AYN Thor and other dual-screen devices) ----
+
+    private var second: android.app.Presentation? = null
+
+    private fun secondDisplay(): android.view.Display? {
+        val dm = getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+        @Suppress("DEPRECATION") val mine = windowManager.defaultDisplay.displayId
+        return dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull { it.displayId != mine }
+            ?: dm.displays.firstOrNull { it.displayId != mine && it.state != android.view.Display.STATE_OFF }
+    }
+
+    // The companion fills the other screen. It never takes the controller: the
+    // game keeps the buttons, the companion only takes taps.
+    private fun showOnSecondScreen(): Boolean {
+        val d = secondDisplay() ?: return false
+        return runCatching {
+            val pres = object : android.app.Presentation(this, d) {
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    val holder = FrameLayout(context).apply { setBackgroundColor(Color.rgb(0x0F, 0x0E, 0x13)) }
+                    val m = (8 * context.resources.displayMetrics.density).toInt()
+                    holder.addView(CompanionPanel(context, File(game.dir), Setup.savesDir(this@GameActivity, game)),
+                        FrameLayout.LayoutParams(-1, -1).apply { setMargins(m, m, m, m) })
+                    setContentView(holder)
+                }
+            }
+            pres.show()
+            second = pres
+            true
+        }.getOrElse { false }
+    }
+
     private fun toggleCompanion() {
+        second?.let { runCatching { it.dismiss() }; second = null; setOpt("companionSecond", false); paintToolbar(); return }
+        if (companion == null && secondDisplay() != null && showOnSecondScreen()) { setOpt("companionSecond", true); paintToolbar(); return }
         val c = companion
         if (c != null) {
             c.animate().translationX(c.width.toFloat() + dp(80)).alpha(0f).setDuration(180)
                 .withEndAction { frame.removeView(c) }.start()
             companion = null
         } else {
-            val p = CompanionPanel(this, File(game.dir))
+            val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game))
             val dm = resources.displayMetrics
             val portrait = dm.heightPixels > dm.widthPixels
             val lp = if (portrait)
