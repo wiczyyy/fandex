@@ -1498,6 +1498,7 @@ module FanDex
       def tick
         return unless on?
         @frame = (@frame || 0) + 1
+        battle_command
         export_icon
         return unless @frame % 20 == 0
         return unless defined?(::Game_Map) && $game_map && $game_player
@@ -1941,6 +1942,69 @@ module FanDex
         { "raw" => out, "whole" => true }
       rescue StandardError
         nil
+      end
+
+      # Touch battle: the companion leaves a note ("use move 2", "bag", "run")
+      # and the game picks it as if the cursor moved there and A was pressed.
+      attr_accessor :press_use
+
+      def battle_command
+        if @battle && @frame % 4 == 0 && @pending.nil?
+          f = "#{DIR}/cmd.json"
+          if File.exist?(f)
+            @pending = (MiniJSON.parse(File.read(f)) rescue nil)
+            (File.delete(f) rescue nil)
+            @pending_since = @frame
+            hook_use_button
+          end
+        end
+        return unless @pending
+        if @battle.nil? || @frame - @pending_since > 600
+          @pending = nil
+          return
+        end
+        sc = t { @battle.scene }
+        sprites = sc && t { sc.instance_variable_get(:@sprites) }
+        return unless sprites
+        act = @pending["act"].to_s
+        fight = sprites["fightWindow"]
+        cmd = sprites["commandWindow"]
+        if fight && t { fight.visible } && act == "move"
+          t { fight.index = @pending["index"].to_i }
+          @press_use = true
+          @pending = nil
+        elsif cmd && t { cmd.visible }
+          target = { "move" => 0, "bag" => 1, "party" => 2, "run" => 3 }[act]
+          return (@pending = nil) unless target
+          t { cmd.index = target }
+          @press_use = true
+          @pending = nil unless act == "move"
+        end
+      rescue StandardError
+        @pending = nil
+      end
+
+      def hook_use_button
+        return if @use_hooked
+        @use_hooked = true
+        use = defined?(::Input::USE) ? ::Input::USE : ::Input::C
+        @use_button = use
+        class << ::Input
+          alias_method :fandex_touch_trigger?, :trigger?
+          def trigger?(button)
+            if FanDex::Companion.press_use && button == FanDex::Companion.use_button
+              FanDex::Companion.press_use = false
+              return true
+            end
+            fandex_touch_trigger?(button)
+          end
+        end
+      rescue StandardError
+        nil
+      end
+
+      def use_button
+        @use_button
       end
 
       def status_name(st)

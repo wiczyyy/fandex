@@ -277,6 +277,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         if (battleNow != inBattle) {
             inBattle = battleNow
             buildTabs()
+            if (battleNow) battleView = "moves"
             if (battleNow && tab != "battle") { tabBeforeBattle = tab; showTab("battle"); return }
             if (!battleNow) { val back = tabBeforeBattle ?: "home"; tabBeforeBattle = null; showTab(if (tab == "battle") back else tab); return }
         }
@@ -374,8 +375,131 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
 
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
 
+    // ---- Touch battle: Moves | Info ----
+    private var battleView = "moves"
+
     private fun buildBattle(b: JSONObject?) {
         if (b == null) { otherList.addView(text("No battle right now. This tab opens by itself when one starts.", 13f, CompanionColors.SOFT)); return }
+        // The switch between the touch buttons and the foe's details
+        val sw = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(Color.rgb(0x12, 0x10, 0x16), 11)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
+        for ((id, label) in listOf("moves" to "Moves", "info" to "Info")) {
+            val on = battleView == id
+            sw.addView(text(label, 13f, if (on) Color.WHITE else CompanionColors.SOFT, bold = true).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6))
+                background = if (on) rounded(Color.rgb(0x2A, 0x26, 0x31), 9) else null
+                setOnClickListener { battleView = id; otherKey = ""; render() }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        otherList.addView(sw, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        if (battleView == "moves") buildBattleMoves(b) else buildBattleInfo(b)
+    }
+
+    private fun sendBattle(act: String, index: Int = 0) {
+        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        Thread {
+            runCatching {
+                val tmp = File(dir, "cmd.json.tmp")
+                tmp.writeText(JSONObject().put("act", act).put("index", index).put("at", System.currentTimeMillis()).toString())
+                tmp.renameTo(File(dir, "cmd.json"))
+            }
+        }.start()
+    }
+
+    private fun buildBattleMoves(b: JSONObject) {
+        val foes = b.optJSONArray("foes") ?: JSONArray()
+        val first = foes.optJSONObject(0)
+        val ft = strings(first?.optJSONArray("types"))
+        for (f in 0 until foes.length()) {
+            val foe = foes.optJSONObject(f) ?: continue
+            val t = strings(foe.optJSONArray("types"))
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = tint(t.firstOrNull(), t.getOrNull(1)); setPadding(dp(7), dp(7), dp(9), dp(7))
+                setOnClickListener { battleView = "info"; otherKey = ""; render() }
+            }
+            card.addView(iconView(foe.optJSONObject("sprite"), 56), LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(8) })
+            val side = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            head.addView(text(foe.optString("name"), 14f, CompanionColors.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            head.addView(text("Lv ${foe.optInt("level")}", 12f, Color.rgb(0xC9, 0xC3, 0xD4)))
+            side.addView(head)
+            val fr = foe.optInt("hp").toFloat() / maxOf(1, foe.optInt("max"))
+            side.addView(HpBarView(context, fr, hpColor(fr)), LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(4) })
+            side.addView(text("Tap for info  ›", 11f, Color.rgb(0xC9, 0xC3, 0xD4)).apply { setPadding(0, dp(4), 0, 0) })
+            card.addView(side, LinearLayout.LayoutParams(0, -2, 1f))
+            otherList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        // Your moves: glass buttons in the move's type colour; tap to use
+        val moves = b.optJSONObject("mine")?.optJSONArray("moves") ?: JSONArray()
+        var i = 0
+        while (i < moves.length()) {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for (k in 0..1) {
+                val mv = moves.optJSONObject(i + k)
+                val lp = LinearLayout.LayoutParams(0, -2, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
+                if (mv == null) { row.addView(View(context), lp); continue }
+                row.addView(moveButton(mv, i + k, ft), lp)
+            }
+            otherList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            i += 2
+        }
+        // Bag, Pokémon and Run in one bar
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(Color.rgb(0x1C, 0x1A, 0x22), 12, CompanionColors.LINE)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        for ((act, label, icon) in listOf(Triple("bag", "Bag", R.drawable.tab_bag), Triple("party", "Pokémon", R.drawable.tab_party), Triple("run", "Run", R.drawable.act_run))) {
+            val col = if (act == "run") Color.rgb(0xFF, 0x8A, 0x9A) else Color.rgb(0xC9, 0xC3, 0xD4)
+            val cell = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                setPadding(0, dp(9), 0, dp(9))
+                background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, rounded(Color.WHITE, 9))
+                setOnClickListener { sendBattle(act) }
+            }
+            cell.addView(ImageView(context).apply { setImageResource(icon); setColorFilter(col) }, LinearLayout.LayoutParams(dp(18), dp(18)))
+            cell.addView(text(label, 13f, col, bold = true).apply { setPadding(dp(6), 0, 0, 0) })
+            bar.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        otherList.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+    }
+
+    private fun moveButton(mv: JSONObject, index: Int, foeTypes: List<String>): View {
+        val type = mv.optString("type")
+        val c = CompanionColors.type(type)
+        val box = FrameLayout(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
+                Color.argb(120, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(150, 0x1F, 0x1C, 0x25))).apply {
+                cornerRadius = dp(13).toFloat(); setStroke(dp(1), Color.argb(36, 255, 255, 255))
+            }
+            foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(70, 255, 255, 255)), null, rounded(Color.WHITE, 13))
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            setOnClickListener { sendBattle("move", index) }
+        }
+        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(text(mv.optString("name"), 14f, Color.WHITE, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, 0, dp(34), 0) })
+        val cat = when (mv.optString("cat")) { "physical" -> "Physical"; "special" -> "Special"; "status" -> "Status"; else -> "" }
+        val power = mv.optInt("power", 0)
+        val line1 = listOfNotNull(type.takeIf { it.isNotEmpty() && it != "null" }, cat.takeIf { it.isNotEmpty() }, if (power > 1) "$power" else null).joinToString(" · ")
+        col.addView(text(line1, 11f, Color.argb(200, 0xF1, 0xEF, 0xF5)).apply { setPadding(0, dp(2), 0, 0) })
+        if (!mv.isNull("pp")) {
+            val pp = mv.optInt("pp"); val mx = maxOf(1, mv.optInt("max"))
+            col.addView(text("$pp/$mx PP", 11f, if (pp == 0) Color.rgb(0xFF, 0x6B, 0x7F) else if (pp * 4 <= mx) Color.rgb(0xE8, 0xB3, 0x3A) else Color.argb(200, 0xF1, 0xEF, 0xF5), bold = pp * 4 <= mx))
+        }
+        box.addView(col)
+        if (mv.optString("cat") != "status") hit(type, foeTypes)?.let { m ->
+            val (label, color) = multLabel(m)
+            box.addView(chip(label, color, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE),
+                FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        }
+        return box
+    }
+
+    private fun buildBattleInfo(b: JSONObject) {
         val mine = b.optJSONObject("mine")
         val moves = mine?.optJSONArray("moves") ?: JSONArray()
         val foes = b.optJSONArray("foes") ?: JSONArray()
