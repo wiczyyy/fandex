@@ -1012,6 +1012,21 @@ module FanDex
         def exist?(p) fandex_raw_exist?(FanDex::Paths.fix(p)) end
         def file?(p) fandex_raw_file?(FanDex::Paths.fix(p)) end
       end
+      # Opening and reading files use the same lookup, so a file the game was
+      # told exists can also be opened.
+      class << ::File
+        %w[read binread readlines size size? foreach].each do |m|
+          next unless method_defined?(m)
+          alias_method :"fandex_raw_#{m}", m
+          define_method(m) { |p, *a, **k, &b| send(:"fandex_raw_#{m}", p.is_a?(String) ? FanDex::Paths.fix(p) : p, *a, **k, &b) }
+        end
+      end
+      ::File.class_eval do
+        alias_method :fandex_raw_initialize, :initialize
+        def initialize(p, *a, **k, &b)
+          fandex_raw_initialize(p.is_a?(String) ? FanDex::Paths.fix(p) : p, *a, **k, &b)
+        end
+      end
       class << ::FileTest
         alias_method :fandex_raw_exist?, :exist?
         alias_method :fandex_raw_file?, :file?
