@@ -1825,6 +1825,7 @@ module FanDex
       end
 
       def tick
+        return if @broken
         return unless on?
         @frame = (@frame || 0) + 1
         battle_command
@@ -1851,6 +1852,10 @@ module FanDex
           @warned = true
           FanDex.log("Companion: #{e.class}: #{e.message.to_s[0, 120]}")
         end
+      rescue SystemStackError, NoMemoryError => e
+        # A companion fault must never stop the game: switch the companion off.
+        @broken = true
+        FanDex.log("Companion switched off for this session: #{e.class}")
       end
 
       # Each part of the companion's picture of the game is timed (real time).
@@ -2278,7 +2283,8 @@ module FanDex
       def dex_counts(pl)
         sig = [t { $game_map.map_id }, battles_done]
         return @dex_counts[1] if @dex_counts && @dex_counts[0] == sig
-        seen, owned = dex_counts(pl)
+        seen = t { pl.pokedex.seen_count } || t { pl.pokedexSeen } || 0
+        owned = t { pl.pokedex.owned_count } || t { pl.pokedexOwned } || 0
         @dex_counts = [sig, [seen, owned]]
         [seen, owned]
       end
@@ -2593,8 +2599,7 @@ module FanDex
       def dex_state
         pl = player
         return nil unless pl
-        seen = t { pl.pokedex.seen_count } || t { pl.pokedexSeen } || 0
-        owned = t { pl.pokedex.owned_count } || t { pl.pokedexOwned } || 0
+        seen, owned = dex_counts(pl)
         key = [seen, owned]
         if @dex.nil? || @dex[0] != key
           list = []
