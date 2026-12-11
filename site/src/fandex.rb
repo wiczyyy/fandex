@@ -1638,6 +1638,25 @@ unless ::HTTPLite.const_defined?(:JSON, false)
   end
 end
 
+# Some games create a new Win32API object every frame (Pokemon Infinity asks
+# for the battery level twice a frame), and the engine notes each unknown call
+# in the log: thousands of lines that slow the game and bury the report.
+# Note each one a few times only.
+if defined?(::System) && ::System.respond_to?(:puts)
+  class << ::System
+    alias_method :fandex_quiet_puts, :puts
+    def puts(*a)
+      msg = a.first.to_s
+      if msg.start_with?("[Win32API]")
+        @fandex_seen ||= Hash.new(0)
+        key = msg[0, 60]
+        return nil if (@fandex_seen[key] += 1) > 3
+      end
+      fandex_quiet_puts(*a)
+    end
+  end
+end
+
 # Games made for newer mkxp-z call MiniFFI (its name for Win32API).
 if defined?(::Win32API) && !defined?(::MiniFFI)
   MiniFFI = ::Win32API
