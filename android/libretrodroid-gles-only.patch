@@ -124,7 +124,7 @@ index b0cb5ed..a8e6e44 100644
  };
  
 diff --git a/libretrodroid/src/main/cpp/environment.cpp b/libretrodroid/src/main/cpp/environment.cpp
-index c904491..3090c0d 100644
+index c904491..4d49356 100644
 --- a/libretrodroid/src/main/cpp/environment.cpp
 +++ b/libretrodroid/src/main/cpp/environment.cpp
 @@ -148,6 +148,17 @@ bool Environment::environment_handle_set_controller_info(const struct retro_cont
@@ -244,11 +244,53 @@ index c904491..3090c0d 100644
          case RETRO_ENVIRONMENT_GET_VARIABLE:
              LOGD("Called RETRO_ENVIRONMENT_GET_VARIABLE");
              return environment_handle_get_variable(static_cast<struct retro_variable*>(data));
+@@ -327,6 +406,13 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
+             LOGD("Called RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE");
+             return false;
+ 
++        case RETRO_ENVIRONMENT_GET_TARGET_REFRESH_RATE:
++            // FanDex: lets mkxp-z run its clock at the screen's rate (120 Hz
++            // shows a 40 fps game as an even 3-3-3, where 60 Hz judders 2-1-2-1).
++            if (!data || targetRefreshRate <= 0) return false;
++            *((float*) data) = targetRefreshRate;
++            return true;
++
+         case RETRO_ENVIRONMENT_GET_LANGUAGE:
+             LOGD("Called RETRO_ENVIRONMENT_GET_LANGUAGE");
+             *((unsigned*) data) = language;
+diff --git a/libretrodroid/src/main/cpp/environment.h b/libretrodroid/src/main/cpp/environment.h
+index bac343d..f4743b6 100644
+--- a/libretrodroid/src/main/cpp/environment.h
++++ b/libretrodroid/src/main/cpp/environment.h
+@@ -70,6 +70,8 @@ public:
+     void updateVariable(const std::string &key, const std::string &value);
+ 
+     void setLanguage(const std::string &androidLanguage);
++    // FanDex: the screen's refresh rate, told to cores that ask for it
++    void setTargetRefreshRate(float r) { targetRefreshRate = r; }
+ 
+     float retrieveGameSpecificAspectRatio();
+ 
+@@ -137,6 +139,7 @@ private:
+     bool bottomLeftOrigin = false;
+ 
+     float screenRotation = 0;
++    float targetRefreshRate = 0;
+     bool screenRotationUpdated = false;
+ 
+     bool gameGeometryUpdated = false;
 diff --git a/libretrodroid/src/main/cpp/libretrodroid.cpp b/libretrodroid/src/main/cpp/libretrodroid.cpp
-index 3dd77c1..5eea81c 100644
+index 3dd77c1..1fe851a 100644
 --- a/libretrodroid/src/main/cpp/libretrodroid.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroid.cpp
-@@ -38,6 +38,15 @@
+@@ -32,12 +32,22 @@
+ #include "video.h"
+ #include "renderers/renderer.h"
+ #include "fpssync.h"
++#include <algorithm>
+ #include "input.h"
+ #include "rumble.h"
+ #include "shadermanager.h"
  #include "utils/javautils.h"
  #include "environment.h"
  #include "renderers/es3/framebufferrenderer.h"
@@ -264,7 +306,7 @@ index 3dd77c1..5eea81c 100644
  #include "renderers/es2/imagerendereres2.h"
  #include "renderers/es3/imagerendereres3.h"
  #include "utils/utils.h"
-@@ -84,7 +93,9 @@ int16_t LibretroDroid::callback_set_input_state(
+@@ -84,7 +94,9 @@ int16_t LibretroDroid::callback_set_input_state(
  
  void LibretroDroid::updateAudioSampleRateMultiplier() {
      if (audio) {
@@ -275,7 +317,15 @@ index 3dd77c1..5eea81c 100644
      }
  }
  
-@@ -519,12 +530,18 @@ void LibretroDroid::renderScreenshot(unsigned framebuffer, unsigned width, unsig
+@@ -268,6 +280,7 @@ void LibretroDroid::create(
+ 
+     openglESVersion = GLESVersion;
+     screenRefreshRate = refreshRate;
++    Environment::getInstance().setTargetRefreshRate(refreshRate > 61.0f ? refreshRate : 0.0f);
+     immersiveModeEnabled = GLESVersion >= 3 && immersiveModeConfig.has_value();
+     this->immersiveModeConfig = immersiveModeConfig.value_or(ImmersiveMode::Config{});
+     audioEnabled = true;
+@@ -519,12 +532,18 @@ void LibretroDroid::renderScreenshot(unsigned framebuffer, unsigned width, unsig
  }
  
  float LibretroDroid::getAspectRatio() {
@@ -295,8 +345,14 @@ index 3dd77c1..5eea81c 100644
  }
  
  void LibretroDroid::setRumbleEnabled(bool enabled) {
-@@ -625,9 +642,15 @@ void LibretroDroid::afterGameLoad() {
-         system_av_info.timing.fps,
+@@ -622,12 +641,20 @@ void LibretroDroid::afterGameLoad() {
+ 
+     audio = std::make_unique<Audio>(
+         (int32_t) std::lround(inputSampleRate),
+-        system_av_info.timing.fps,
++        // FanDex: keep the sound buffer as long as at 60 Hz when the engine
++        // keeps time at 120 Hz (smooth motion).
++        std::min(system_av_info.timing.fps, 60.0),
          preferLowLatencyAudio
      );
 +    audio->setGain(fandex_audio_gain);

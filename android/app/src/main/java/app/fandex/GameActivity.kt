@@ -114,15 +114,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 Setup.fastStart(File(game.dir))
                 Setup.rubyMode(File(game.dir), filesDir)
             }
-            startGame()
+            startGame(pickRefresh())
         }
     }
 
-    private fun startGame() {
+    private fun startGame(refresh: Float) {
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
-        // Games run at 60 frames a second. On 90/120 Hz screens, ask for 60 Hz so
-        // every game frame is shown for the same time (no judder).
-        val refresh = use60Hz()
         val config = SessionConfig(
             coreFilePath = File(applicationInfo.nativeLibraryDir, Setup.CORE).absolutePath,
             game = SessionConfig.GameSource.Path(game.gameIni.absolutePath),
@@ -147,7 +144,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             surface.holder.addCallback(object : android.view.SurfaceHolder.Callback {
                 override fun surfaceCreated(h: android.view.SurfaceHolder) {
-                    runCatching { h.surface.setFrameRate(60f, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
+                    runCatching { h.surface.setFrameRate(refresh, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
                 }
                 override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {}
                 override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
@@ -227,6 +224,40 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     // ---- Menu ----
 
+    // Smooth motion: many Pokémon Essentials games (Infinite Fusion among them)
+    // run at 40 frames a second. On a 60 Hz screen those frames show for
+    // 2, 1, 2, 1 screen refreshes, which judders. At 120 Hz every frame shows
+    // for exactly 3 (and a 60 fps game for exactly 2), so the screen is switched
+    // to 120 Hz when it has that mode, and the engine is told to keep time at
+    // that rate. If the screen doesn't actually switch, 60 Hz is used as before
+    // (telling the engine 120 on a 60 Hz screen would run the game at half speed).
+    @Suppress("DEPRECATION")
+    private suspend fun pickRefresh(): Float {
+        if (opt("hz120", true)) {
+            val d = windowManager.defaultDisplay
+            val cur = d.mode
+            val m = d.supportedModes
+                .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight && it.refreshRate in 119f..121f }
+                .minByOrNull { Math.abs(it.refreshRate - 120f) }
+            if (m != null) {
+                window.attributes = window.attributes.also { it.preferredDisplayModeId = m.modeId }
+                for (i in 0 until 30) {
+                    if (windowManager.defaultDisplay.refreshRate in 119f..121f) {
+                        android.util.Log.i("FanDex", "Screen: 120 Hz (smooth motion)")
+                        return m.refreshRate
+                    }
+                    kotlinx.coroutines.delay(50)
+                }
+                android.util.Log.i("FanDex", "Screen: didn't switch to 120 Hz, using 60 Hz")
+            }
+        }
+        val r = use60Hz()
+        android.util.Log.i("FanDex", "Screen: $r Hz")
+        return r
+    }
+
+    // Games run at 60 frames a second. On 90/120 Hz screens, ask for 60 Hz so
+    // every game frame is shown for the same time.
     @Suppress("DEPRECATION")
     private fun use60Hz(): Float {
         val d = windowManager.defaultDisplay
@@ -556,15 +587,16 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun showOptions() {
         val names = arrayOf("Button vibration", "Show time, battery and speed", "Floating stick instead of D-pad", "Diagonal movement (floating stick)", "Auto-fire button",
-            "Stretch the picture to fill the screen", "Portrait mode (game on top, buttons below)", "Blurred game picture in the side bars", "Animated map tiles (turn off for less lag)")
-        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn", "stretch", "portrait", "blurbg", "animTiles")
-        val defs = booleanArrayOf(true, false, false, false, false, false, false, false, true)
+            "Stretch the picture to fill the screen", "Portrait mode (game on top, buttons below)", "Blurred game picture in the side bars", "Animated map tiles (turn off for less lag)",
+            "Smooth motion (120 Hz screen, uses a little more battery)")
+        val keys = arrayOf("vibrate", "info", "floating", "diagonal", "autofireBtn", "stretch", "portrait", "blurbg", "animTiles", "hz120")
+        val defs = booleanArrayOf(true, false, false, false, false, false, false, false, true, true)
         val checked = BooleanArray(keys.size) { opt(keys[it], defs[it]) }
         AlertDialog.Builder(this)
             .setTitle("Controls and display")
             .setMultiChoiceItems(names, checked) { _, i, v -> checked[i] = v }
             .setPositiveButton("Done") { _, _ ->
-                val before = booleanArrayOf(opt("blurbg", false), opt("animTiles", true))
+                val before = booleanArrayOf(opt("blurbg", false), opt("animTiles", true), opt("hz120", true))
                 keys.forEachIndexed { i, k -> setOpt(k, checked[i]) }
                 requestedOrientation = if (opt("portrait", false)) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                     else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -572,8 +604,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 applyStretch()
                 rebuildPad()
                 updateInfo()
-                if (before[0] != opt("blurbg", false) || before[1] != opt("animTiles", true))
-                    Toast.makeText(this, "Background and map-tile changes apply the next time you start the game.", Toast.LENGTH_LONG).show()
+                if (before[0] != opt("blurbg", false) || before[1] != opt("animTiles", true) || before[2] != opt("hz120", true))
+                    Toast.makeText(this, "Background, map-tile and smooth-motion changes apply the next time you start the game.", Toast.LENGTH_LONG).show()
             }
             .setNeutralButton("Button size…") { _, _ -> showButtonLook() }
             .setNegativeButton("Companion look…") { _, _ -> showCompanionLook() }
