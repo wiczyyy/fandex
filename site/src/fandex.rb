@@ -205,6 +205,7 @@ module Graphics
       FanDex.hook_transfer
       FanDex.hook_still_tiles
       FanDex.hook_map_log
+      FanDex.hook_shadows
       FanDex::MapOpt.install if FanDex::MAP_OPT
       FanDex.check_cheats
       FanDex.ensure_exists(true)
@@ -964,6 +965,56 @@ module FanDex
     end
   rescue StandardError
     @maplog_hooked = true
+  end
+
+  # Overworld shadows (Marin's script, used by Pokemon Infinity and others):
+  # on Android the shadow picture showed as a thin black or white line beside
+  # every character. Draw the shadow here instead: a soft dark oval.
+  def self.shadow_bitmap(w, h)
+    return @shadow_bmp if @shadow_bmp && !@shadow_bmp.disposed?
+    w = [[w.to_i, 8].max, 64].min
+    h = [[h.to_i, 4].max, 32].min
+    b = ::Bitmap.new(w, h)
+    cx = (w - 1) / 2.0
+    cy = (h - 1) / 2.0
+    h.times do |y|
+      dy = (y - cy) / (h / 2.0)
+      half = (w / 2.0) * Math.sqrt([1 - dy * dy, 0].max)
+      next if half < 0.5
+      x0 = (cx - half + 0.5).round
+      x1 = (cx + half - 0.5).round
+      b.fill_rect(x0, y, x1 - x0 + 1, 1, ::Color.new(0, 0, 0, 90))
+    end
+    @shadow_bmp = b
+  end
+
+  def self.hook_shadows
+    return if @shadows_hooked
+    @shadows_tries = (@shadows_tries || 0) + 1
+    return unless @shadows_tries % 30 == 1
+    return unless defined?(::Sprite_Character) && ::Sprite_Character.method_defined?(:make_shadow)
+    @shadows_hooked = true
+    ::Sprite_Character.class_eval do
+      alias_method :fandex_make_shadow, :make_shadow
+      def make_shadow(*a, &b)
+        r = fandex_make_shadow(*a, &b)
+        sh = instance_variable_get(:@shadow)
+        if sh && !sh.disposed?
+          old = sh.bitmap
+          w = old ? old.width : 28
+          h = old ? old.height : 14
+          sh.bitmap = FanDex.shadow_bitmap(w, h)
+          sh.src_rect.set(0, 0, sh.bitmap.width, sh.bitmap.height)
+          sh.ox = sh.bitmap.width / 2
+          sh.oy = sh.bitmap.height / 2
+        end
+        r
+      end
+    end
+    log("Character shadows drawn by FanDex")
+  rescue StandardError => e
+    @shadows_hooked = true
+    log("Shadow fix skipped: #{e.class}")
   end
 
   def self.hook_tiles
