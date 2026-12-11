@@ -1,5 +1,5 @@
 diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
-index 98890ba..b934e0f 100644
+index 98890baf..3da513f5 100644
 --- a/src/filesystem/filesystem.cpp
 +++ b/src/filesystem/filesystem.cpp
 @@ -49,6 +49,7 @@
@@ -197,13 +197,52 @@ index 98890ba..b934e0f 100644
      createPathCache();
  }
  
-@@ -728,6 +887,28 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
+@@ -728,6 +887,67 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
      PHYSFS_enumerate(dir, openReadEnumCB, &data);
    }
  
-+  /* FanDex: the saved index may be out of date (game updated). Scan for real
-+   * once and look again before reporting the file as missing. */
++  /* FanDex: the saved index may be out of date (game updated). Before
++   * scanning the whole game again (slow: 30+ seconds for big games on phone
++   * storage), look in just this one folder. Many games try to open files
++   * that don't exist on purpose; those must not trigger a full scan. */
 +  if (p->havePathCache && p->pathCacheFromDisk && data.matchCount == 0 && !data.physfsError) {
++    std::string realDir;
++    bool knownDir = root;
++    if (!root) {
++      /* The index keeps real (mixed-case) names for files only: take the
++       * folder's real name from any file listed in it. */
++      const std::vector<std::string> &inDir = p->fileLists[dir];
++      if (!inDir.empty()) {
++        const std::string *mixed = p->pathCache.value_ptr(std::string(dir) + "/" + inDir[0]);
++        if (mixed) {
++          size_t slash = mixed->find_last_of('/');
++          if (slash != std::string::npos) {
++            realDir = mixed->substr(0, slash);
++            knownDir = true;
++          }
++        }
++      }
++    }
++    bool foundNew = false;
++    if (knownDir) {
++      std::string want(file);
++      char **names = PHYSFS_enumerateFiles(realDir.c_str());
++      if (names) {
++        for (char **n = names; *n && !foundNew; ++n) {
++          std::string low(*n);
++          for (size_t i = 0; i < low.size(); ++i)
++            low[i] = tolower(low[i]);
++          if (low.compare(0, want.size(), want) == 0 &&
++              (low.size() == want.size() || low[want.size()] == '.'))
++            foundNew = true;
++        }
++        PHYSFS_freeList(names);
++      }
++    }
++    if (!foundNew) {
++      handler.exception = Exception(Exception::NoFileError, "%s", filename);
++      return;
++    }
 +    Debug() << "Saved path index is out of date; scanning again.";
 +    p->pathCacheFromDisk = false;
 +    std::string idx = fdxIndexFile();
