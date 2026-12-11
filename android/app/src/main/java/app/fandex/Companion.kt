@@ -28,14 +28,52 @@ import java.nio.ByteBuffer
 // The companion panel: a live map and the party, read from what FanDex's game
 // script writes to "fandex-companion" in the game's folder.
 object CompanionColors {
-    val BG = Color.argb(238, 0x17, 0x15, 0x1C)
-    val CARD = Color.argb(255, 0x1F, 0x1C, 0x25)
-    val LINE = Color.rgb(0x26, 0x23, 0x2D)
-    val TEXT = Color.rgb(0xF1, 0xEF, 0xF5)
-    val SOFT = Color.rgb(0xA9, 0xA3, 0xB3)
+    // Dark glass (default) or OLED black, picked in the game's settings.
+    var BG = Color.argb(238, 0x17, 0x15, 0x1C)
+    var CARD = Color.argb(255, 0x1F, 0x1C, 0x25)
+    var LINE = Color.rgb(0x26, 0x23, 0x2D)
+    var TEXT = Color.rgb(0xF1, 0xEF, 0xF5)
+    var SOFT = Color.rgb(0xA9, 0xA3, 0xB3)
+    var TEXT2 = CompanionColors.TEXT2
+    var DEEP = CompanionColors.DEEP
+    var BASE = CompanionColors.BASE
+    var RAISED = CompanionColors.RAISED
+    var BAR = CompanionColors.BAR
+    var PANEL = Color.rgb(0x17, 0x15, 0x1C)
+    var SCREEN = Color.rgb(0x0F, 0x0E, 0x13)
     val RED = Color.rgb(0xC8, 0x24, 0x3A)
     val TEAL = Color.rgb(0x3F, 0xC2, 0xA8)
     val TEAL_LIGHT = Color.rgb(0x8F, 0xE3, 0xD2)
+
+    // Text: the clean app font, or a retro one: the game's own font when it
+    // has one (most Essentials games do), otherwise Silkscreen (SIL OFL).
+    var font: Typeface? = null
+    var fontScale = 1f
+
+    fun configure(ctx: Context, gameDir: File) {
+        val prefs = ctx.getSharedPreferences("fandex-settings", Context.MODE_PRIVATE)
+        val oled = prefs.getBoolean("companionOled", false)
+        if (oled) {
+            BG = Color.BLACK; CARD = Color.rgb(0x0D, 0x0D, 0x10); LINE = Color.rgb(0x2C, 0x2C, 0x34)
+            TEXT = Color.WHITE; SOFT = Color.rgb(0xBD, 0xB8, 0xC6); TEXT2 = Color.rgb(0xD6, 0xD2, 0xDE)
+            DEEP = Color.rgb(0x06, 0x06, 0x08); BASE = Color.rgb(0x0B, 0x0B, 0x0E); RAISED = Color.rgb(0x24, 0x24, 0x2B)
+            BAR = Color.rgb(0x0C, 0x0C, 0x0F); PANEL = Color.rgb(0x08, 0x08, 0x0A); SCREEN = Color.BLACK
+        } else {
+            BG = Color.argb(238, 0x17, 0x15, 0x1C); CARD = Color.argb(255, 0x1F, 0x1C, 0x25); LINE = Color.rgb(0x26, 0x23, 0x2D)
+            TEXT = Color.rgb(0xF1, 0xEF, 0xF5); SOFT = Color.rgb(0xA9, 0xA3, 0xB3); TEXT2 = CompanionColors.TEXT2
+            DEEP = CompanionColors.DEEP; BASE = CompanionColors.BASE; RAISED = CompanionColors.RAISED
+            BAR = CompanionColors.BAR; PANEL = Color.rgb(0x17, 0x15, 0x1C); SCREEN = Color.rgb(0x0F, 0x0E, 0x13)
+        }
+        font = null; fontScale = 1f
+        if (prefs.getString("companionFont", "clean") == "retro") {
+            val files = File(gameDir, "Fonts").listFiles { f -> f.name.lowercase().let { it.endsWith(".ttf") || it.endsWith(".otf") } }?.toList().orEmpty()
+            val pick = files.firstOrNull { it.name.lowercase().contains("power green") && !it.name.lowercase().contains("small") && !it.name.lowercase().contains("narrow") }
+                ?: files.firstOrNull { Regex("pkmn|pokemon|emerald|power").containsMatchIn(it.name.lowercase()) }
+            font = pick?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
+            if (font != null) fontScale = 1.25f
+            else { font = runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.silkscreen) }.getOrNull(); fontScale = 0.9f }
+        }
+    }
 
     private val types = mapOf(
         "normal" to 0x9A9A8A, "fire" to 0xE0643A, "water" to 0x4A8FE0, "electric" to 0xE8C23A,
@@ -92,8 +130,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(context).apply {
-        text = s; textSize = size; setTextColor(color)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+        text = s; textSize = size * CompanionColors.fontScale; setTextColor(color)
+        val f = CompanionColors.font
+        typeface = if (f != null) f else if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
 
     private fun rounded(color: Int, r: Int, stroke: Int? = null) = GradientDrawable().apply {
@@ -115,8 +154,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         }
         // Status strip: where you are, money and the time
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), dp(6)) }
-        strip.apply { textSize = 12f; setTextColor(Color.rgb(0xC9, 0xC3, 0xD4)); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        stripRight.apply { textSize = 12f; setTextColor(Color.rgb(0xC9, 0xC3, 0xD4)) }
+        strip.apply { textSize = 12f; setTextColor(CompanionColors.TEXT2); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        stripRight.apply { textSize = 12f; setTextColor(CompanionColors.TEXT2) }
         top.addView(strip, LinearLayout.LayoutParams(0, -2, 1f)); top.addView(stripRight)
         col.addView(top)
         col.addView(View(context).apply { setBackgroundColor(CompanionColors.LINE) }, LinearLayout.LayoutParams(-1, dp(1)))
@@ -140,7 +179,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // a red pill with its name. Battle only shows while a battle is on.
     private fun buildTabs() {
         tabBar.removeAllViews(); tabViews.clear()
-        tabBar.background = rounded(Color.rgb(0x1A, 0x18, 0x20), 14)
+        tabBar.background = rounded(CompanionColors.BAR, 14)
         tabBar.setPadding(dp(4), dp(4), dp(4), dp(4))
         tabBar.gravity = Gravity.CENTER_VERTICAL
         val ids = if (inBattle) listOf("home", "party", "battle", "map", "bag", "dex") else listOf("home", "party", "map", "wild", "bag", "dex")
@@ -383,14 +422,14 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         // The switch between the touch buttons and the foe's details
         val sw = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(Color.rgb(0x12, 0x10, 0x16), 11)
+            background = rounded(CompanionColors.DEEP, 11)
             setPadding(dp(2), dp(2), dp(2), dp(2))
         }
         for ((id, label) in listOf("moves" to "Moves", "info" to "Info")) {
             val on = battleView == id
             sw.addView(text(label, 13f, if (on) Color.WHITE else CompanionColors.SOFT, bold = true).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6))
-                background = if (on) rounded(Color.rgb(0x2A, 0x26, 0x31), 9) else null
+                background = if (on) rounded(CompanionColors.RAISED, 9) else null
                 setOnClickListener { battleView = id; otherKey = ""; render() }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
@@ -425,11 +464,11 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val side = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             head.addView(text(foe.optString("name"), 14f, CompanionColors.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-            head.addView(text("Lv ${foe.optInt("level")}", 12f, Color.rgb(0xC9, 0xC3, 0xD4)))
+            head.addView(text("Lv ${foe.optInt("level")}", 12f, CompanionColors.TEXT2))
             side.addView(head)
             val fr = foe.optInt("hp").toFloat() / maxOf(1, foe.optInt("max"))
             side.addView(HpBarView(context, fr, hpColor(fr)), LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(4) })
-            side.addView(text("Tap for info  ›", 11f, Color.rgb(0xC9, 0xC3, 0xD4)).apply { setPadding(0, dp(4), 0, 0) })
+            side.addView(text("Tap for info  ›", 11f, CompanionColors.TEXT2).apply { setPadding(0, dp(4), 0, 0) })
             card.addView(side, LinearLayout.LayoutParams(0, -2, 1f))
             otherList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
@@ -450,11 +489,11 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         // Bag, Pokémon and Run in one bar
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(Color.rgb(0x1C, 0x1A, 0x22), 12, CompanionColors.LINE)
+            background = rounded(CompanionColors.BAR, 12, CompanionColors.LINE)
             setPadding(dp(3), dp(3), dp(3), dp(3))
         }
         for ((act, label, icon) in listOf(Triple("bag", "Bag", R.drawable.tab_bag), Triple("party", "Pokémon", R.drawable.tab_party), Triple("run", "Run", R.drawable.act_run))) {
-            val col = if (act == "run") Color.rgb(0xFF, 0x8A, 0x9A) else Color.rgb(0xC9, 0xC3, 0xD4)
+            val col = if (act == "run") Color.rgb(0xFF, 0x8A, 0x9A) else CompanionColors.TEXT2
             val cell = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                 setPadding(0, dp(9), 0, dp(9))
@@ -539,7 +578,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 val mv = moves.optJSONObject(m) ?: continue
                 val r = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(6), dp(8), dp(6)); background = rounded(Color.argb(255, 0x17, 0x15, 0x1C), 10)
+                    setPadding(dp(8), dp(6), dp(8), dp(6)); background = rounded(CompanionColors.PANEL, 10)
                 }
                 val type = mv.optString("type")
                 r.addView(View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(CompanionColors.type(type)) } }, LinearLayout.LayoutParams(dp(8), dp(8)))
@@ -577,7 +616,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
 
     private fun markChip(mark: String): View = when (mark) {
         "caught" -> chip("Caught", Color.rgb(0x11, 0x30, 0x2B), CompanionColors.TEAL_LIGHT)
-        "seen" -> chip("Seen", Color.rgb(0x2A, 0x26, 0x31), CompanionColors.SOFT)
+        "seen" -> chip("Seen", CompanionColors.RAISED, CompanionColors.SOFT)
         else -> chip("New", CompanionColors.RED)
     }
 
@@ -629,7 +668,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
             r.addView(iconView(it.optJSONObject(2), 26), LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(8) })
             r.addView(text(it.optString(0), 13f, CompanionColors.TEXT), LinearLayout.LayoutParams(0, -2, 1f))
-            r.addView(chip("×${it.optInt(1)}", Color.argb(255, 0x2A, 0x26, 0x31), CompanionColors.TEXT))
+            r.addView(chip("×${it.optInt(1)}", CompanionColors.RAISED, CompanionColors.TEXT))
             list.addView(r)
         }
         row.addView(list, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
@@ -642,7 +681,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         return ImageView(context).apply {
             if (bmp != null) {
                 setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bmp).apply { paint.isFilterBitmap = false })
-            } else background = rounded(Color.argb(255, 0x2A, 0x26, 0x31), size / 4)
+            } else background = rounded(CompanionColors.RAISED, size / 4)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
     }
@@ -737,7 +776,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(c: Canvas) {
             val r = height / 2f
-            paint.color = Color.argb(255, 0x2A, 0x26, 0x31)
+            paint.color = CompanionColors.RAISED
             c.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), r, r, paint)
             paint.color = color
             c.drawRoundRect(RectF(0f, 0f, width * frac.coerceIn(0f, 1f), height.toFloat()), r, r, paint)
@@ -782,7 +821,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun tint(type: String?, type2: String? = null): android.graphics.drawable.Drawable {
         val c = CompanionColors.type(type)
         fun dark(x: Int) = Color.rgb(Color.red(x) * 45 / 100, Color.green(x) * 45 / 100, Color.blue(x) * 45 / 100)
-        val base = Color.rgb(0x1C, 0x1A, 0x26)
+        val base = CompanionColors.BASE
         val colors = if (!type2.isNullOrEmpty() && type2 != type) intArrayOf(dark(c), dark(CompanionColors.type(type2)), base) else intArrayOf(dark(c), base)
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
             cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.argb(60, Color.red(c), Color.green(c), Color.blue(c)))
@@ -809,14 +848,14 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val gender = when (p.optInt("gender", 2)) { 0 -> " ♂"; 1 -> " ♀"; else -> "" }
         top.addView(text(if (egg) "Egg" else name + gender, if (big) 15f else 13f, CompanionColors.TEXT, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
         if (p.optBoolean("shiny")) top.addView(text("✦ ", 12f, Color.rgb(0xF2, 0xC9, 0x4C)))
-        if (!egg) top.addView(text("Lv ${p.optInt("level")}", 11f, Color.rgb(0xC9, 0xC3, 0xD4)))
+        if (!egg) top.addView(text("Lv ${p.optInt("level")}", 11f, CompanionColors.TEXT2))
         mid.addView(top)
         if (!egg) {
             val hp = p.optInt("hp"); val max = maxOf(1, p.optInt("max"))
             val frac = hp.toFloat() / max
             mid.addView(HpBar(context, frac, hpColor(frac)), LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(5) })
             val info = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, 0) }
-            info.addView(text("$hp/$max", 11f, Color.rgb(0xC9, 0xC3, 0xD4)), LinearLayout.LayoutParams(0, -2, 1f))
+            info.addView(text("$hp/$max", 11f, CompanionColors.TEXT2), LinearLayout.LayoutParams(0, -2, 1f))
             statusChip(p.optString("status"))?.let { info.addView(it) }
             if (big) for (t in 0 until types.length()) {
                 info.addView(chip(types.optString(t), CompanionColors.type(types.optString(t))), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
@@ -880,7 +919,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val r = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(6), dp(8), dp(6))
-                background = rounded(Color.argb(255, 0x17, 0x15, 0x1C), 10)
+                background = rounded(CompanionColors.PANEL, 10)
             }
             val type = mv.optString("type")
             r.addView(View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(CompanionColors.type(type)) } }, LinearLayout.LayoutParams(dp(8), dp(8)))
@@ -895,7 +934,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(c: Canvas) {
             val r = height / 2f
-            paint.color = Color.argb(255, 0x2A, 0x26, 0x31)
+            paint.color = CompanionColors.RAISED
             c.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), r, r, paint)
             paint.color = color
             c.drawRoundRect(RectF(0f, 0f, width * frac.coerceIn(0f, 1f), height.toFloat()), r, r, paint)
@@ -925,7 +964,7 @@ class MapView(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         val bg = RectF(0f, 0f, width.toFloat(), height.toFloat())
-        paint.color = Color.rgb(0x12, 0x10, 0x16)
+        paint.color = CompanionColors.DEEP
         c.drawRoundRect(bg, 14 * d, 14 * d, paint)
         val m = map ?: return
         val mw = maxOf(1, m.optInt("w")); val mh = maxOf(1, m.optInt("h"))
@@ -1016,7 +1055,7 @@ class RegionView(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         val b = pic ?: return
-        paint.color = Color.rgb(0x12, 0x10, 0x16)
+        paint.color = CompanionColors.DEEP
         c.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), 14 * d, 14 * d, paint)
         // Glide toward the latest spot
         cx += (tx - cx) * 0.18f; cy += (ty - cy) * 0.18f
@@ -1041,11 +1080,11 @@ class RegionView(ctx: Context) : View(ctx) {
         paint.color = Color.WHITE; c.drawCircle(mx, my, r, paint)
         paint.color = CompanionColors.RED
         c.drawArc(RectF(mx - r, my - r, mx + r, my + r), 180f, 180f, true, paint)
-        paint.color = Color.rgb(0x1C, 0x1A, 0x26)
+        paint.color = CompanionColors.BASE
         c.drawRect(mx - r, my - r * 0.12f, mx + r, my + r * 0.12f, paint)
         c.drawCircle(mx, my, r * 0.38f, paint)
         paint.color = Color.WHITE; c.drawCircle(mx, my, r * 0.24f, paint)
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.2f * d; paint.color = Color.rgb(0x1C, 0x1A, 0x26)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.2f * d; paint.color = CompanionColors.BASE
         c.drawCircle(mx, my, r, paint)
         paint.style = Paint.Style.FILL
         c.restore()

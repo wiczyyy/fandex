@@ -382,7 +382,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 override fun onCreate(savedInstanceState: Bundle?) {
                     super.onCreate(savedInstanceState)
                     window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    val holder = FrameLayout(context).apply { setBackgroundColor(Color.rgb(0x0F, 0x0E, 0x13)) }
+                    CompanionColors.configure(this@GameActivity, File(game.dir))
+                    val holder = FrameLayout(context).apply { setBackgroundColor(CompanionColors.SCREEN) }
                     val m = (8 * context.resources.displayMetrics.density).toInt()
                     holder.addView(CompanionPanel(context, File(game.dir), Setup.savesDir(this@GameActivity, game)),
                         FrameLayout.LayoutParams(-1, -1).apply { setMargins(m, m, m, m) })
@@ -404,6 +405,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 .withEndAction { frame.removeView(c) }.start()
             companion = null
         } else {
+            CompanionColors.configure(this, File(game.dir))
             val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game))
             val dm = resources.displayMetrics
             val portrait = dm.heightPixels > dm.widthPixels
@@ -544,6 +546,26 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     Toast.makeText(this, "Background and map-tile changes apply the next time you start the game.", Toast.LENGTH_LONG).show()
             }
             .setNeutralButton("Button size…") { _, _ -> showButtonLook() }
+            .setNegativeButton("Companion look…") { _, _ -> showCompanionLook() }
+            .setOnDismissListener { if (started) session.start() }
+            .show()
+    }
+
+    // The companion's look: OLED black and retro text.
+    private fun showCompanionLook() {
+        val names = arrayOf("OLED black (deep black, more contrast)", "Retro text (the game's own font when it has one)")
+        val checked = booleanArrayOf(opt("companionOled", false), prefs.getString("companionFont", "clean") == "retro")
+        AlertDialog.Builder(this)
+            .setTitle("Companion look")
+            .setMultiChoiceItems(names, checked) { _, i, v -> checked[i] = v }
+            .setPositiveButton("Done") { _, _ ->
+                setOpt("companionOled", checked[0])
+                prefs.edit().putString("companionFont", if (checked[1]) "retro" else "clean").apply()
+                // Reopen the companion so it picks up the new look.
+                if (second != null) { runCatching { second?.dismiss() }; second = null; showOnSecondScreen() }
+                else if (companion != null) { toggleCompanion(); toggleCompanion() }
+                paintToolbar()
+            }
             .setOnDismissListener { if (started) session.start() }
             .show()
     }
