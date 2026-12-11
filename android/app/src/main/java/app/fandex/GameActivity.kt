@@ -140,8 +140,24 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         android.view.Choreographer.getInstance().postFrameCallback(cb)
     }
 
+    // When the game quits from its own menu, the engine asks to shut down:
+    // close the game (otherwise the screen went black and the music played on).
+    private val quitWatch = object : Runnable {
+        override fun run() {
+            if (isFinishing) return
+            if (runCatching { com.swordfish.libretrodroid.LibretroDroid.takeShutdownRequest() }.getOrDefault(false)) {
+                android.util.Log.i("FanDex", "The game quit; closing it")
+                finish()
+                return
+            }
+            window.decorView.postDelayed(this, 500)
+        }
+    }
+
     private fun startGame(refresh: Float) {
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        runCatching { com.swordfish.libretrodroid.LibretroDroid.takeShutdownRequest() } // clear a leftover from last time
+        window.decorView.postDelayed(quitWatch, 2000)
         val config = SessionConfig(
             coreFilePath = File(applicationInfo.nativeLibraryDir, Setup.CORE).absolutePath,
             game = SessionConfig.GameSource.Path(game.gameIni.absolutePath),

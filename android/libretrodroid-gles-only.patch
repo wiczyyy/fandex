@@ -150,10 +150,15 @@ index b0cb5ed..344ffab 100644
  };
  
 diff --git a/libretrodroid/src/main/cpp/environment.cpp b/libretrodroid/src/main/cpp/environment.cpp
-index c904491..4d49356 100644
+index c904491..e0ded3d 100644
 --- a/libretrodroid/src/main/cpp/environment.cpp
 +++ b/libretrodroid/src/main/cpp/environment.cpp
-@@ -148,6 +148,17 @@ bool Environment::environment_handle_set_controller_info(const struct retro_cont
+@@ -1,3 +1,4 @@
++#include <atomic>
+ /*
+  *     Copyright (C) 2020  Filippo Scognamiglio
+  *
+@@ -148,6 +149,17 @@ bool Environment::environment_handle_set_controller_info(const struct retro_cont
  }
  
  bool Environment::environment_handle_set_hw_render(struct retro_hw_render_callback* hw_render_callback) {
@@ -171,7 +176,7 @@ index c904491..4d49356 100644
      useHWAcceleration = true;
      useDepth = hw_render_callback->depth;
      useStencil = hw_render_callback->stencil;
-@@ -179,9 +190,38 @@ bool Environment::environment_handle_get_microphone_interface(struct retro_micro
+@@ -179,9 +191,38 @@ bool Environment::environment_handle_get_microphone_interface(struct retro_micro
      return true;
  }
  
@@ -210,7 +215,7 @@ index c904491..4d49356 100644
  
      switch (level) {
  #if VERBOSE_LOGGING
-@@ -221,6 +261,15 @@ bool Environment::handle_callback_set_rumble_state(unsigned port, enum retro_rum
+@@ -221,6 +262,16 @@ bool Environment::handle_callback_set_rumble_state(unsigned port, enum retro_rum
      return true;
  }
  
@@ -218,6 +223,7 @@ index c904491..4d49356 100644
 +static retro_keyboard_event_t fandex_keyboard_cb = nullptr;
 +// FanDex: cores that mix sound on their own thread (threaded audio).
 +static retro_audio_callback_t fandex_audio_cb = nullptr;
++std::atomic<bool> fandex_shutdown_requested{false};
 +retro_audio_callback_t fandex_get_audio_callback() { return fandex_audio_cb; }
 +void fandex_send_keyboard(bool down, unsigned keycode, uint32_t character, uint16_t mods) {
 +    if (fandex_keyboard_cb) fandex_keyboard_cb(down, keycode, character, mods);
@@ -226,10 +232,15 @@ index c904491..4d49356 100644
  bool Environment::callback_environment(unsigned cmd, void *data) {
      return Environment::getInstance().handle_callback_environment(cmd, data);
  }
-@@ -231,6 +280,14 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
+@@ -231,6 +282,19 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
              *((bool*) data) = true;
              return true;
  
++        case RETRO_ENVIRONMENT_SHUTDOWN:
++            // FanDex: the game quit from its own menu; the app closes the game.
++            fandex_shutdown_requested = true;
++            return true;
++
 +        case RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK:
 +            fandex_audio_cb = data ? static_cast<const struct retro_audio_callback*>(data)->callback : nullptr;
 +            return fandex_audio_cb != nullptr;
@@ -241,7 +252,7 @@ index c904491..4d49356 100644
          case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
              LOGD("Called SET_PIXEL_FORMAT");
              pixelFormat = *static_cast<enum retro_pixel_format *>(data);
-@@ -241,6 +298,28 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
+@@ -241,6 +305,28 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
              LOGD("Called SET_INPUT_DESCRIPTORS");
              return false;
  
@@ -270,7 +281,7 @@ index c904491..4d49356 100644
          case RETRO_ENVIRONMENT_GET_VARIABLE:
              LOGD("Called RETRO_ENVIRONMENT_GET_VARIABLE");
              return environment_handle_get_variable(static_cast<struct retro_variable*>(data));
-@@ -327,6 +406,13 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
+@@ -327,6 +413,13 @@ bool Environment::handle_callback_environment(unsigned cmd, void *data) {
              LOGD("Called RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE");
              return false;
  
@@ -407,10 +418,19 @@ index 1eccad2..31d244e 100644
  
      void setViewport(Rect viewportRect);
 diff --git a/libretrodroid/src/main/cpp/libretrodroidjni.cpp b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
-index a57de3e..3c8c466 100644
+index a57de3e..657f241 100644
 --- a/libretrodroid/src/main/cpp/libretrodroidjni.cpp
 +++ b/libretrodroid/src/main/cpp/libretrodroidjni.cpp
-@@ -43,6 +43,9 @@
+@@ -26,6 +26,8 @@
+ #include <optional>
+ 
+ #include "libretrodroid.h"
++#include <atomic>
++extern std::atomic<bool> fandex_shutdown_requested;
+ #include "log.h"
+ #include "core.h"
+ #include "audio.h"
+@@ -43,6 +45,9 @@
  #include "renderers/es3/imagerendereres3.h"
  #include "utils/jnistring.h"
  
@@ -420,7 +440,7 @@ index a57de3e..3c8c466 100644
  namespace libretrodroid {
  
  extern "C" {
-@@ -315,6 +318,34 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyEvent
+@@ -315,6 +320,41 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_onKeyEvent
      LibretroDroid::getInstance().onKeyEvent(port, action, keyCode);
  }
  
@@ -431,6 +451,13 @@ index a57de3e..3c8c466 100644
 +) {
 +    ::fandex_set_aspect_override(ratio);
 +    LibretroDroid::getInstance().refreshAspectRatio();
++}
++
++JNIEXPORT jboolean JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_takeShutdownRequest(
++    JNIEnv* env,
++    jclass obj
++) {
++    return ::fandex_shutdown_requested.exchange(false) ? JNI_TRUE : JNI_FALSE;
 +}
 +
 +JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setAudioGain(
@@ -456,10 +483,10 @@ index a57de3e..3c8c466 100644
      JNIEnv* env,
      jclass obj,
 diff --git a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
-index 7f7da44..82d544e 100644
+index 7f7da44..43151c6 100644
 --- a/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
 +++ b/libretrodroid/src/main/java/com/swordfish/libretrodroid/LibretroDroid.java
-@@ -147,6 +147,11 @@ public class LibretroDroid {
+@@ -147,6 +147,13 @@ public class LibretroDroid {
  
      public static native void onKeyEvent(int port, int action, int keyCode);
  
@@ -467,6 +494,8 @@ index 7f7da44..82d544e 100644
 +
 +    public static native void setAspectOverride(float ratio);
 +    public static native void setAudioGain(float gain);
++    // FanDex: true once after the game asked to quit (from its own menu).
++    public static native boolean takeShutdownRequest();
 +
      public static native void refreshAspectRatio();
  
