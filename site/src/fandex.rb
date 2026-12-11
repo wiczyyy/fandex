@@ -1399,7 +1399,14 @@ module FanDex
         export_icon
         return unless @frame % 12 == 0
         return unless defined?(::Game_Map) && $game_map && $game_player
-        state = { "v" => 1, "map" => map_state, "party" => party_state, "trainer" => trainer_state }
+        hook_battle
+        state = { "v" => 1, "map" => map_state, "party" => party_state, "trainer" => trainer_state,
+                  "battle" => battle_state }
+        if @frame % 120 == 0 || @extra.nil?
+          @extra = { "wild" => wild_state, "bag" => bag_state, "dex" => dex_state }
+          write_types
+        end
+        state.merge!(@extra)
         json = MiniJSON.write(state)
         return if json == @last
         @last = json
@@ -1604,6 +1611,213 @@ module FanDex
         File.open("#{DIR}/#{out}.tmp", "wb") { |f| f.write("FDXI" + [w, h].pack("NN") + bytes.pack("C*")) }
         File.rename("#{DIR}/#{out}.tmp", "#{DIR}/#{out}")
         @last = nil
+      rescue StandardError
+        nil
+      end
+    end
+  end
+
+  module Companion
+    class << self
+      attr_accessor :battle
+
+      # -- Battles ------------------------------------------------------------
+      # Remember the battle while it runs (pbStartBattle runs the whole battle).
+      def hook_battle
+        return if @battle_hooked
+        @battle_tries = (@battle_tries || 0) + 1
+        return unless @battle_tries % 30 == 1
+        klasses = []
+        klasses << ::Battle if defined?(::Battle) && ::Battle.is_a?(Class)
+        klasses << ::PokeBattle_Battle if defined?(::PokeBattle_Battle) && ::PokeBattle_Battle.is_a?(Class)
+        klasses.each do |k|
+          next unless k.method_defined?(:pbStartBattle)
+          next if k.method_defined?(:fandex_companion_start)
+          k.class_eval do
+            alias_method :fandex_companion_start, :pbStartBattle
+            def pbStartBattle(*a, &b)
+              FanDex::Companion.battle = self
+              fandex_companion_start(*a, &b)
+            ensure
+              FanDex::Companion.battle = nil
+            end
+          end
+        end
+        @battle_hooked = true unless klasses.empty?
+      rescue StandardError
+        @battle_hooked = true
+      end
+
+      def battle_state
+        b = @battle
+        return nil unless b
+        list = t { b.battlers } || []
+        foes = []
+        mine = nil
+        list.each_with_index do |x, i|
+          next if x.nil? || t { x.fainted? } || t { x.hp }.to_i <= 0
+          types = (t { x.pbTypes(true) } || []).compact.map { |y| name_of("Type", y) }.compact.uniq
+          info = { "name" => str(t { x.name }), "level" => t { x.level }, "hp" => t { x.hp }, "max" => t { x.totalhp },
+                   "types" => types, "status" => status_name(t { x.status }) }
+          if i.odd?
+            foes << info
+          elsif mine.nil?
+            info["moves"] = (t { x.moves } || []).compact.map do |m|
+              id = t { m.id }
+              next nil if id.nil? || id == 0
+              cat = t { m.category }
+              cat = %w[physical special status][cat] if cat.is_a?(Integer)
+              { "name" => name_of("Move", id), "type" => name_of("Type", t { m.type }),
+                "power" => t { m.power } || t { m.baseDamage } || t { m.base_damage },
+                "cat" => cat.to_s.downcase, "pp" => t { m.pp }, "max" => t { m.total_pp } || t { m.totalpp } }
+            end.compact
+            mine = info
+          end
+        end
+        { "wild" => (t { b.wildBattle? } ? true : false), "foes" => foes, "mine" => mine }
+      end
+
+      def status_name(st)
+        st.is_a?(Integer) ? OLD_STATUS[st] : st.to_s.downcase
+      end
+
+      # The game's own type chart, written once: how much each type hits each.
+      def write_types
+        return if @types_written
+        @types_written = true
+        ids = []
+        if defined?(::GameData::Type)
+          t { ::GameData::Type.each { |ty| ids << ty.id unless t { ty.pseudo_type } } }
+        elsif defined?(::PBTypes)
+          (0..(t { ::PBTypes.maxValue } || 17)).each { |i| ids << i unless t { ::PBTypes.isPseudoType?(i) } }
+        end
+        return if ids.empty?
+        normal = ids.first
+        base = eff(normal, normal).to_f
+        base = 1.0 if base <= 0
+        chart = ids.map { |a| ids.map { |d| (eff(a, d).to_f / base).round(2) } }
+        put("types.json", MiniJSON.write({ "names" => ids.map { |i| name_of("Type", i) }, "chart" => chart }))
+      rescue StandardError
+        nil
+      end
+
+      def eff(a, d)
+        t { ::Effectiveness.calculate(a, d) } || t { ::PBTypes.getCombinedEffectiveness(a, d) } ||
+          t { ::PBTypes.getEffectiveness(a, d) } || 1
+      end
+
+      # -- Wild Pokémon on this map --------------------------------------------
+      def dex_mark(species)
+        pl = player
+        own = t { pl.pokedex.owned?(species) } || t { pl.owned[species] }
+        seen = t { pl.pokedex.seen?(species) } || t { pl.seen[species] }
+        own ? "caught" : (seen ? "seen" : "new")
+      end
+
+      def species_name(sp)
+        name_of("Species", sp) || str(t { ::PBSpecies.getName(sp) })
+      end
+
+      def wild_state
+        id = $game_map.map_id
+        pl = player
+        key = [id, t { pl.pokedex.owned_count } || t { pl.pokedexOwned }, t { pl.pokedex.seen_count } || t { pl.pokedexSeen }]
+        return @wild[1] if @wild && @wild[0] == key
+        out = []
+        version = t { $PokemonGlobal.encounter_version } || 0
+        enc = t { ::GameData::Encounter.get(id, version) } || t { ::GameData::Encounter.get(id, 0) }
+        if enc
+          (t { enc.types } || {}).each do |kind, slots|
+            rows = {}
+            total = slots.sum { |sl| sl[0].to_i }
+            total = 1 if total <= 0
+            slots.each do |chance, sp, lo, hi|
+              r = rows[sp] ||= { "name" => species_name(sp), "chance" => 0, "lo" => lo, "hi" => hi || lo, "mark" => dex_mark(sp) }
+              r["chance"] += chance.to_i * 100 / total
+              r["lo"] = [r["lo"], lo].min
+              r["hi"] = [r["hi"], hi || lo].max
+            end
+            out << { "kind" => kind.to_s, "list" => rows.values.sort_by { |r| -r["chance"] } }
+          end
+        else
+          e = t { $PokemonEncounters }
+          types = e && t { e.instance_variable_get(:@enctypes) }
+          chances = t { ::EncounterTypes::EnctypeChances }
+          names = t { ::EncounterTypes::Names }
+          if types.is_a?(Array)
+            types.each_with_index do |slots, k|
+              next unless slots.is_a?(Array) && !slots.empty?
+              rows = {}
+              slots.each_with_index do |(sp, lo, hi), j|
+                next if sp.nil? || sp == 0
+                r = rows[sp] ||= { "name" => species_name(sp), "chance" => 0, "lo" => lo, "hi" => hi || lo, "mark" => dex_mark(sp) }
+                r["chance"] += (chances && chances[k] && chances[k][j]).to_i
+                r["lo"] = [r["lo"], lo].min
+                r["hi"] = [r["hi"], hi || lo].max
+              end
+              out << { "kind" => (names && names[k]).to_s, "list" => rows.values.sort_by { |r| -r["chance"] } }
+            end
+          end
+        end
+        @wild = [key, out]
+        out
+      rescue StandardError
+        []
+      end
+
+      # -- Bag ------------------------------------------------------------------
+      def bag_state
+        bag = t { $bag } || t { $PokemonBag }
+        return [] unless bag
+        pockets = t { bag.pockets } || []
+        names = t { ::Settings.bag_pocket_names } || t { pbPocketNames } || []
+        out = []
+        pockets.each_with_index do |items, i|
+          next if items.nil? || items.empty?
+          list = items.map do |it|
+            id, qty = it.is_a?(Array) ? it : [it, 1]
+            n = name_of("Item", id)
+            n ? [n, qty.to_i] : nil
+          end.compact
+          next if list.empty?
+          label = names.is_a?(Array) ? names[i] || names[i - 1] : nil
+          out << { "name" => str(label || "Pocket #{i}"), "items" => list }
+        end
+        out
+      rescue StandardError
+        []
+      end
+
+      # -- Pokédex ------------------------------------------------------------
+      def dex_state
+        pl = player
+        return nil unless pl
+        seen = t { pl.pokedex.seen_count } || t { pl.pokedexSeen } || 0
+        owned = t { pl.pokedex.owned_count } || t { pl.pokedexOwned } || 0
+        key = [seen, owned]
+        if @dex.nil? || @dex[0] != key
+          list = []
+          if defined?(::GameData::Species)
+            n = 0
+            t do
+              each = ::GameData::Species.respond_to?(:each_species) ? :each_species : :each
+              ::GameData::Species.send(each) do |sp|
+                next if t { sp.form }.to_i != 0
+                n += 1
+                mark = dex_mark(sp.species)
+                list << [n, mark == "new" ? nil : str(t { sp.name }), mark]
+              end
+            end
+          elsif defined?(::PBSpecies)
+            (1..(t { ::PBSpecies.maxValue } || 0)).each do |i|
+              mark = dex_mark(i)
+              list << [i, mark == "new" ? nil : str(t { ::PBSpecies.getName(i) }), mark]
+            end
+          end
+          put("dex.json", MiniJSON.write(list))
+          @dex = [key, nil]
+        end
+        { "seen" => seen, "owned" => owned, "list" => "dex.json" }
       rescue StandardError
         nil
       end
