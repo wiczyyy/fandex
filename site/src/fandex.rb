@@ -2744,7 +2744,9 @@ module FanDex
           end
           # Big pictures (some games draw battlers at 3x) are copied at about
           # 96 pixels across, which is plenty for the companion.
-          step = owner ? [(w / 96.0).floor, 1].max : 1
+          # Any big picture (a battler cut from a large sprite sheet) is
+          # copied at about 160 pixels: copying every pixel took minutes.
+          step = owner ? [(w / 96.0).floor, 1].max : [([w, h].max / 160.0).floor, 1].max
           @exporting = { :out => out, :bmp => bmp, :w => w / step, :h => h / step, :step => step, :y => 0, :bytes => [],
                          :x0 => x0, :y0 => y0, :given => given, :owner => owner }
         end
@@ -2756,6 +2758,7 @@ module FanDex
             st = e[:step] || 1
             c = e[:bmp].get_pixel(e[:x0] + x * st, e[:y0] + y * st)
             e[:bytes] << c.red.to_i << c.green.to_i << c.blue.to_i << c.alpha.to_i
+            e[:seen] = true if c.alpha.to_i > 0
           end
           e[:y] += 1
         end
@@ -2765,6 +2768,7 @@ module FanDex
         Dir.mkdir("#{DIR}/icons") unless File.directory?("#{DIR}/icons")
         File.open("#{DIR}/#{out}.tmp", "wb") { |f| f.write("FDXI" + [e[:w], e[:h]].pack("NN") + e[:bytes].pack("C*")) }
         File.rename("#{DIR}/#{out}.tmp", "#{DIR}/#{out}")
+        (@blank_out ||= {})[out] = true unless e[:seen]
         @exporting = nil
         @icon_queue.shift
         @last = nil
@@ -2891,7 +2895,10 @@ module FanDex
         size = [t { bmp.width }, t { bmp.height }]
         oid = bmp.object_id
         if prev && prev[2] == species && prev[3] == size
-          if prev[0] != key && prev[4] == oid
+          # The first copy came out empty (a stand-in still loading): take
+          # the new picture.
+          blank = @blank_out && @blank_out["icons/#{prev[0][0, 90]}.raw"]
+          if prev[0] != key && (prev[4] == oid || blank)
             @bs_keys[i] = [key, @frame, species, size, oid]
           else
             prev[4] = oid
