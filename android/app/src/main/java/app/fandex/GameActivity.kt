@@ -658,52 +658,153 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         paintToolbar()
     }
 
+    // The game menu: a see-through glass panel in the companion's colours.
+    // Quick actions on top, then toggles grouped by what they change; a toggle
+    // that's on glows red. Changes apply straight away where they can.
     private fun showMenu() {
         if (!created) { finish(); return }
         session.stop()
-        val wide = game.screen == "wide"
-        val items = arrayOf(
-            "Resume",
-            "Speed: ${speedLabel(speed)} (fast-forward button: ${speedLabel(fastSpeed)})",
-            if (wide) "Screen: original shape (restarts the game)" else "Screen: widescreen, beta (restarts the game)",
-            if (pad != null) "Hide on-screen buttons" else "Show on-screen buttons",
-            "Controls and display…",
-            "Restart game",
-            "Quit to My games",
-            "Send a report…",
-            if (muted) "Turn sound on" else "Mute sound",
-            "Performance mode: " + if (opt("perf", false)) "on" else "off",
-            "Cheats…",
-            "Volume: ${(prefs.getFloat("gain", 1.75f) * 100).toInt()}%",
-        )
-        AlertDialog.Builder(this)
-            .setTitle(game.title)
-            .setItems(items) { _, which ->
-                when (which) {
-                    1 -> { pickSpeed(); return@setItems }
-                    2 -> {
-                        game.screen = if (wide) "fit" else "wide"
-                        Library.update(this, game)
-                        recreateGame()
-                        return@setItems
-                    }
-                    3 -> { forcePad = if (pad != null) false else true; updatePad(); paintToolbar() }
-                    4 -> { showOptions(); return@setItems }
-                    5 -> { confirmRestart(); return@setItems }
-                    6 -> { finish(); return@setItems }
-                    7 -> {
-                        Reporter.ask(this, game.title, null, CrashReport.menuReport(this, game.title), extra = "Sent from the game menu") { if (started && !isFinishing) session.start() }
-                        return@setItems
-                    }
-                    8 -> { muted = !muted; session.audioEnabled = !muted }
-                    9 -> setPerformance(!opt("perf", false))
-                    10 -> { showCheats(); return@setItems }
-                    11 -> { pickVolume(); return@setItems }
-                }
-                if (started) session.start()
+        val dlg = android.app.Dialog(this)
+        var handedOff = false // another window took over (it restarts the game when it closes)
+        fun handOff(f: () -> Unit) { handedOff = true; dlg.dismiss(); f() }
+        val red = Color.rgb(0xC8, 0x24, 0x3A)
+        val soft = Color.rgb(0xA5, 0x9F, 0xB3)
+        fun round(fill: Int, stroke: Int, r: Int = 11) = GradientDrawable().apply { cornerRadius = dp(r).toFloat(); setColor(fill); setStroke(dp(1), stroke) }
+        fun label(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+        val panel = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = round(Color.argb(215, 0x16, 0x12, 0x1C), Color.argb(40, 255, 255, 255), 18)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+        }
+        val head = android.widget.LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(label(game.title, 16f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
+            android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(label("✕", 18f, soft).apply { setPadding(dp(12), 0, dp(4), 0); setOnClickListener { dlg.dismiss() } })
+        panel.addView(head)
+        // Quick actions
+        val quick = android.widget.LinearLayout(this).apply { setPadding(0, dp(10), 0, dp(4)) }
+        fun action(t: String, color: Int, f: () -> Unit) {
+            quick.addView(label(t, 13f, color, true).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(11), 0, dp(11))
+                background = round(Color.argb(18, 255, 255, 255), Color.argb(26, 255, 255, 255), 10)
+                foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, round(Color.WHITE, Color.WHITE, 10))
+                setOnClickListener { f() }
+            }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        }
+        action("Resume", Color.WHITE) { dlg.dismiss() }
+        action("Restart", Color.WHITE) { handOff { confirmRestart() } }
+        action("Report", Color.WHITE) { handOff { Reporter.ask(this, game.title, null, CrashReport.menuReport(this, game.title), extra = "Sent from the game menu") { if (started && !isFinishing) session.start() } } }
+        action("Quit", Color.rgb(0xFF, 0x8A, 0x9A)) { handedOff = true; dlg.dismiss(); finish() }
+        panel.addView(quick)
+        fun section(t: String) = panel.addView(label(t.uppercase(), 11f, soft, true).apply { letterSpacing = 0.06f; setPadding(dp(3), dp(12), 0, dp(6)) })
+        var grid: android.widget.GridLayout? = null
+        fun newGrid() {
+            grid = android.widget.GridLayout(this).apply { columnCount = 2 }
+            panel.addView(grid)
+        }
+        fun cell(v: View) {
+            grid!!.addView(v, android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED), android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)).apply {
+                width = 0; setMargins(dp(3), dp(3), dp(3), dp(3))
+            })
+        }
+        // A toggle tile: a light on the left and the name; red glow when on.
+        fun toggle(name: String, note: String?, isOn: () -> Boolean, flip: (Boolean) -> Unit) {
+            val dot = View(this)
+            val text = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            text.addView(label(name, 13f, Color.WHITE, true))
+            if (note != null) text.addView(label(note, 10f, soft))
+            val tile = android.widget.LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(11), dp(10), dp(10), dp(10)); minimumHeight = dp(48)
+                addView(dot, android.widget.LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(10) })
+                addView(text, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
             }
-            .setOnCancelListener { if (started) session.start() }
-            .show()
+            fun paint() {
+                val on = isOn()
+                tile.background = if (on) android.graphics.drawable.LayerDrawable(arrayOf(
+                    round(Color.argb(70, 0xC8, 0x24, 0x3A), Color.argb(0, 0, 0, 0), 13).apply { setStroke(dp(4), Color.argb(55, 0xC8, 0x24, 0x3A)) },
+                    round(Color.argb(230, 0x3B, 0x18, 0x20), red, 11))).apply { setLayerInset(1, dp(2), dp(2), dp(2), dp(2)) }
+                    else android.graphics.drawable.InsetDrawable(round(Color.argb(16, 255, 255, 255), Color.argb(26, 255, 255, 255), 11), dp(2))
+                dot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (on) Color.rgb(0xFF, 0x5A, 0x6E) else Color.argb(70, 255, 255, 255))
+                    if (on) setStroke(dp(2), Color.argb(90, 0xFF, 0x5A, 0x6E))
+                }
+            }
+            paint()
+            tile.setOnClickListener { flip(!isOn()); paint(); buzz(it) }
+            cell(tile)
+        }
+        // A row that opens a choice or another window.
+        fun row(name: String, value: String, f: () -> Unit) {
+            val r = android.widget.LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); minimumHeight = dp(48)
+                background = android.graphics.drawable.InsetDrawable(round(Color.argb(16, 255, 255, 255), Color.argb(26, 255, 255, 255), 11), dp(2))
+                addView(label(name, 13f, Color.WHITE, true), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label(value, 13f, Color.rgb(0xFF, 0x8A, 0x9A), true))
+                setOnClickListener { f() }
+            }
+            cell(r)
+        }
+        val later = "Applies next start"
+        fun nextStart() = Toast.makeText(this, "This applies the next time you start the game.", Toast.LENGTH_SHORT).show()
+
+        section("Screen"); newGrid()
+        toggle("Portrait", "Turns right away", { opt("portrait", false) }) { v ->
+            setOpt("portrait", v)
+            requestedOrientation = if (v) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            session.viewportAlignment = if (v) com.swordfish.libretrodroid.ViewportAlignment.TOP else com.swordfish.libretrodroid.ViewportAlignment.CENTER
+        }
+        toggle("Widescreen", "Restarts the game", { game.screen == "wide" }) { v ->
+            game.screen = if (v) "wide" else "fit"
+            Library.update(this, game)
+            handedOff = true; dlg.dismiss(); recreateGame()
+        }
+        toggle("Stretch", null, { opt("stretch", false) }) { v -> setOpt("stretch", v); applyStretch() }
+        toggle("Blurred sides", later, { opt("blurbg", false) }) { v -> setOpt("blurbg", v); nextStart() }
+        toggle("Time and battery", null, { opt("info", false) }) { v -> setOpt("info", v); updateInfo() }
+
+        section("Speed"); newGrid()
+        toggle("Performance", "Skips frames when behind", { opt("perf", false) }) { v -> setPerformance(v) }
+        toggle("Map optimization", later, { opt("mapOpt", true) }) { v -> setOpt("mapOpt", v); nextStart() }
+        toggle("Animated tiles", later, { opt("animTiles", true) }) { v -> setOpt("animTiles", v); nextStart() }
+        row("Speed", speedLabel(speed)) { handOff { pickSpeed() } }
+
+        section("Controls"); newGrid()
+        toggle("On-screen buttons", null, { pad != null }) { v -> forcePad = v; updatePad(); paintToolbar() }
+        toggle("Vibration", null, { opt("vibrate", true) }) { v -> setOpt("vibrate", v) }
+        toggle("Floating stick", null, { opt("floating", false) }) { v -> setOpt("floating", v); rebuildPad() }
+        toggle("Diagonals", "Floating stick", { opt("diagonal", false) }) { v -> setOpt("diagonal", v); rebuildPad() }
+        toggle("Auto-fire button", null, { opt("autofireBtn", false) }) { v -> setOpt("autofireBtn", v); rebuildPad() }
+
+        section("Sound"); newGrid()
+        toggle("Mute", null, { muted }) { v -> muted = v; session.audioEnabled = !v }
+        row("Volume", "${(prefs.getFloat("gain", 1.75f) * 100).toInt()}%") { handOff { pickVolume() } }
+
+        section("More"); newGrid()
+        row("Button size", "›") { handOff { showButtonLook() } }
+        row("Companion look", "›") { handOff { showCompanionLook() } }
+        row("Cheats", "›") { handOff { showCheats() } }
+        toggle("Speed reports", "Help tune slow phones", { prefs.getString("speedShare", "ask") == "yes" }) { v ->
+            prefs.edit().putString("speedShare", if (v) "yes" else "no").apply()
+        }
+
+        val dm = resources.displayMetrics
+        val scroll = android.widget.ScrollView(this).apply { addView(panel); isVerticalScrollBarEnabled = false }
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.setContentView(scroll)
+        dlg.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setLayout(minOf((dm.widthPixels * 0.94f).toInt(), dp(520)), WindowManager.LayoutParams.WRAP_CONTENT)
+            setDimAmount(0.35f)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                attributes = attributes.apply { blurBehindRadius = dp(14) }
+            }
+        }
+        dlg.setOnDismissListener { if (!handedOff && started && !isFinishing) session.start() }
+        dlg.show()
     }
 
     // Volume boost: many games are quiet on phones. Peaks are rounded off, so
