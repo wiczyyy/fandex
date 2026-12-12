@@ -354,7 +354,6 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             place.text = trainer?.optString("name")?.ifEmpty { null }?.let { "$it's party" } ?: "Party"
             val bits = mutableListOf("${party.length()} of 6")
             if (trainer?.has("badges") == true && !trainer.isNull("badges")) bits += "${trainer.optInt("badges")} badges"
-            if (trainer?.has("money") == true && !trainer.isNull("money")) bits += "$${"%,d".format(trainer.optLong("money"))}"
             sub.text = bits.joinToString(" · ")
             val ps = party.toString() + iconsReady()
             if (ps != lastParty) { lastParty = ps; buildParty(party) }
@@ -664,6 +663,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 val e = list.optJSONObject(j) ?: continue
                 val lv = if (e.optInt("lo") == e.optInt("hi")) "Lv ${e.optInt("lo")}" else "Lv ${e.optInt("lo")}–${e.optInt("hi")}"
                 val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+                // Its little picture, so you know what you're looking for
+                r.addView(iconView(e.optJSONObject("icon"), 32), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(6) })
                 r.addView(text(e.optString("name"), 13f, CompanionColors.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
                 r.addView(text("$lv · ${e.optInt("chance")}%  ", 11f, CompanionColors.SOFT))
                 r.addView(markChip(e.optString("mark")))
@@ -768,7 +769,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 else MapView(context).apply { interactive = false; set(s.optJSONObject("map"), grid) }
             t.addView(mini, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        home.addView(mapTile, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6); height = 0 }.also { mapTile.minimumHeight = dp(110) })
+        home.addView(mapTile, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6); height = 0 }.also { mapTile.minimumHeight = dp(70) })
         // Three numbers
         val d = s.optJSONObject("dex")
         val wild = s.optJSONArray("wild") ?: JSONArray()
@@ -787,18 +788,20 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         stat("Wild here", if (kinds == 0) "None" else "$kinds", if (fresh > 0) "$fresh new to you" else "on this map", Color.rgb(0x3B, 0x18, 0x20), "wild", Color.rgb(0xF0, 0xB0, 0xBA))
         // Last saved: turns red after half an hour without saving
         val saved = if (s.isNull("saved")) 0L else s.optLong("saved", 0L)
+        val loadedOnly = s.optString("savedKind") == "loaded"
+        val since = if (loadedOnly) "since you loaded" else "since you saved"
         val mins = if (saved > 0) ((System.currentTimeMillis() / 1000 - saved) / 60).coerceAtLeast(0) else -1L
         val (big, small) = when {
             mins < 0 -> "—" to "not saved yet"
-            mins < 1 -> "Now" to "just saved"
-            mins < 60 -> "$mins min" to "since you saved"
-            mins < 60 * 48 -> "${mins / 60} h" to "since you saved"
-            else -> "${mins / 1440} d" to "since you saved"
+            mins < 1 -> "Now" to (if (loadedOnly) "save loaded" else "just saved")
+            mins < 60 -> "$mins min" to since
+            mins < 60 * 48 -> "${mins / 60} h" to since
+            else -> "${mins / 1440} d" to since
         }
         val late = mins >= 30
         stat("Last saved", big, small, if (late) Color.rgb(0x5A, 0x14, 0x22) else CompanionColors.CARD, "home", if (late) Color.rgb(0xFF, 0x8A, 0x9A) else CompanionColors.SOFT)
         home.addView(row, LinearLayout.LayoutParams(-1, dp(78)).apply { topMargin = dp(6) })
-        otherList.addView(home, LinearLayout.LayoutParams(-1, 0, 1f).apply { height = 0 }.also { home.minimumHeight = dp(260) })
+        otherList.addView(home, LinearLayout.LayoutParams(-1, 0, 1f).apply { height = 0 })
         // Keep "min since you saved" ticking while Home is open
         removeCallbacks(homeTick)
         postDelayed(homeTick, 60_000)
@@ -867,7 +870,6 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 val lp = LinearLayout.LayoutParams(0, -1, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
                 if (p != null) r.addView(card(i + k, p, big = false), lp) else r.addView(View(context), lp)
             }
-            r.minimumHeight = dp(76)
             partyList.addView(r, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(6); height = 0 })
             i += 2
         }
@@ -900,7 +902,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             if (!big) setOnClickListener { open = i; buildParty(state?.optJSONArray("party") ?: JSONArray()) }
         }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val size = if (big) 80 else 68
+        val size = if (big) 80 else 60
         // The battle picture once it's ready; the party icon until then.
         val pic = p.optJSONObject("sprite")?.takeIf { cachedIcon(it) != null } ?: p.optJSONObject("icon")
         row.addView(iconView(pic, size), LinearLayout.LayoutParams(dp(size), dp(size)).apply { marginEnd = dp(8) })

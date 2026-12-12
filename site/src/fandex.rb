@@ -2083,8 +2083,16 @@ module FanDex
       # file's own time.
       attr_accessor :saved_now
 
+      # Until the first save this session, count from when the save was
+      # loaded (the first time the player stands on a map).
+      def saved_kind
+        @saved_now ? "saved" : "loaded"
+      end
+
       def saved_at
         return @saved_now if @saved_now
+        @loaded_at ||= Time.now.to_i
+        return @loaded_at
         @save_file_time ||= begin
           f = (t { ::SaveData::FILE_PATH } rescue nil) || (t { ::RTP.getSaveFileName("Game.rxdata") } rescue nil)
           f && t { ::File.file?(f) } ? (t { ::File.mtime(f).to_i } || false) : false
@@ -2130,7 +2138,7 @@ module FanDex
         hook_battle
         hook_saves
         state = { "v" => 1, "map" => timed("map") { map_state }, "party" => timed("party") { party_state },
-                  "trainer" => trainer_state, "battle" => timed("battle") { battle_state }, "saved" => saved_at }
+                  "trainer" => trainer_state, "battle" => timed("battle") { battle_state }, "saved" => saved_at, "savedKind" => saved_kind }
         if @frame % 120 == 0 || @extra.nil?
           @extra ||= {}
           @extra["wild"] = timed("wild") { wild_state }
@@ -2487,6 +2495,16 @@ module FanDex
       # The app shows the game's own party icon. Loose files it reads itself;
       # icons packed inside the game's archive are copied out here, a pixel at
       # a time, one icon per frame.
+      # The small party-style picture of a species (for the Wild tab)
+      def species_icon(sp)
+        path = t { ::GameData::Species.icon_filename(sp) } ||
+               t { pbCheckPokemonIconFiles([sp, false, false, 0, false], false) } ||
+               t { format("Graphics/Icons/icon%03d", sp) if sp.is_a?(Integer) }
+        icon_for(path)
+      rescue StandardError
+        nil
+      end
+
       def icon(pk, egg)
         icon_for(t { ::GameData::Species.icon_filename_from_pokemon(pk) } || t { pbPokemonIconFile(pk) })
       end
@@ -2893,7 +2911,7 @@ module FanDex
             total = slots.sum { |sl| sl[0].to_i }
             total = 1 if total <= 0
             slots.each do |chance, sp, lo, hi|
-              r = rows[sp] ||= { "name" => species_name(sp), "chance" => 0, "lo" => lo, "hi" => hi || lo, "mark" => dex_mark(sp) }
+              r = rows[sp] ||= { "name" => species_name(sp), "chance" => 0, "lo" => lo, "hi" => hi || lo, "mark" => dex_mark(sp), "icon" => species_icon(sp) }
               r["chance"] += chance.to_i * 100 / total
               r["lo"] = [r["lo"], lo].min
               r["hi"] = [r["hi"], hi || lo].max
@@ -2911,7 +2929,7 @@ module FanDex
               rows = {}
               slots.each_with_index do |(sp, lo, hi), j|
                 next if sp.nil? || sp == 0
-                r = rows[sp] ||= { "name" => species_name(sp), "chance" => 0, "lo" => lo, "hi" => hi || lo, "mark" => dex_mark(sp) }
+                r = rows[sp] ||= { "name" => species_name(sp), "chance" => 0, "lo" => lo, "hi" => hi || lo, "mark" => dex_mark(sp), "icon" => species_icon(sp) }
                 r["chance"] += (chances && chances[k] && chances[k][j]).to_i
                 r["lo"] = [r["lo"], lo].min
                 r["hi"] = [r["hi"], hi || lo].max
