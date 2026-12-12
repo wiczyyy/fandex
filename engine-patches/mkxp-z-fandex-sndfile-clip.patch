@@ -1,0 +1,17 @@
+diff --git a/src/audio/sndfilesource.cpp b/src/audio/sndfilesource.cpp
+index 45f4fea5..20c9a57d 100644
+--- a/src/audio/sndfilesource.cpp
++++ b/src/audio/sndfilesource.cpp
+@@ -151,6 +151,12 @@ struct SndfileSource : ALDataSource
+ 			return;
+ 		}
+ 
++		/* FanDex: MP3s (decoded as floats) often go a little past full
++		 * volume in loud parts. Without clipping, libsndfile wraps those
++		 * samples round to the opposite extreme: heard as crackling at the
++		 * same spots every time. Clip them instead, like other players do. */
++		handle.command(SFC_SET_CLIPPING, NULL, SF_TRUE);
++
+ 		info.alFormat = chooseALFormat(sizeof(int16_t), info.channels);
+ 		info.frameSize = sizeof(int16_t) * info.channels;
+ 
