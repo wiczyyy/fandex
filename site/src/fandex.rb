@@ -1250,6 +1250,23 @@ module FanDex
           odd = names.reject(&:ascii_only?)
           FanDex.log("  Tilesets folder: #{names.size} files, #{odd.size} with accents: #{odd.first(6).map(&:inspect).join(', ')}")
           FanDex.log("  Tilesets sample: #{names.sort.first(12).join(', ')[0, 300]}")
+          root = (::Dir.children(".") rescue []).sort
+          FanDex.log("  game folder: #{root.join(', ')[0, 400]}")
+          hits = []
+          walk = lambda do |d, depth|
+            (::Dir.children(d) rescue []).each do |e|
+              f = "#{d}/#{e}"
+              if ::File.directory?(f)
+                walk.call(f, depth + 1) if depth < 3 && hits.size < 8
+              elsif e =~ /\A0*#{($game_map.map_id rescue 0)}\b/
+                hits << f
+              end
+            end
+          end
+          walk.call("Graphics", 0)
+          FanDex.log("  files named #{($game_map.map_id rescue '?')}: #{hits.first(8).join(', ')}")
+          deep = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(12)
+          FanDex.log("  full chain: #{deep.join(' < ')[0, 900]}")
         rescue StandardError => e
           FanDex.log("  tileset note failed: #{e.class}")
         end
@@ -2045,7 +2062,7 @@ FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 # reports sent from the game menu. Read-only: nothing in the game changes.
 begin
   if $RGSS_SCRIPTS.is_a?(Array)
-    pat = /resize_screen|Win32API|SetWindowPos|MoveWindow|GetSystemMetrics|SCREEN_?(WIDTH|HEIGHT)|VIEWPORT_(WIDTH|HEIGHT|OFFSET)|Viewport\.new|Graphics\.(width|height)|tileset_name|Tilesets|class\s+(Tilemap|Spriteset_Map|Game_Map)\b|def\s+(screen_x|screen_y|adjust_x|adjust_y)/
+    pat = /resize_screen|SetWindowPos|MoveWindow|GetSystemMetrics|SCREEN_?(WIDTH|HEIGHT)|VIEWPORT_(WIDTH|HEIGHT|OFFSET)|Viewport\.new|Graphics\.(width|height)|tileset|Tilesets|pbGetTileset|==\s*["']\?["']|class\s+(Tilemap|Spriteset_Map|Game_Map)\b|def\s+(screen_x|screen_y|adjust_x|adjust_y)/
     out = []
     $RGSS_SCRIPTS.each_with_index do |sc, i|
       next unless sc.is_a?(Array) && sc[3].is_a?(String)
