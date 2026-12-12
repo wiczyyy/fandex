@@ -1,8 +1,12 @@
 diff --git a/libretrodroid/src/main/cpp/audio.cpp b/libretrodroid/src/main/cpp/audio.cpp
-index c6e721a..3253716 100644
+index c6e721a..d1d9709 100644
 --- a/libretrodroid/src/main/cpp/audio.cpp
 +++ b/libretrodroid/src/main/cpp/audio.cpp
-@@ -19,6 +19,7 @@
+@@ -16,9 +16,11 @@
+  */
+ 
+ #include "log.h"
++#include <android/log.h>
  
  #include "audio.h"
  #include <cmath>
@@ -10,7 +14,7 @@ index c6e721a..3253716 100644
  #include <memory>
  
  namespace libretrodroid {
-@@ -82,16 +83,53 @@ int32_t Audio::computeAudioBufferSize() {
+@@ -82,16 +84,53 @@ int32_t Audio::computeAudioBufferSize() {
  
  double Audio::computeMaximumLatency() const {
      double maxLatency = (audioLatencySettings->bufferSizeInVideoFrames / contentRefreshRate) * 1000;
@@ -65,7 +69,16 @@ index c6e721a..3253716 100644
      startRequested = false;
      if (stream != nullptr)
          stream->requestStop();
-@@ -120,6 +158,38 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+@@ -115,11 +154,57 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+     int32_t currentFramesToSubmit = std::round(framesToSubmit);
+     framesToSubmit -= currentFramesToSubmit;
+ 
++    // FanDex: count moments the sound ran dry (the game didn't hand over
++    // sound in time: heard as a click or crackle), for reports.
++    int32_t haveFrames = fifoBuffer->getFullFramesAvailable();
++    if (haveFrames < currentFramesToSubmit) { statGaps++; statMissing += currentFramesToSubmit - haveFrames; }
+     fifoBuffer->readNow(temporaryAudioBuffer.get(), currentFramesToSubmit * 2);
+ 
      auto outputArray = reinterpret_cast<int16_t *>(audioData);
      resampler.resample(temporaryAudioBuffer.get(), currentFramesToSubmit, outputArray, numFrames);
  
@@ -81,6 +94,7 @@ index c6e721a..3253716 100644
 +        // between two chunks of sound is heard as a click, and many in a row
 +        // (loud music like a victory jingle) as crackling.
 +        float start = limiterGain;
++        if (want < g * 0.98f) statCuts++;
 +        float end = want < start ? want : start + (want - start) * 0.02f;
 +        float step = (end - start) / (float) std::max(numFrames, 1);
 +        float cur = start;
@@ -101,11 +115,20 @@ index c6e721a..3253716 100644
 +        limiterGain = end;
 +    }
 +
++    // Loudest sample before the boost, and how often the limiter had to cut in.
++    statCalls++;
++    if (statCalls % 2000 == 0) {
++        if (statGaps > 0 || statCuts > 0)
++            __android_log_print(ANDROID_LOG_INFO, "FanDex", "Sound check: %d gaps (%d frames missing), limiter cut in %d times, boost %.2f",
++                                statGaps, statMissing, statCuts, (double) gain.load());
++        statGaps = 0; statMissing = 0; statCuts = 0;
++    }
++
      latencyTuner->tune();
  
      return oboe::DataCallbackResult::Continue;
 diff --git a/libretrodroid/src/main/cpp/audio.h b/libretrodroid/src/main/cpp/audio.h
-index b0cb5ed..344ffab 100644
+index b0cb5ed..1aeb3c2 100644
 --- a/libretrodroid/src/main/cpp/audio.h
 +++ b/libretrodroid/src/main/cpp/audio.h
 @@ -22,6 +22,9 @@
@@ -127,7 +150,7 @@ index b0cb5ed..344ffab 100644
  
      void start();
      void stop();
-@@ -55,11 +58,24 @@ public:
+@@ -55,11 +58,25 @@ public:
  public:
      void write(const int16_t *data, size_t frames);
      void setPlaybackSpeed(const double newPlaybackSpeed);
@@ -136,6 +159,7 @@ index b0cb5ed..344ffab 100644
 +    bool isThreaded() const { return (bool) pump; }
 +    std::atomic<float> gain { 1.0f };
 +    float limiterGain = 1.0f;
++    int32_t statGaps = 0, statMissing = 0, statCuts = 0, statCalls = 0;
 +    // FanDex: for threaded-audio cores, a thread that asks the core for more
 +    // sound whenever the buffer drops below half full.
 +    // FanDex: a longer sound buffer for cores that mix on their own thread, so a
@@ -152,7 +176,7 @@ index b0cb5ed..344ffab 100644
      bool initializeStream();
      std::unique_ptr<Audio::AudioLatencySettings> findBestLatencySettings(bool preferLowLatencyAudio);
      double computeMaximumLatency() const;
-@@ -88,6 +104,11 @@ private:
+@@ -88,6 +105,11 @@ private:
  
      double playbackSpeed = 1.0;
  
