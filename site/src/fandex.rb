@@ -1069,6 +1069,15 @@ class Bitmap
 end
 
 
+# Old scripts call obj.id (the RGSS name for object_id). The engine answers
+# with a warning every time, which can flood the log many times a frame
+# (Pokemon Gadir Deluxe's shadow script). Same answer, no warning.
+class Object
+  def id
+    object_id
+  end
+end
+
 # Ruby 3.2 removed File.exists? / Dir.exists? (old spellings of exist?).
 # Many games still use them. Added now, and again each frame if something
 # takes them away.

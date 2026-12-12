@@ -52,6 +52,18 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private var companion: CompanionPanel? = null
     private var companionHost: View? = null // portrait split: the panel with its drag handle
     private var gameSurface: SurfaceView? = null
+    private var lastSurfaceSize: Pair<Int, Int>? = null
+
+    private fun refitSurface() {
+        val sv = gameSurface ?: return
+        ui.removeCallbacks(refitNow)
+        ui.postDelayed(refitNow, 120)
+    }
+
+    private val refitNow = Runnable {
+        val sv = gameSurface
+        if (sv != null && attached && !isFinishing) runCatching { session.detach(); session.attach(sv) }
+    }
     private val prefs by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
     private fun opt(name: String, def: Boolean) = prefs.getBoolean(name, def)
     private fun setOpt(name: String, v: Boolean) = prefs.edit().putBoolean(name, v).apply()
@@ -237,9 +249,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     runCatching { h.surface.setFrameRate(refresh, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
             }
             // The screen turned or the game area was resized (portrait split):
-            // tell the player the new size, or the picture stays where it was.
+            // hand the surface to the player again so it re-fits the picture.
             override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {
-                if (attached) runCatching { com.swordfish.libretrodroid.LibretroDroid.onSurfaceChanged(w, hh) }
+                if (!attached) return
+                val size = w to hh
+                if (lastSurfaceSize != null && lastSurfaceSize != size) refitSurface()
+                lastSurfaceSize = size
             }
             override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
         })
@@ -266,6 +281,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             slow.cancel()
             if (isFinishing || isDestroyed) return@launch
             session.attach(surface)
+            lastSurfaceSize = surface.width to surface.height
             attached = true
             runCatching { session.setAudioGain(prefs.getFloat("gain", 1.75f)) }
             frame.removeView(loading)
