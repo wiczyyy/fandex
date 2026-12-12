@@ -201,6 +201,7 @@ module Graphics
       FanDex.hook_events
       FanDex.hook_blur
       FanDex.hook_tiles
+      FanDex.hook_map_tileset
       FanDex.hook_text_entry
       FanDex.hook_transfer
       FanDex.hook_still_tiles
@@ -1243,9 +1244,11 @@ module FanDex
       if p.to_s =~ /tilesets/i && !@tiles_noted
         @tiles_noted = true
         begin
-          ts = ($data_tilesets[$game_map.map.tileset_id] rescue nil) || ($data_tilesets[$game_map.tileset_id] rescue nil)
-          nm = ts ? ts.tileset_name.to_s : "?"
-          FanDex.log("  map #{($game_map.map_id rescue '?')} tileset #{(ts.id rescue '?')}: #{nm.inspect} (#{nm.encoding}, bytes #{nm.bytes.first(24).join(' ')})")
+          gm = $game_map
+          raw = (gm.instance_variable_get(:@map) rescue nil)
+          tid = (raw.tileset_id rescue nil)
+          ts = (tid && $data_tilesets ? $data_tilesets[tid] : nil) rescue nil
+          FanDex.log("  map #{(gm.map_id rescue '?')}: saved tileset #{(gm.tileset_name rescue nil).inspect}, game data tileset #{tid.inspect} #{(ts ? ts.tileset_name : nil).inspect}")
           names = (::Dir.children("Graphics/Tilesets") rescue [])
           odd = names.reject(&:ascii_only?)
           FanDex.log("  Tilesets folder: #{names.size} files, #{odd.size} with accents: #{odd.first(6).map(&:inspect).join(', ')}")
@@ -2039,6 +2042,50 @@ unless ::HTTPLite.respond_to?(:get)
     end
   end
   FanDex.log(FanDex.http_online? ? "Downloads go through the FanDex app" : "Downloads answered offline (HTTPLite stand-in)")
+end
+
+# Saved games keep the map's tileset name. A save made with another version
+# of the game (or on another player) can name a tileset picture this copy of
+# the game doesn't have, and the map draws with a black ground. When that
+# picture is missing, use the tileset the game's own data gives for the map.
+module FanDex
+  module MapTilesetFix
+    def initialize(*args)
+      FanDex.check_map_tileset(args[0].is_a?(::Game_Map) ? args[0] : $game_map) rescue nil
+      super
+    end
+  end
+
+  def self.tileset_there?(name)
+    return true if name.nil? || name.to_s.empty?
+    base = "Graphics/Tilesets/#{name}"
+    [base, "#{base}.png", "#{base}.PNG"].any? { |p| ::File.file?(p) rescue false }
+  end
+
+  def self.check_map_tileset(m)
+    return unless m && m.respond_to?(:tileset_name)
+    name = m.tileset_name
+    return if tileset_there?(name)
+    raw = m.instance_variable_get(:@map)
+    tid = raw.respond_to?(:tileset_id) ? raw.tileset_id : nil
+    ts = tid && $data_tilesets ? $data_tilesets[tid] : nil
+    fresh = ts ? ts.tileset_name : nil
+    @tileset_logs = (@tileset_logs || 0) + 1
+    log("Map #{(m.map_id rescue '?')} tileset picture #{name.inspect} missing; game data says tileset #{tid.inspect} #{fresh.inspect}") if @tileset_logs <= 4
+    return unless fresh && fresh != name && tileset_there?(fresh)
+    m.instance_variable_set(:@tileset_name, fresh)
+    m.instance_variable_set(:@autotile_names, ts.autotile_names) if ts.respond_to?(:autotile_names)
+    log("  using #{fresh.inspect} instead") if @tileset_logs <= 4
+  end
+
+  def self.hook_map_tileset
+    return if @map_tileset_hooked
+    return unless defined?(::Spriteset_Map) && defined?(::Game_Map)
+    @map_tileset_hooked = true
+    ::Spriteset_Map.prepend(MapTilesetFix)
+  rescue StandardError
+    nil
+  end
 end
 
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
