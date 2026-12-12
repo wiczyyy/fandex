@@ -237,6 +237,11 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                         for (i in 0 until bag.length()) bag.optJSONObject(i)?.optJSONArray("items")?.let { items ->
                             for (k in 0 until items.length()) iconFor(items.optJSONArray(k)?.optJSONObject(2))
                         }
+                        // Wild list pictures: (kind, list of Pokémon) groups
+                        val wild = j.optJSONArray("wild") ?: JSONArray()
+                        for (g in 0 until wild.length()) wild.optJSONObject(g)?.optJSONArray("list")?.let { l ->
+                            for (k in 0 until l.length()) iconFor(l.optJSONObject(k)?.optJSONObject("icon"))
+                        }
                         val region = j.optJSONObject("map")?.optJSONObject("region")
                         val pic = iconFor(region?.optJSONObject("picture"))
                         val pts = loadPoints(region?.optString("points"))
