@@ -2025,6 +2025,39 @@ end
 
 FanDex.log("Compatibility layer loaded (screen: #{FanDex::MODE})")
 
+# For reports: the lines in this game's own scripts that set its screen size or
+# draw its map, so a "wrong size" or "black ground" report shows the cause.
+# Written once to fandex-companion/scripts-note.txt; the app adds it to
+# reports sent from the game menu. Read-only: nothing in the game changes.
+begin
+  if $RGSS_SCRIPTS.is_a?(Array)
+    pat = /resize_screen|Win32API|SetWindowPos|MoveWindow|GetSystemMetrics|SCREEN_?(WIDTH|HEIGHT)|VIEWPORT_(WIDTH|HEIGHT|OFFSET)|Viewport\.new|Graphics\.(width|height)|tileset_name|Tilesets|class\s+(Tilemap|Spriteset_Map|Game_Map)\b|def\s+(screen_x|screen_y|adjust_x|adjust_y)/
+    out = []
+    $RGSS_SCRIPTS.each_with_index do |sc, i|
+      next unless sc.is_a?(Array) && sc[3].is_a?(String)
+      name = sc[1].to_s.dup.force_encoding("UTF-8").scrub("?")
+      text = sc[3].dup.force_encoding("UTF-8").scrub("?")
+      lines = text.split(/\r\n|\n|\r/)
+      hits = []
+      lines.each_with_index do |l, n|
+        next if l.strip.start_with?("#")
+        hits << "  #{n + 1}: #{l.strip[0, 150]}" if l =~ pat
+      end
+      lone_cr = text.scan(/\r(?!\n)/).size
+      next if hits.empty? && lone_cr == 0
+      out << "#{format('%03d', i)} #{name}#{lone_cr > 0 ? " (#{lone_cr} lone CR)" : ''}"
+      out.concat(hits.first(25))
+      out << "  ... #{hits.size - 25} more" if hits.size > 25
+      break if out.size > 400
+    end
+    Dir.mkdir("fandex-companion") rescue nil
+    File.open("fandex-companion/scripts-note.txt", "wb") { |f| f.write(out.join("\n")[0, 20000]) }
+    FanDex.log("Script note: #{out.size} lines")
+  end
+rescue StandardError => e
+  FanDex.log("Script note failed: #{e.class}")
+end
+
 # Windows calls some games make to find their own game window ("RGSS Player"),
 # for example for mouse support. The engine answers FindWindow already; these
 # answer the other forms the same way, so the game doesn't stop with

@@ -67,7 +67,7 @@ object CrashReport {
     }
 
     // What the engine is doing right now (from the in-game menu).
-    fun menuReport(ctx: Context, title: String): String {
+    fun menuReport(ctx: Context, title: String, notes: String = ""): String {
         val log = runCatching {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "5000"))
             p.inputStream.bufferedReader().readLines()
@@ -88,6 +88,7 @@ object CrashReport {
             append("Loading screen still up: ${loadingShown}\n")
             append("\nEngine:\n${engineLog(ctx).ifBlank { "(no engine messages yet)" }}\n")
             append("\nLog:\n${log.ifBlank { "(the app couldn't read its log)" }}\n")
+            if (notes.isNotBlank()) append("\nGame scripts (screen and map lines):\n").append(notes.take(15000)).append("\n")
         }
         return report
     }

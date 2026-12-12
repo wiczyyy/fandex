@@ -164,7 +164,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 val err = gameError()
                 if (err != null) {
                     Reporter.ask(this@GameActivity, game.title, "${game.title} ran into an error and closed:\n$err",
-                        CrashReport.menuReport(this@GameActivity, game.title), trigger = "error") { finish() }
+                        CrashReport.menuReport(this@GameActivity, game.title, scriptsNote()), trigger = "error") { finish() }
                 } else finish()
                 return
             }
@@ -209,7 +209,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             .setMessage("The game hasn't drawn anything for ${(now - stuckSince) / 1000} seconds.\n\nSome games take a long time to load a new game, a save or a big map, especially the first time or on slower phones. If it's loading, it will carry on by itself. If it stays stuck, send a report so it can be fixed.")
             .setPositiveButton("Keep waiting") { _, _ -> stuckLimit += 90_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false }
             .setNeutralButton("Send report") { _, _ ->
-                Reporter.ask(this, game.title, "${game.title} stopped responding.", CrashReport.menuReport(this, game.title), trigger = "stuck") {
+                Reporter.ask(this, game.title, "${game.title} stopped responding.", CrashReport.menuReport(this, game.title, scriptsNote()), trigger = "stuck") {
                     stuckLimit += 90_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false
                 }
             }
@@ -295,7 +295,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     .setMessage("${game.title} couldn't keep running.\n\n${err.message ?: err.javaClass.simpleName}")
                     .setPositiveButton("Back to My games") { _, _ -> finish() }
                     .setNeutralButton("Send report") { _, _ ->
-                        Reporter.ask(this@GameActivity, game.title, "${game.title} couldn't keep running.", CrashReport.menuReport(this@GameActivity, game.title), trigger = "error") { finish() }
+                        Reporter.ask(this@GameActivity, game.title, "${game.title} couldn't keep running.", CrashReport.menuReport(this@GameActivity, game.title, scriptsNote()), trigger = "error") { finish() }
                     }
                     .setCancelable(false).show()
             }
@@ -647,6 +647,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         companionHost = host
     }
 
+    // The game script's note about the screen and map lines in the game's own
+    // scripts (see fandex.rb), added to reports.
+    private fun scriptsNote(): String = runCatching {
+        (listOf(File(game.dir, "fandex-companion")) + GameFolders.writeDirs(Setup.savesDir(this, game)).map { File(it, "fandex-companion") })
+            .map { File(it, "scripts-note.txt") }.filter { it.isFile }.maxByOrNull { it.lastModified() }?.readText() ?: ""
+    }.getOrDefault("")
+
     // ---- On-screen keyboard ----
 
     // Tells the game script whether keys should type letters (FanDex keyboard
@@ -715,7 +722,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
         action("Resume", Color.WHITE) { dlg.dismiss() }
         action("Restart", Color.WHITE) { handOff { confirmRestart() } }
-        action("Report", Color.WHITE) { handOff { Reporter.ask(this, game.title, null, CrashReport.menuReport(this, game.title), extra = "Sent from the game menu") { if (started && !isFinishing) session.start() } } }
+        action("Report", Color.WHITE) { handOff { Reporter.ask(this, game.title, null, CrashReport.menuReport(this, game.title, scriptsNote()), extra = "Sent from the game menu") { if (started && !isFinishing) session.start() } } }
         action("Quit", Color.rgb(0xFF, 0x8A, 0x9A)) { handedOff = true; dlg.dismiss(); finish() }
         panel.addView(quick)
         fun section(t: String) = panel.addView(label(t.uppercase(), 11f, soft, true).apply { letterSpacing = 0.06f; setPadding(dp(3), dp(12), 0, dp(6)) })
