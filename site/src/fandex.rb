@@ -2520,6 +2520,9 @@ module FanDex
           path = plain if t { FanDex::Paths.fix("#{plain}.png") }.then { |f| f && t { File.file?(f) } }
         end
         path ||= t { pbCheckPokemonIconFiles([sp, false, false, 0, false], false) }
+        if (@wild_icon_logs = (@wild_icon_logs || 0) + 1) <= 3
+          FanDex.log("Wild picture for #{sp.inspect}: #{path.inspect}")
+        end
         icon_for(path)
       rescue StandardError
         nil

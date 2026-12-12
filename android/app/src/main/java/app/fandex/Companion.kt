@@ -781,9 +781,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         fun stat(title: String, big: String, small: String, color: Int, go: String, smallColor: Int = CompanionColors.SOFT) =
             row.addView(tile(title, color, go) { t ->
-                t.addView(text(big, 22f, CompanionColors.TEXT, bold = true).apply { maxLines = 1 })
+                t.addView(text(big, 20f, CompanionColors.TEXT, bold = true).apply { maxLines = 1; includeFontPadding = false })
                 t.addView(text(small, 11f, smallColor).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-            }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
         stat("Pokédex", "${d?.optInt("owned") ?: 0}", "caught · ${d?.optInt("seen") ?: 0} seen", CompanionColors.CARD, "dex")
         stat("Wild here", if (kinds == 0) "None" else "$kinds", if (fresh > 0) "$fresh new to you" else "on this map", Color.rgb(0x3B, 0x18, 0x20), "wild", Color.rgb(0xF0, 0xB0, 0xBA))
         // Last saved: turns red after half an hour without saving
@@ -800,7 +800,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         }
         val late = mins >= 30
         stat("Last saved", big, small, if (late) Color.rgb(0x5A, 0x14, 0x22) else CompanionColors.CARD, "home", if (late) Color.rgb(0xFF, 0x8A, 0x9A) else CompanionColors.SOFT)
-        home.addView(row, LinearLayout.LayoutParams(-1, dp(78)).apply { topMargin = dp(6) })
+        // Tall enough for its words at any text size (the tiles set the height)
+        row.isBaselineAligned = false
+        home.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         otherList.addView(home, LinearLayout.LayoutParams(-1, 0, 1f).apply { height = 0 })
         // Keep "min since you saved" ticking while Home is open
         removeCallbacks(homeTick)
