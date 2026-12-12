@@ -687,8 +687,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val quick = android.widget.LinearLayout(this).apply { setPadding(0, dp(10), 0, dp(4)) }
         fun action(t: String, color: Int, f: () -> Unit) {
             quick.addView(label(t, 13f, color, true).apply {
-                gravity = Gravity.CENTER; setPadding(0, dp(11), 0, dp(11))
+                gravity = Gravity.CENTER; maxLines = 1
                 background = round(Color.argb(18, 255, 255, 255), Color.argb(26, 255, 255, 255), 10)
+                setPadding(dp(2), dp(11), dp(2), dp(11))
                 foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, round(Color.WHITE, Color.WHITE, 10))
                 setOnClickListener { f() }
             }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
@@ -699,22 +700,30 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         action("Quit", Color.rgb(0xFF, 0x8A, 0x9A)) { handedOff = true; dlg.dismiss(); finish() }
         panel.addView(quick)
         fun section(t: String) = panel.addView(label(t.uppercase(), 11f, soft, true).apply { letterSpacing = 0.06f; setPadding(dp(3), dp(12), 0, dp(6)) })
-        var grid: android.widget.GridLayout? = null
+        // Two tiles per row, equal widths (text is cut short rather than
+        // pushing the panel wider than the screen).
+        var block: android.widget.LinearLayout? = null
+        var rowNow: android.widget.LinearLayout? = null
         fun newGrid() {
-            grid = android.widget.GridLayout(this).apply { columnCount = 2 }
-            panel.addView(grid)
+            block = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            panel.addView(block)
+            rowNow = null
         }
         fun cell(v: View) {
-            grid!!.addView(v, android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED), android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)).apply {
-                width = 0; setMargins(dp(3), dp(3), dp(3), dp(3))
-            })
+            var r = rowNow
+            if (r == null || r.childCount >= 2) {
+                r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; weightSum = 2f }
+                block!!.addView(r, android.widget.LinearLayout.LayoutParams(-1, -2))
+                rowNow = r
+            }
+            r.addView(v, android.widget.LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         }
         // A toggle tile: a light on the left and the name; red glow when on.
         fun toggle(name: String, note: String?, isOn: () -> Boolean, flip: (Boolean) -> Unit) {
             val dot = View(this)
             val text = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            text.addView(label(name, 13f, Color.WHITE, true))
-            if (note != null) text.addView(label(note, 10f, soft))
+            text.addView(label(name, 13f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            if (note != null) text.addView(label(note, 10f, soft).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             val tile = android.widget.LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(11), dp(10), dp(10), dp(10)); minimumHeight = dp(48)
                 addView(dot, android.widget.LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(10) })
@@ -726,6 +735,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     round(Color.argb(70, 0xC8, 0x24, 0x3A), Color.argb(0, 0, 0, 0), 13).apply { setStroke(dp(4), Color.argb(55, 0xC8, 0x24, 0x3A)) },
                     round(Color.argb(230, 0x3B, 0x18, 0x20), red, 11))).apply { setLayerInset(1, dp(2), dp(2), dp(2), dp(2)) }
                     else android.graphics.drawable.InsetDrawable(round(Color.argb(16, 255, 255, 255), Color.argb(26, 255, 255, 255), 11), dp(2))
+                // A new background resets the padding: put it back so the light
+                // and the words stay inside the tile.
+                tile.setPadding(dp(13), dp(10), dp(10), dp(10))
                 dot.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(if (on) Color.rgb(0xFF, 0x5A, 0x6E) else Color.argb(70, 255, 255, 255))
@@ -739,9 +751,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         // A row that opens a choice or another window.
         fun row(name: String, value: String, f: () -> Unit) {
             val r = android.widget.LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); minimumHeight = dp(48)
+                gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48)
                 background = android.graphics.drawable.InsetDrawable(round(Color.argb(16, 255, 255, 255), Color.argb(26, 255, 255, 255), 11), dp(2))
-                addView(label(name, 13f, Color.WHITE, true), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                addView(label(name, 13f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
                 addView(label(value, 13f, Color.rgb(0xFF, 0x8A, 0x9A), true))
                 setOnClickListener { f() }
             }
