@@ -1,5 +1,5 @@
 diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
-index 98890baf..ebe74e23 100644
+index 98890baf..472504ba 100644
 --- a/src/filesystem/filesystem.cpp
 +++ b/src/filesystem/filesystem.cpp
 @@ -49,6 +49,7 @@
@@ -199,10 +199,30 @@ index 98890baf..ebe74e23 100644
      createPathCache();
  }
  
-@@ -728,6 +889,103 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
-     PHYSFS_enumerate(dir, openReadEnumCB, &data);
-   }
- 
+@@ -725,7 +886,120 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
+     for (size_t i = 0; i < fileList.size(); ++i)
+       openReadEnumCB(&data, dir, fileList[i].c_str());
+   } else {
+-    PHYSFS_enumerate(dir, openReadEnumCB, &data);
++    /* FanDex: without the file index, listing a whole folder for every
++     * picture is slow on phone storage (0.1-0.2 s each in big folders, felt
++     * as stutter). Most games spell names right: try the exact name with
++     * the usual endings first, and only list the folder if none is there. */
++    static const char *exts[] = {"", ".png", ".gif", ".jpg", ".jpeg", ".bmp",
++                                 ".ogg", ".wav", ".mp3", ".mid", ".midi",
++                                 ".rxdata", ".rvdata", ".rvdata2", ".txt", 0};
++    for (int e = 0; exts[e] && !data.stopSearching; ++e) {
++      std::string name = std::string(file) + exts[e];
++      std::string full = root ? name : std::string(dir) + "/" + name;
++      PHYSFS_Stat st;
++      if (!PHYSFS_stat(full.c_str(), &st) || st.filetype != PHYSFS_FILETYPE_REGULAR)
++        continue;
++      openReadEnumCB(&data, dir, name.c_str());
++    }
++    if (!data.stopSearching && data.matchCount == 0)
++      PHYSFS_enumerate(dir, openReadEnumCB, &data);
++  }
++
 +  /* FanDex: the saved index may be out of date (game updated). Before
 +   * scanning the whole game again (slow: 30+ seconds for big games on phone
 +   * storage), look in just this one folder. Many games try to open files
@@ -298,8 +318,6 @@ index 98890baf..ebe74e23 100644
 +    openRead(handler, filename);
 +    p->fdxRetrying = false;
 +    return;
-+  }
-+
+   }
+ 
    if (data.physfsError)
-     handler.exception = Exception(Exception::PHYSFSError, "PhysFS: %s", data.physfsError);
-   else if (data.matchCount == 0)
