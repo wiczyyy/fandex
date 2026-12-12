@@ -440,6 +440,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun showCheats() {
         val names = arrayOf("Heal party", "Get items (balls, Rare Candies, Full Restores)", "Level up party (+1)", "Walk through walls (on/off)", "Add 10,000 money")
+        var back = false
         AlertDialog.Builder(this)
             .setTitle("Cheats")
             .setItems(names) { _, i ->
@@ -454,7 +455,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     }, 250)
                 }, 400)
             }
-            .setOnDismissListener { if (started) session.start() }
+            .setNegativeButton("Back") { _, _ -> back = true }
+            .setPositiveButton("Close", null)
+            .setOnDismissListener { if (back) showMenu() else if (started) session.start() }
             .show()
     }
 
@@ -842,18 +845,22 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun pickVolume() {
         val steps = floatArrayOf(1f, 1.5f, 1.75f, 2f, 2.5f, 3f)
         val cur = steps.indexOfFirst { it == prefs.getFloat("gain", 1.75f) }.coerceAtLeast(0)
+        var back = false
         AlertDialog.Builder(this).setTitle("Volume")
             .setSingleChoiceItems(steps.map { "${(it * 100).toInt()}%" + if (it == 1f) " (as the game plays it)" else "" }.toTypedArray(), cur) { d, i ->
                 prefs.edit().putFloat("gain", steps[i]).apply()
                 session.setAudioGain(steps[i]); d.dismiss()
             }
-            .setOnDismissListener { if (started) session.start() }
+            .setNegativeButton("Back") { _, _ -> back = true }
+            .setPositiveButton("Close", null)
+            .setOnDismissListener { if (back) showMenu() else if (started) session.start() }
             .show()
     }
 
     private fun pickSpeed() {
         val speeds = floatArrayOf(1f, 1.25f, 1.5f, 1.75f, 2f, 3f, 4f)
         val cur = speeds.indexOfFirst { it == speed }.coerceAtLeast(0)
+        var back = false
         AlertDialog.Builder(this)
             .setTitle("Game speed")
             .setSingleChoiceItems(speeds.map { if (it == 1f) "1× (normal)" else speedLabel(it) }.toTypedArray(), cur) { d, i ->
@@ -861,7 +868,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 setSpeed(speeds[i])
                 d.dismiss()
             }
-            .setOnDismissListener { if (started) session.start() }
+            .setNegativeButton("Back") { _, _ -> back = true }
+            .setPositiveButton("Close", null)
+            .setOnDismissListener { if (back) showMenu() else if (started) session.start() }
             .show()
     }
 
