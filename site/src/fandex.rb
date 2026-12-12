@@ -2065,9 +2065,23 @@ module FanDex
     fresh = ts ? ts.tileset_name : nil
     @tileset_logs = (@tileset_logs || 0) + 1
     log("Map #{(m.map_id rescue '?')} tileset picture #{name.inspect} missing; game data says tileset #{tid.inspect} #{fresh.inspect}") if @tileset_logs <= 4
-    return unless fresh && fresh != name && tileset_there?(fresh)
+    unless fresh && tileset_there?(fresh)
+      # The map kept in the save names a tileset this game doesn't have (an
+      # old save, or one from another version): read the map's own file.
+      file = (load_data(format("Data/Map%03d.rxdata", m.map_id)) rescue nil)
+      ftid = file.respond_to?(:tileset_id) ? file.tileset_id : nil
+      fts = ftid && $data_tilesets ? $data_tilesets[ftid] : nil
+      log("  map file says tileset #{ftid.inspect} #{(fts ? fts.tileset_name : nil).inspect} (#{($data_tilesets.size rescue '?')} tilesets)") if @tileset_logs <= 4
+      return unless fts && tileset_there?(fts.tileset_name)
+      ts = fts
+      fresh = fts.tileset_name
+      raw.tileset_id = ftid if raw.respond_to?(:tileset_id=)
+    end
+    return if fresh == name
     m.instance_variable_set(:@tileset_name, fresh)
-    m.instance_variable_set(:@autotile_names, ts.autotile_names) if ts.respond_to?(:autotile_names)
+    %w[autotile_names passages priorities terrain_tags].each do |k|
+      m.instance_variable_set(:"@#{k}", ts.send(k)) if ts.respond_to?(k) && m.instance_variable_defined?(:"@#{k}")
+    end
     log("  using #{fresh.inspect} instead") if @tileset_logs <= 4
   end
 
