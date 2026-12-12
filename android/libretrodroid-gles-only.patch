@@ -1,5 +1,5 @@
 diff --git a/libretrodroid/src/main/cpp/audio.cpp b/libretrodroid/src/main/cpp/audio.cpp
-index c6e721a..c3c512d 100644
+index c6e721a..5d3d1dd 100644
 --- a/libretrodroid/src/main/cpp/audio.cpp
 +++ b/libretrodroid/src/main/cpp/audio.cpp
 @@ -16,9 +16,11 @@
@@ -69,7 +69,7 @@ index c6e721a..c3c512d 100644
      startRequested = false;
      if (stream != nullptr)
          stream->requestStop();
-@@ -115,10 +154,56 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+@@ -115,10 +154,65 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
      int32_t currentFramesToSubmit = std::round(framesToSubmit);
      framesToSubmit -= currentFramesToSubmit;
  
@@ -87,6 +87,15 @@ index c6e721a..c3c512d 100644
 +    // smoothly when the music gets loud (instead of squashing each peak),
 +    // and comes back slowly.
 +    float g = gain.load();
++    // FanDex: Auto volume (gain below zero). Quiet games are brought up to an
++    // even level (up to 4x); loud ones are left as they are. Follows the
++    // loudest recent sound, falling back over a few seconds.
++    if (g < 0) {
++        float blockPeak = 0;
++        for (int32_t i = 0; i < numFrames * 2; i++) { float a = std::fabs((float) outputArray[i]); if (a > blockPeak) blockPeak = a; }
++        autoPeak = std::max(blockPeak, autoPeak * 0.997f);
++        g = std::clamp(16000.0f / std::max(autoPeak, 2000.0f), 1.0f, 4.0f);
++    }
 +    if (g > 1.001f) {
 +        float peak = 0;
 +        for (int32_t i = 0; i < numFrames * 2; i++) { float a = std::fabs((float) outputArray[i]); if (a > peak) peak = a; }
@@ -127,7 +136,7 @@ index c6e721a..c3c512d 100644
      latencyTuner->tune();
  
 diff --git a/libretrodroid/src/main/cpp/audio.h b/libretrodroid/src/main/cpp/audio.h
-index b0cb5ed..9b68db9 100644
+index b0cb5ed..68be27c 100644
 --- a/libretrodroid/src/main/cpp/audio.h
 +++ b/libretrodroid/src/main/cpp/audio.h
 @@ -22,6 +22,9 @@
@@ -149,7 +158,7 @@ index b0cb5ed..9b68db9 100644
  
      void start();
      void stop();
-@@ -55,11 +58,25 @@ public:
+@@ -55,11 +58,26 @@ public:
  public:
      void write(const int16_t *data, size_t frames);
      void setPlaybackSpeed(const double newPlaybackSpeed);
@@ -158,6 +167,7 @@ index b0cb5ed..9b68db9 100644
 +    bool isThreaded() const { return (bool) pump; }
 +    std::atomic<float> gain { 1.0f };
 +    float limiterGain = 1.0f;
++    float autoPeak = 0.0f;
 +    int32_t statGaps = 0, statMissing = 0, statCuts = 0, statCalls = 0, statPeak = 0;
 +    // FanDex: for threaded-audio cores, a thread that asks the core for more
 +    // sound whenever the buffer drops below half full.
@@ -175,7 +185,7 @@ index b0cb5ed..9b68db9 100644
      bool initializeStream();
      std::unique_ptr<Audio::AudioLatencySettings> findBestLatencySettings(bool preferLowLatencyAudio);
      double computeMaximumLatency() const;
-@@ -88,6 +105,11 @@ private:
+@@ -88,6 +106,11 @@ private:
  
      double playbackSpeed = 1.0;
  

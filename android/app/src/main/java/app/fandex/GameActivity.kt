@@ -283,7 +283,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             session.attach(surface)
             lastSurfaceSize = surface.width to surface.height
             attached = true
-            runCatching { session.setAudioGain(prefs.getFloat("gain", 1.75f)) }
+            runCatching { session.setAudioGain(prefs.getFloat("gain", -1f)) }
             frame.removeView(loading)
             applyStretch()
         }
@@ -819,7 +819,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
         section("Sound"); newGrid()
         toggle("Mute", null, { muted }) { v -> muted = v; session.audioEnabled = !v }
-        row("Volume", "${(prefs.getFloat("gain", 1.75f) * 100).toInt()}%") { handOff { pickVolume() } }
+        row("Volume", prefs.getFloat("gain", -1f).let { if (it < 0) "Auto" else "${(it * 100).toInt()}%" }) { handOff { pickVolume() } }
 
         section("More"); newGrid()
         row("Button size", "›") { handOff { showButtonLook() } }
@@ -850,11 +850,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // Volume boost: many games are quiet on phones. Peaks are rounded off, so
     // louder doesn't crackle.
     private fun pickVolume() {
-        val steps = floatArrayOf(1f, 1.5f, 1.75f, 2f, 2.5f, 3f)
-        val cur = steps.indexOfFirst { it == prefs.getFloat("gain", 1.75f) }.coerceAtLeast(0)
+        // Auto (-1): quiet games are brought up to an even level, loud ones left alone.
+        val steps = floatArrayOf(-1f, 1f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+        val cur = steps.indexOfFirst { it == prefs.getFloat("gain", -1f) }.coerceAtLeast(0)
         var back = false
         AlertDialog.Builder(this).setTitle("Volume")
-            .setSingleChoiceItems(steps.map { "${(it * 100).toInt()}%" + if (it == 1f) " (as the game plays it)" else "" }.toTypedArray(), cur) { d, i ->
+            .setSingleChoiceItems(steps.map { if (it < 0) "Auto (evens out quiet games)" else "${(it * 100).toInt()}%" + if (it == 1f) " (as the game plays it)" else "" }.toTypedArray(), cur) { d, i ->
                 prefs.edit().putFloat("gain", steps[i]).apply()
                 session.setAudioGain(steps[i]); d.dismiss()
             }
