@@ -2882,13 +2882,23 @@ module FanDex
         # copy for the whole battle: the battle state is only made every few
         # seconds in busy games, so a time limit made the picture vanish and
         # come back while a new copy was made.
+        # Animated sprites hand over a new picture every few frames, so two
+        # looks a few seconds apart see different pictures: keep the first.
+        # A picture that is still the same one on the next look is a real
+        # change (a downloaded sprite replacing a stand-in): use that.
         @bs_keys ||= {}
         prev = @bs_keys[i]
         size = [t { bmp.width }, t { bmp.height }]
+        oid = bmp.object_id
         if prev && prev[2] == species && prev[3] == size
-          key = prev[0]
+          if prev[0] != key && prev[4] == oid
+            @bs_keys[i] = [key, @frame, species, size, oid]
+          else
+            prev[4] = oid
+            key = prev[0]
+          end
         else
-          @bs_keys[i] = [key, @frame, species, size]
+          @bs_keys[i] = [key, @frame, species, size, oid]
         end
         out = "icons/#{key[0, 90]}.raw"
         unless t { File.file?("#{DIR}/#{out}") }
