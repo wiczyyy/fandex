@@ -1240,6 +1240,20 @@ module FanDex
       # on modern Ruby), for the report.
       where = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(4)
       FanDex.log("  asked by: #{where.join(' < ')[0, 400]}") unless where.empty?
+      if p.to_s =~ /tilesets/i && !@tiles_noted
+        @tiles_noted = true
+        begin
+          ts = ($data_tilesets[$game_map.map.tileset_id] rescue nil) || ($data_tilesets[$game_map.tileset_id] rescue nil)
+          nm = ts ? ts.tileset_name.to_s : "?"
+          FanDex.log("  map #{($game_map.map_id rescue '?')} tileset #{(ts.id rescue '?')}: #{nm.inspect} (#{nm.encoding}, bytes #{nm.bytes.first(24).join(' ')})")
+          names = (::Dir.children("Graphics/Tilesets") rescue [])
+          odd = names.reject(&:ascii_only?)
+          FanDex.log("  Tilesets folder: #{names.size} files, #{odd.size} with accents: #{odd.first(6).map(&:inspect).join(', ')}")
+          FanDex.log("  Tilesets sample: #{names.sort.first(12).join(', ')[0, 300]}")
+        rescue StandardError => e
+          FanDex.log("  tileset note failed: #{e.class}")
+        end
+      end
     end
 
     def self.install
