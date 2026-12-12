@@ -114,7 +114,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private val mapView = MapView(ctx)
     private val regionView = RegionView(ctx)
     private val partyList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-    private val partyScroll = ScrollView(ctx).apply { addView(partyList); isVerticalScrollBarEnabled = false }
+    private val partyScroll = ScrollView(ctx).apply { addView(partyList); isVerticalScrollBarEnabled = false; isFillViewport = true }
     // Battle, Wild, Bag and Dex share one scrolling list, rebuilt when its data changes.
     private val otherList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val otherScroll = ScrollView(ctx).apply { addView(otherList); isVerticalScrollBarEnabled = false; isFillViewport = true }
@@ -327,7 +327,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val battleMoves = s != null && tab == "battle" && s.optJSONObject("battle") != null && battleView == "moves"
         battleBar.visibility = if (battleMoves) View.VISIBLE else View.GONE
         // In a battle the screen title isn't needed: more room for the moves.
-        headBox.visibility = if (s != null && tab == "battle" && s.optJSONObject("battle") != null) View.GONE else View.VISIBLE
+        headBox.visibility = if (s != null && (tab == "home" || tab == "battle" && s.optJSONObject("battle") != null)) View.GONE else View.VISIBLE
         if (s == null) { place.text = ""; sub.text = ""; return }
         val tr = s.optJSONObject("trainer")
         strip.text = s.optJSONObject("map")?.optString("name")?.ifEmpty { null } ?: "FanDex"
@@ -720,65 +720,91 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     }
 
     // ---- Home: a card for each tab, at a glance ----
+    // Home: the whole party in a strip along the top (a dot marks anyone who
+    // needs healing), the map filling the middle, and three numbers at the
+    // bottom: Pokédex, wild Pokémon here and when you last saved.
     private fun buildHome(s: JSONObject) {
         val home = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        fun pair(a: View, b: View) {
-            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            r.addView(a, LinearLayout.LayoutParams(0, dp(132), 1f).apply { marginEnd = dp(3) })
-            r.addView(b, LinearLayout.LayoutParams(0, dp(132), 1f).apply { marginStart = dp(3) })
-            home.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-        }
-        fun tile(title: String, color: Int, go: String, fill: (LinearLayout) -> Unit) = LinearLayout(context).apply {
+        fun tile(title: String?, color: Int, go: String, fill: (LinearLayout) -> Unit) = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(color, 14, CompanionColors.LINE)
             setPadding(dp(9), dp(7), dp(9), dp(7))
-            addView(text(title.uppercase(), 10f, CompanionColors.SOFT, bold = true).apply { letterSpacing = 0.1f; setPadding(0, 0, 0, dp(4)) })
+            if (title != null) addView(text(title.uppercase(), 10f, CompanionColors.SOFT, bold = true).apply { letterSpacing = 0.1f; setPadding(0, 0, 0, dp(3)) })
             fill(this)
             setOnClickListener { showTab(go) }
         }
+        // Party strip: six slots, icon on top, a slim HP bar under it
         val party = s.optJSONArray("party") ?: JSONArray()
-        val partyTile = tile("Party", CompanionColors.CARD, "party") { t ->
-            for (i in 0 until minOf(4, party.length())) {
-                val p = party.optJSONObject(i) ?: continue
-                val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(1), 0, dp(1)) }
-                r.addView(iconView(p.optJSONObject("icon"), 20), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(5) })
-                val c = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                val name = if (p.optBoolean("egg")) "Egg" else p.optString("name").ifEmpty { p.optString("species") }
-                c.addView(text(name, 11f, CompanionColors.TEXT, bold = true).apply { maxLines = 1 })
-                val f = p.optInt("hp").toFloat() / maxOf(1, p.optInt("max"))
-                c.addView(HpBarView(context, f, hpColor(f)), LinearLayout.LayoutParams(-1, dp(3)))
-                r.addView(c, LinearLayout.LayoutParams(0, -2, 1f))
-                t.addView(r)
+        val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        for (i in 0 until 6) {
+            val p = party.optJSONObject(i)
+            val slot = FrameLayout(context).apply {
+                background = rounded(CompanionColors.CARD, 11, CompanionColors.LINE)
+                setPadding(dp(4), dp(5), dp(4), dp(6))
+                setOnClickListener { showTab("party") }
             }
-            if (party.length() == 0) t.addView(text("No Pokémon yet", 11f, CompanionColors.SOFT))
+            if (p != null) {
+                val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+                col.addView(iconView(p.optJSONObject("icon"), 40), LinearLayout.LayoutParams(dp(40), dp(40)))
+                if (!p.optBoolean("egg")) {
+                    val f = p.optInt("hp").toFloat() / maxOf(1, p.optInt("max"))
+                    col.addView(HpBarView(context, f, hpColor(f)), LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(4) })
+                }
+                slot.addView(col, FrameLayout.LayoutParams(-1, -2))
+                // Needs healing: fainted, low HP or a status problem
+                val st = p.optString("status")
+                val hurt = !p.optBoolean("egg") && (p.optInt("hp") == 0 || st.isNotEmpty() && st != "null" && st != "none" ||
+                    p.optInt("hp").toFloat() / maxOf(1, p.optInt("max")) <= 0.25f)
+                if (hurt) slot.addView(View(context).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (p.optInt("hp") == 0) CompanionColors.RED else Color.rgb(0xE8, 0xB3, 0x3A)); setStroke(dp(2), CompanionColors.BASE) }
+                }, FrameLayout.LayoutParams(dp(11), dp(11), Gravity.TOP or Gravity.END))
+            }
+            strip.addView(slot, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
         }
-        val mapTile = tile("Map", Color.rgb(0x1D, 0x3A, 0x5C), "map") { t ->
+        home.addView(strip, LinearLayout.LayoutParams(-1, -2))
+        // The map, as big as the space allows
+        val mapTile = tile(null, Color.rgb(0x1D, 0x3A, 0x5C), "map") { t ->
             val mini: View = if (regionView.ready) RegionView(context).apply { interactive = false; copyFrom(regionView) }
                 else MapView(context).apply { interactive = false; set(s.optJSONObject("map"), grid) }
             t.addView(mini, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        pair(partyTile, mapTile)
+        home.addView(mapTile, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6); height = 0 }.also { mapTile.minimumHeight = dp(110) })
+        // Three numbers
         val d = s.optJSONObject("dex")
-        val dexTile = tile("Pokédex", CompanionColors.CARD, "dex") { t ->
-            t.addView(text("${d?.optInt("owned") ?: 0}", 26f, CompanionColors.TEXT, bold = true))
-            t.addView(text("caught · ${d?.optInt("seen") ?: 0} seen", 11f, CompanionColors.SOFT))
-            val seen = maxOf(1, d?.optInt("seen") ?: 1)
-            t.addView(HpBarView(context, (d?.optInt("owned") ?: 0).toFloat() / seen, CompanionColors.TEAL), LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(6) })
-        }
         val wild = s.optJSONArray("wild") ?: JSONArray()
         var kinds = 0; var fresh = 0
         val names = HashSet<String>()
         for (i in 0 until wild.length()) wild.optJSONObject(i)?.optJSONArray("list")?.let { l ->
             for (k in 0 until l.length()) l.optJSONObject(k)?.let { if (names.add(it.optString("name"))) { kinds++; if (it.optString("mark") == "new") fresh++ } }
         }
-        val wildTile = tile("Wild here", Color.rgb(0x3B, 0x18, 0x20), "wild") { t ->
-            t.addView(text(if (kinds == 0) "None" else "$kinds", 26f, CompanionColors.TEXT, bold = true))
-            t.addView(text(if (kinds == 0) "on this map" else "kinds on this map", 11f, Color.rgb(0xF0, 0xB0, 0xBA)))
-            if (fresh > 0) t.addView(text("$fresh new to you", 12f, Color.WHITE, bold = true).apply { setPadding(0, dp(6), 0, 0) })
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        fun stat(title: String, big: String, small: String, color: Int, go: String, smallColor: Int = CompanionColors.SOFT) =
+            row.addView(tile(title, color, go) { t ->
+                t.addView(text(big, 22f, CompanionColors.TEXT, bold = true).apply { maxLines = 1 })
+                t.addView(text(small, 11f, smallColor).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+        stat("Pokédex", "${d?.optInt("owned") ?: 0}", "caught · ${d?.optInt("seen") ?: 0} seen", CompanionColors.CARD, "dex")
+        stat("Wild here", if (kinds == 0) "None" else "$kinds", if (fresh > 0) "$fresh new to you" else "on this map", Color.rgb(0x3B, 0x18, 0x20), "wild", Color.rgb(0xF0, 0xB0, 0xBA))
+        // Last saved: turns red after half an hour without saving
+        val saved = if (s.isNull("saved")) 0L else s.optLong("saved", 0L)
+        val mins = if (saved > 0) ((System.currentTimeMillis() / 1000 - saved) / 60).coerceAtLeast(0) else -1L
+        val (big, small) = when {
+            mins < 0 -> "—" to "not saved yet"
+            mins < 1 -> "Now" to "just saved"
+            mins < 60 -> "$mins min" to "since you saved"
+            mins < 60 * 48 -> "${mins / 60} h" to "since you saved"
+            else -> "${mins / 1440} d" to "since you saved"
         }
-        pair(dexTile, wildTile)
-        otherList.addView(home)
+        val late = mins >= 30
+        stat("Last saved", big, small, if (late) Color.rgb(0x5A, 0x14, 0x22) else CompanionColors.CARD, "home", if (late) Color.rgb(0xFF, 0x8A, 0x9A) else CompanionColors.SOFT)
+        home.addView(row, LinearLayout.LayoutParams(-1, dp(78)).apply { topMargin = dp(6) })
+        otherList.addView(home, LinearLayout.LayoutParams(-1, 0, 1f).apply { height = 0 }.also { home.minimumHeight = dp(260) })
+        // Keep "min since you saved" ticking while Home is open
+        removeCallbacks(homeTick)
+        postDelayed(homeTick, 60_000)
     }
+
+    private val homeTick = Runnable { if (tab == "home") { otherKey = ""; render() } }
 
     private fun hpColor(f: Float) = when { f > 0.5f -> CompanionColors.TEAL; f > 0.2f -> Color.rgb(0xE8, 0xB3, 0x3A); else -> CompanionColors.RED }
 
@@ -837,10 +863,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             for (k in 0..1) {
                 val p = party.optJSONObject(i + k)
-                val lp = LinearLayout.LayoutParams(0, -2, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
+                // Cards stretch to fill the tab: no empty space under the party
+                val lp = LinearLayout.LayoutParams(0, -1, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
                 if (p != null) r.addView(card(i + k, p, big = false), lp) else r.addView(View(context), lp)
             }
-            partyList.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            r.minimumHeight = dp(76)
+            partyList.addView(r, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(6); height = 0 })
             i += 2
         }
     }
@@ -868,10 +896,11 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             orientation = LinearLayout.VERTICAL
             background = tint(types.optString(0, ""), types.optString(1, ""))
             setPadding(dp(8), dp(8), dp(8), dp(8))
+            gravity = Gravity.CENTER_VERTICAL
             if (!big) setOnClickListener { open = i; buildParty(state?.optJSONArray("party") ?: JSONArray()) }
         }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val size = if (big) 72 else 52
+        val size = if (big) 80 else 68
         // The battle picture once it's ready; the party icon until then.
         val pic = p.optJSONObject("sprite")?.takeIf { cachedIcon(it) != null } ?: p.optJSONObject("icon")
         row.addView(iconView(pic, size), LinearLayout.LayoutParams(dp(size), dp(size)).apply { marginEnd = dp(8) })

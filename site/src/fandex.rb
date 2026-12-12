@@ -2078,6 +2078,47 @@ module FanDex
         false
       end
 
+      # When the game was last saved (seconds since 1970), for the companion's
+      # "Saved 12 min ago". Before the first save this session: the save
+      # file's own time.
+      attr_accessor :saved_now
+
+      def saved_at
+        return @saved_now if @saved_now
+        @save_file_time ||= begin
+          f = (t { ::SaveData::FILE_PATH } rescue nil) || (t { ::RTP.getSaveFileName("Game.rxdata") } rescue nil)
+          f && t { ::File.file?(f) } ? (t { ::File.mtime(f).to_i } || false) : false
+        end
+        @save_file_time || nil
+      end
+
+      def hook_saves
+        return if @saves_hooked
+        @saves_hooked = true
+        mark = proc { FanDex::Companion.saved_now = Time.now.to_i }
+        if defined?(::Game) && ::Game.respond_to?(:save)
+          ::Game.singleton_class.class_eval do
+            alias_method :fandex_saved_save, :save
+            define_method(:save) do |*a, &b|
+              r = fandex_saved_save(*a, &b)
+              mark.call if r
+              r
+            end
+          end
+        elsif Object.private_method_defined?(:pbSave) || Object.method_defined?(:pbSave)
+          Object.class_eval do
+            alias_method :fandex_saved_pbSave, :pbSave
+            define_method(:pbSave) do |*a, &b|
+              r = fandex_saved_pbSave(*a, &b)
+              mark.call if r
+              r
+            end
+          end
+        end
+      rescue StandardError
+        nil
+      end
+
       def tick
         return if @broken
         return unless on?
@@ -2087,8 +2128,9 @@ module FanDex
         return unless @frame % 20 == 0
         return unless defined?(::Game_Map) && $game_map && $game_player
         hook_battle
+        hook_saves
         state = { "v" => 1, "map" => timed("map") { map_state }, "party" => timed("party") { party_state },
-                  "trainer" => trainer_state, "battle" => timed("battle") { battle_state } }
+                  "trainer" => trainer_state, "battle" => timed("battle") { battle_state }, "saved" => saved_at }
         if @frame % 120 == 0 || @extra.nil?
           @extra ||= {}
           @extra["wild"] = timed("wild") { wild_state }
