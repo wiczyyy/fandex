@@ -2878,17 +2878,17 @@ module FanDex
         # sprite a new picture every few frames. Keep the first one unless the
         # picture has stayed the same for a while (a real swap, like a "?"
         # replaced by a downloaded sprite).
+        # The same Pokémon with a picture of the same size keeps its first
+        # copy for the whole battle: the battle state is only made every few
+        # seconds in busy games, so a time limit made the picture vanish and
+        # come back while a new copy was made.
         @bs_keys ||= {}
         prev = @bs_keys[i]
-        if prev && prev[0] != key
-          if prev[2] == species && @frame - prev[1] < 120
-            prev[1] = @frame
-            key = prev[0]
-          else
-            @bs_keys[i] = [key, @frame, species]
-          end
-        elsif prev.nil?
-          @bs_keys[i] = [key, @frame, species]
+        size = [t { bmp.width }, t { bmp.height }]
+        if prev && prev[2] == species && prev[3] == size
+          key = prev[0]
+        else
+          @bs_keys[i] = [key, @frame, species, size]
         end
         out = "icons/#{key[0, 90]}.raw"
         unless t { File.file?("#{DIR}/#{out}") }
