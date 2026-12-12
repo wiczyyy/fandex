@@ -190,6 +190,8 @@ module Graphics
     # Some games set their size without calling resize_screen (in mkxp.json, for
     # example). On the first frame, report the size, and widen it if needed.
     alias_method :fandex_original_update, :update
+    alias_method :fandex_real_width, :width
+    alias_method :fandex_real_height, :height
 
     def update(*args)
       unless @fandex_first_frame
@@ -198,6 +200,7 @@ module Graphics
         FanDex.report_size
       end
       fd_t0 = Time.now.to_f
+      FanDex.match_screen_size if (@fandex_size_checks = (@fandex_size_checks || 0) + 1) % 60 == 1
       FanDex.hook_events
       FanDex.hook_blur
       FanDex.hook_tiles
@@ -2044,6 +2047,32 @@ unless ::HTTPLite.respond_to?(:get)
   FanDex.log(FanDex.http_online? ? "Downloads go through the FanDex app" : "Downloads answered offline (HTTPLite stand-in)")
 end
 
+# Some old games (a "Sprite_Resizer" script) make Graphics.width/height
+# report their own size (512x384) but never set the real screen, which stays
+# at the engine's 640x480: the game then draws in the top-left corner with a
+# black border. Make the real screen the size the game says it is.
+module FanDex
+  def self.match_screen_size
+    return if @size_matched_off
+    return if FanDex::MODE == "wide"
+    gw = ::Graphics.width
+    gh = ::Graphics.height
+    rw = ::Graphics.fandex_real_width
+    rh = ::Graphics.fandex_real_height
+    return if gw == rw && gh == rh
+    return unless gw.is_a?(Integer) && gh.is_a?(Integer) && gw >= 160 && gh >= 120 && gw <= 2048 && gh <= 2048
+    @size_fixes = (@size_fixes || 0) + 1
+    if @size_fixes > 3
+      @size_matched_off = true
+      return
+    end
+    ::Graphics.fandex_original_resize_screen(gw, gh)
+    log("Screen: game says #{gw}x#{gh} but the screen was #{rw}x#{rh}; matched")
+  rescue StandardError
+    @size_matched_off = true
+  end
+end
+
 # Saved games keep the map's tileset name. A save made with another version
 # of the game (or on another player) can name a tileset picture this copy of
 # the game doesn't have, and the map draws with a black ground. When that
@@ -2075,7 +2104,8 @@ module FanDex
       return unless fts && tileset_there?(fts.tileset_name)
       ts = fts
       fresh = fts.tileset_name
-      raw.tileset_id = ftid if raw.respond_to?(:tileset_id=)
+      # The saved map's other data is likely broken the same way: use the file.
+      m.instance_variable_set(:@map, file) if m.instance_variable_defined?(:@map)
     end
     return if fresh == name
     m.instance_variable_set(:@tileset_name, fresh)
