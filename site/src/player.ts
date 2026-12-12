@@ -428,7 +428,8 @@ const add = async (source: { files: File[] } | { zip: File } | { dir: FileSystem
     added.scan = undefined;
     const scan = await ensureScan(added).catch(() => undefined);
     const extra = scan?.keys.length ? ` It uses extra keys (${scan.keys.slice(0, 6).map((k) => keyBySdl.get(k.sdl)?.label).join(", ")}${scan.keys.length > 6 ? "…" : ""}). Press <b>Extra buttons</b> to put them on a controller or the screen.` : "";
-    notice((opts.replace ? `<b>${escapeHtml(title)}</b> is updated to ${escapeHtml(opts.instant?.version ?? "the latest version")}. Your saves are kept.` : `<b>${escapeHtml(title)}</b> is ready. Press Play.`) + extra);
+    const big = det.bytes > 2e9 ? ` This is a big game (${fmtSize(det.bytes)}): the browser may run it slowly or run out of room. The FanDex Android app handles big games better.` : "";
+    notice((opts.replace ? `<b>${escapeHtml(title)}</b> is updated to ${escapeHtml(opts.instant?.version ?? "the latest version")}. Your saves are kept.` : `<b>${escapeHtml(title)}</b> is ready. Press Play.`) + extra + big);
     render();
   } catch (e) {
     finish();

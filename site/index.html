@@ -43,6 +43,7 @@ button,input,select{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .wrap{max-width:1240px;margin:0 auto;padding-inline:max(4vw,16px)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.bignote{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:rgba(232,154,30,.12);border:1px solid rgba(232,154,30,.45)}
 </style>
 </head>
 <body>
@@ -500,7 +501,9 @@ const ENG=[...new Set(GAMES.map(engOf))].sort((a,b)=>(b=="Pokémon Essentials")-
 // The browser player runs Essentials (RPG Maker XP) games; Pokémon SDK is a different engine.
 const browserOk=g=>INSTANT.has(g.id)||/Essentials/.test(g.engine||"");
 // Games tried in the FanDex player. "works" or "issues", plus a short note.
-const TESTED={"miragea":["works","Plays well, with saves and widescreen. It's a big game, so the first start takes about 2 minutes."],"solar-eclipse":["works","Tested and plays well."],"infinite-fusion":["works","Plays in the FanDex Android app, offline (no new sprite downloads yet). Name entry uses the on-screen letter grid."]};
+const TESTED={"miragea":["works","Plays well, with saves and widescreen. It's a big game, so the first start takes about 2 minutes."],"solar-eclipse":["works","Tested and plays well."],"infinite-fusion":["works","Plays in the FanDex Android app, with new sprites downloading as you play. Name entry uses the on-screen letter grid."]};
+const BIG={"infinite-fusion":"Infinite Fusion is several GB with over 100,000 sprite files. Browsers limit how much one website can store and use, so it may not fit or may run slowly here. Play it in the FanDex Android app instead.","if-hoenn":"Infinite Fusion 2 is very large, like the first game. Browsers limit how much one website can store and use, so play it in the FanDex Android app instead."};
+const bigNote=g=>BIG[g.id]?`<p class="src bignote"><b>Big game:</b> ${esc(BIG[g.id])}</p>`:"";
 const testedOk=g=>!!(TESTED[g.id]&&TESTED[g.id][0]=="works");
 const testChip=g=>g.engine=="Web"?"":TESTED[g.id]?`<span class="tchip ${TESTED[g.id][0]}">${TESTED[g.id][0]=="works"?"✓ Tested in FanDex":"Known issues"}</span>`:"";
 const ORDER=new Map(GAMES.map((g,i)=>[g.id,i]));
@@ -1282,7 +1285,7 @@ let back=null;
 const dlBtns=g=>g.dl?g.dl.map(([l,u],i)=>`<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${i?"":"1. "}Download: ${esc(l)} ↗</a>`).join(""):g.link?`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener">1. Get it from the developer's page ↗</a>`:`<span class="btn" aria-disabled="true">1. Download link not verified yet</span>`;
 let INSTANT=new Set();
 const playBox=g=>INSTANT.has(g.id)?`<div class="play"><h3>Play instantly</h3><p>The developer lets FanDex share this game, so it downloads straight into your browser and updates itself when a new version comes out. Your saves are kept.</p><div class="drop"><a class="btn go" href="./play.html?get=${esc(g.id)}">Play instantly</a></div></div>`
- :/Essentials/.test(g.engine)?`<div class="play"><h3>Play in your browser in two steps</h3><p>FanDex doesn't store games, so the download comes from the developer. After that, the player picks it up from your Downloads folder and nothing is uploaded.</p><div class="drop">${dlBtns(g)}<a class="btn go" href="./play.html">2. Add it to My games</a></div>${g.dl&&g.dl.some(d=>/\.rar/i.test(d[0]+d[1]))?`<p class="src" style="margin:10px 0 0">This download is a .rar file. Add it as it is with Add .zip or .rar.</p>`:""}<p class="src" style="margin:10px 0 0">${TESTED[g.id]?`<b>${TESTED[g.id][0]=="works"?"Tested in FanDex:":"Known issues:"}</b> ${esc(TESTED[g.id][1])}`:"Not tested in FanDex yet. Most Essentials games work."} <a href="https://github.com/wiczyyy/fandex/issues/new?title=${encodeURIComponent("How it ran: "+g.name)}" target="_blank" rel="noopener">Tell us how it ran</a></p></div>`
+ :/Essentials/.test(g.engine)?`<div class="play"><h3>Play in your browser in two steps</h3><p>FanDex doesn't store games, so the download comes from the developer. After that, the player picks it up from your Downloads folder and nothing is uploaded.</p><div class="drop">${dlBtns(g)}<a class="btn go" href="./play.html">2. Add it to My games</a></div>${bigNote(g)}${g.dl&&g.dl.some(d=>/\.rar/i.test(d[0]+d[1]))?`<p class="src" style="margin:10px 0 0">This download is a .rar file. Add it as it is with Add .zip or .rar.</p>`:""}<p class="src" style="margin:10px 0 0">${TESTED[g.id]?`<b>${TESTED[g.id][0]=="works"?"Tested in FanDex:":"Known issues:"}</b> ${esc(TESTED[g.id][1])}`:"Not tested in FanDex yet. Most Essentials games work."} <a href="https://github.com/wiczyyy/fandex/issues/new?title=${encodeURIComponent("How it ran: "+g.name)}" target="_blank" rel="noopener">Tell us how it ran</a></p></div>`
  :g.engine=="Web"?`<div class="play"><h3>Play in your browser</h3><p>This game runs on its own website. Nothing to download.</p><div class="drop"><a class="btn go" href="${esc(g.link)}" target="_blank" rel="noopener">Play on its website ↗</a></div></div>`:`<div class="play"><h3>Play</h3><p>Browser play depends on the game's engine, which is not listed yet.</p></div>`;
 const open=id=>{const g=ALLG.find(x=>x.id==id);if(!g){close(false);return}
  back=document.activeElement;
