@@ -2049,13 +2049,6 @@ end
 # the game doesn't have, and the map draws with a black ground. When that
 # picture is missing, use the tileset the game's own data gives for the map.
 module FanDex
-  module MapTilesetFix
-    def initialize(*args)
-      FanDex.check_map_tileset(args[0].is_a?(::Game_Map) ? args[0] : $game_map) rescue nil
-      super
-    end
-  end
-
   def self.tileset_there?(name)
     return true if name.nil? || name.to_s.empty?
     base = "Graphics/Tilesets/#{name}"
@@ -2082,7 +2075,15 @@ module FanDex
     return if @map_tileset_hooked
     return unless defined?(::Spriteset_Map) && defined?(::Game_Map)
     @map_tileset_hooked = true
-    ::Spriteset_Map.prepend(MapTilesetFix)
+    # Wrapped (not prepended): games alias initialize themselves, and mixing
+    # the two makes Ruby call round in circles.
+    ::Spriteset_Map.class_eval do
+      alias_method :fandex_tileset_initialize, :initialize
+      def initialize(*args, &b)
+        FanDex.check_map_tileset(args[0].is_a?(::Game_Map) ? args[0] : $game_map) rescue nil
+        fandex_tileset_initialize(*args, &b)
+      end
+    end
   rescue StandardError
     nil
   end
