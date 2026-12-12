@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(6), dp(6), dp(6))
             background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(140, 20, 18, 25)); setStroke(dp(1), Color.argb(26, 255, 255, 255)) }
         }
-        head.addView(ImageView(this).apply { setImageResource(R.drawable.fandex_logo) }, LinearLayout.LayoutParams(dp(26), dp(26)))
+        head.addView(ImageView(this).apply { setImageResource(R.drawable.fandex_logo); setOnClickListener { Support.show(this@MainActivity) } }, LinearLayout.LayoutParams(dp(26), dp(26)))
         val narrow = resources.displayMetrics.widthPixels / resources.displayMetrics.density < 480
         if (!narrow) head.addView(TextView(this).apply {
             text = "FanDex"; textSize = 16f; setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD)); setTextColor(ink)
@@ -178,6 +178,9 @@ class MainActivity : AppCompatActivity() {
             settings.edit().putBoolean("grid", !settings.getBoolean("grid", false)).apply()
             v.setImageResource(gridIcon()); refresh()
         }, head)
+        // Made by Wiczy: Discord, Ko-fi, Patreon, GitHub
+        head.addView(iconButton(R.drawable.ic_heart, "About and support FanDex", tint = Color.rgb(0xFF, 0x5A, 0x6E)) { Support.show(this) },
+            LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) })
         root.addView(head)
         val mine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mineView = mine

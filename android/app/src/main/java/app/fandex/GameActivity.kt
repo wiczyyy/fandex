@@ -786,6 +786,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         row("Button size", "›") { handOff { showButtonLook() } }
         row("Companion look", "›") { handOff { showCompanionLook() } }
         row("Cheats", "›") { handOff { showCheats() } }
+        row("Support FanDex", "›") { handOff { Support.show(this) { if (started && !isFinishing) session.start() } } }
         toggle("Speed reports", "Help tune slow phones", { prefs.getString("speedShare", "ask") == "yes" }) { v ->
             prefs.edit().putString("speedShare", if (v) "yes" else "no").apply()
         }
