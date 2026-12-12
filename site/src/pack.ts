@@ -67,6 +67,32 @@ export const findRoot = (paths: string[]) => {
     else if (/(^|\/)data\/scripts\.(rxdata|rvdata2?)$/.test(low)) root = p.slice(0, low.lastIndexOf("data/"));
     if (root !== null && (best === null || root.length < best.length)) best = root;
   }
+  if (best !== null) return best;
+  // No Game.ini: a folder with an .exe next to a Data folder of game data.
+  const dataDirs = new Set<string>();
+  for (const p of paths) {
+    const low = p.toLowerCase();
+    const m = /^(.*?)data\/[^/]+\.(rxdata|rvdata2?)$/.exec(low);
+    if (m) dataDirs.add(p.slice(0, m[1].length));
+  }
+  for (const p of paths) {
+    const low = p.toLowerCase();
+    if (!low.endsWith(".exe")) continue;
+    const dir = p.slice(0, low.lastIndexOf("/") + 1);
+    if (dataDirs.has(dir) && (best === null || dir.length < best.length)) best = dir;
+  }
   return best;
+};
+
+// When no game is found: a short, plain description of what the selection holds.
+export const whatsInside = (paths: string[]) => {
+  const files = paths.filter((p) => !p.endsWith("/"));
+  const inner = files.find((p) => /\.(zip|rar|7z)$/i.test(p));
+  if (inner) return `It holds another archive (${inner.split("/").pop()}). Extract that one first, then add the game from it.`;
+  if (files.some((p) => /\.rgss(ad|2a|3a)$/i.test(p))) return "Its game data is locked inside a Game.rgssad archive, which the browser player can't open yet.";
+  const exes = files.filter((p) => /\.exe$/i.test(p)).map((p) => p.split("/").pop());
+  if (files.length && exes.length && files.length <= 5) return `It only holds ${exes.join(", ")}: that looks like an installer or launcher, not the game itself. Run it on a computer, then add the folder it makes.`;
+  const top = [...new Set(files.map((p) => p.split("/")[0]))].slice(0, 6);
+  return files.length ? `Found ${files.length} files (${top.join(", ")}${top.length >= 6 ? ", …" : ""}) but no Game.ini or Data folder.` : "It looks empty.";
 };
 

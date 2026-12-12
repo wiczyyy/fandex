@@ -2,7 +2,7 @@
 // browser, Node in tests). Reads a game from a folder, .zip or .rar and writes
 // the uncompressed .mkxpz archive the engine reads.
 import { Inflate, Zip, ZipPassThrough } from "fflate";
-import { buildConfig, findRoot } from "./pack";
+import { buildConfig, findRoot, whatsInside } from "./pack";
 
 export type Source = { kind: "folder"; files: { path: string; file: Blob }[] } | { kind: "zip"; file: Blob } | { kind: "rar"; file: Blob };
 export type Detected = { root: string; hasScripts: boolean; title: string | null; files: number; bytes: number };
@@ -154,7 +154,7 @@ const openRar = async (file: Blob, wasmBinary: () => Promise<ArrayBuffer>) => {
 // ---- Inspecting ---------------------------------------------------------------------
 const detect = (list: Listed[]): Detected | null => {
   const root = findRoot(list.map((l) => l.path));
-  if (root === null) return null;
+  if (root === null) throw new PackError("That doesn't look like an RPG Maker game. " + whatsInside(list.map((l) => l.path)));
   const inRoot = list.filter((l) => l.path.startsWith(root) && !l.path.endsWith("/"));
   return {
     root,
