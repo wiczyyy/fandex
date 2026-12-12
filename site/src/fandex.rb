@@ -234,6 +234,13 @@ end
 # Where the time goes, for the report: every 20 seconds, how long the game's
 # own work took per frame, how much of that was FanDex, and the slowest frame.
 module FanDex
+  def self.note_sound_where
+    w = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(4)
+    @sound_where = w.join(" < ")[0, 400]
+  rescue StandardError
+    nil
+  end
+
   def self.time_frame(t0, t1)
     # Real time: the engine's own clock only counts frames, so it can't see
     # a frame that took long.
@@ -260,6 +267,13 @@ module FanDex
         what << format("memory clean-up %.1f s", gc_ms / 1000.0) if gc_ms >= 50
         what << @last_work if @last_work
         log(format("Slow frame: game stopped for %.1f s (%s)", gap, what.empty? ? "nothing noted" : what.join(", ")))
+        if gap > 2
+          # Where the game picked up again (the loop that was waiting), and
+          # what played the last sound before it: points at the slow script.
+          where = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(5)
+          log("  game went on in: #{where.join(' < ')[0, 500]}") unless where.empty?
+          log("  last sound from: #{@sound_where}") if @sound_where
+        end
       end
     else
       FanDex::Prof.take
@@ -1168,6 +1182,7 @@ module FanDex
     def self.listing(dir)
       if PLATFORM == "android"
         return @dirs[dir] if @dirs.key?(dir)
+        t0 = Time.now
         idx = index
         return nil unless idx
         rel = dir.sub(%r{\A/Game(/|\z)}, "")
@@ -1178,6 +1193,9 @@ module FanDex
           h = {}
           rest.split("\t").each { |e| h[e.downcase] ||= e }
         end
+        took = Time.now - t0
+        FanDex::Prof.add("file name lists", took) if defined?(FanDex::Prof)
+        FanDex.log(format("File names of %s: %d, took %.1f s", dir[0, 80], h ? h.size : 0, took)) if took > 0.5
         return @dirs[dir] = h
       end
       @dirs.fetch(dir) do
@@ -1481,6 +1499,37 @@ module FanDex
           end
         end
       end
+      # Checks whether a file is there (games with huge sprite folders do
+      # many of these).
+      [::File, ::FileTest, ::Dir].each do |mod|
+        mod.singleton_class.class_eval do
+          %w[exist? file? directory?].each do |m|
+            next unless method_defined?(m)
+            next if mod == ::Dir && m != "exist?"
+            alias_method :"fandex_prof_#{m}", m
+            define_method(m) do |*a, &b|
+              t = Time.now
+              begin
+                send(:"fandex_prof_#{m}", *a, &b)
+              ensure
+                FanDex::Prof.add("file checks", Time.now - t)
+              end
+            end
+          end
+          %w[entries glob children each_child].each do |m|
+            next unless mod == ::Dir && method_defined?(m)
+            alias_method :"fandex_prof_#{m}", m
+            define_method(m) do |*a, **k, &b|
+              t = Time.now
+              begin
+                send(:"fandex_prof_#{m}", *a, **k, &b)
+              ensure
+                FanDex::Prof.add("folder listing", Time.now - t)
+              end
+            end
+          end
+        end
+      end
       if defined?(::Audio)
         class << ::Audio
           %w[se_play me_play bgm_play bgs_play].each do |m|
@@ -1488,6 +1537,7 @@ module FanDex
             alias_method :"fandex_prof_#{m}", m
             define_method(m) do |*a, &b|
               t = Time.now
+              FanDex.note_sound_where
               begin
                 send(:"fandex_prof_#{m}", *a, &b)
               ensure
