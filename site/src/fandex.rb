@@ -748,12 +748,18 @@ module FanDex
   end
 
   def self.tile_source(filename)
+    # Games whose picture cache counts users (Essentials BitmapWrapper,
+    # e.g. Infinite Fusion) dispose the tileset after every tile: hand out
+    # one more count each time, and keep one count of our own, so the count
+    # stays right and the map's own tileset is never thrown away under it.
     if @tile_src && @tile_src_name == filename && !(@tile_src.disposed? rescue true)
+      @tile_src.addRef if @tile_src.respond_to?(:addRef)
       return @tile_src
     end
     free_tile_source
     bm = yield
     return bm unless bm.is_a?(::Bitmap)
+    bm.addRef if bm.respond_to?(:addRef)
     @tile_src = bm
     @tile_src_name = filename
     bm
