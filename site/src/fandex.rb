@@ -1602,12 +1602,14 @@ if defined?(::Audio)
       @fandex_sound_kinds ||= {}
       key = name.to_s
       return @fandex_sound_kinds[key] if @fandex_sound_kinds.key?(key)
-      dir = File.dirname(key)
-      base = File.basename(key).downcase
-      @fandex_sound_dirs ||= {}
-      list = (@fandex_sound_dirs[dir] ||= ((::Dir.children(dir) rescue []).map(&:downcase)))
-      hit = list.find { |f| f == base || f.start_with?(base + ".") }
-      @fandex_sound_kinds[key] = hit ? File.extname(hit).delete(".") : "?"
+      # Check only this sound's own file names. (Reading the whole folder
+      # froze games with huge sound folders for seconds, e.g. Infinite
+      # Fusion's cries.)
+      ext = File.extname(key).delete(".").downcase
+      hit = nil
+      hit = ext if !ext.empty? && (::File.file?(key) rescue false)
+      hit ||= %w[ogg wav mp3 mid midi wma flac].find { |e| (::File.file?("#{key}.#{e}") rescue false) }
+      @fandex_sound_kinds[key] = hit || "?"
     rescue StandardError
       "?"
     end
