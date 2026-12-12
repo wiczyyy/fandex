@@ -252,8 +252,11 @@ module FanDex
     if gap > 0.4
       @slow_logs = (@slow_logs || 0) + 1
       if @slow_logs <= 40
-        parts = FanDex::Prof.take.select { |_, v| v[1] >= 0.05 }.sort_by { |_, v| -v[1] }.first(4)
+        all = FanDex::Prof.take
+        parts = all.select { |_, v| v[1] >= 0.05 }.sort_by { |_, v| -v[1] }.first(4)
         what = parts.map { |k, (n, t)| format("%s %dx %.1f s", k, n, t) }
+        px = all["pixel by pixel"]
+        what << format("pixel by pixel %dx", px[0]) if px && px[0] >= 5000
         what << format("memory clean-up %.1f s", gc_ms / 1000.0) if gc_ms >= 50
         what << @last_work if @last_work
         log(format("Slow frame: game stopped for %.1f s (%s)", gap, what.empty? ? "nothing noted" : what.join(", ")))
@@ -1447,6 +1450,47 @@ module FanDex
     def self.install
       return if @installed
       @installed = true
+      # Slow frames with "nothing noted": time the other heavy picture work
+      # too, and count pixel-by-pixel work (each call is cheap; millions aren't).
+      ::Bitmap.class_eval do
+        %w[blt stretch_blt hue_change draw_text blur radial_blur].each do |m|
+          next unless method_defined?(m)
+          alias_method :"fandex_prof_#{m}", m
+          label = { "blt" => "picture copying", "stretch_blt" => "picture copying", "draw_text" => "text drawing" }[m] || "picture effects"
+          define_method(m) do |*a, &b|
+            t = Time.now
+            begin
+              send(:"fandex_prof_#{m}", *a, &b)
+            ensure
+              FanDex::Prof.add(label, Time.now - t)
+            end
+          end
+        end
+        %w[get_pixel set_pixel].each do |m|
+          next unless method_defined?(m)
+          alias_method :"fandex_prof_#{m}", m
+          define_method(m) do |*a, &b|
+            FanDex::Prof.add("pixel by pixel", 0.0)
+            send(:"fandex_prof_#{m}", *a, &b)
+          end
+        end
+      end
+      if defined?(::Audio)
+        class << ::Audio
+          %w[se_play me_play bgm_play bgs_play].each do |m|
+            next unless method_defined?(m)
+            alias_method :"fandex_prof_#{m}", m
+            define_method(m) do |*a, &b|
+              t = Time.now
+              begin
+                send(:"fandex_prof_#{m}", *a, &b)
+              ensure
+                FanDex::Prof.add("sounds", Time.now - t)
+              end
+            end
+          end
+        end
+      end
       ::Bitmap.class_eval do
         alias_method :fandex_prof_initialize, :initialize
         def initialize(*a, &b)
