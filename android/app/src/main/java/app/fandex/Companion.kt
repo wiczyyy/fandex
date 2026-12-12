@@ -787,10 +787,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         stat("Pokédex", "${d?.optInt("owned") ?: 0}", "caught · ${d?.optInt("seen") ?: 0} seen", CompanionColors.CARD, "dex")
         stat("Wild here", if (kinds == 0) "None" else "$kinds", if (fresh > 0) "$fresh new to you" else "on this map", Color.rgb(0x3B, 0x18, 0x20), "wild", Color.rgb(0xF0, 0xB0, 0xBA))
         // Last saved: turns red after half an hour without saving
-        val saved = if (s.isNull("saved")) 0L else s.optLong("saved", 0L)
         val loadedOnly = s.optString("savedKind") == "loaded"
         val since = if (loadedOnly) "since you loaded" else "since you saved"
-        val mins = if (saved > 0) ((System.currentTimeMillis() / 1000 - saved) / 60).coerceAtLeast(0) else -1L
+        // Minutes as the game counted them when it last wrote its state
+        val mins = if (!s.has("savedMin") || s.isNull("savedMin")) -1L else s.optLong("savedMin", -1L)
         val (big, small) = when {
             mins < 0 -> "—" to "not saved yet"
             mins < 1 -> "Now" to (if (loadedOnly) "save loaded" else "just saved")

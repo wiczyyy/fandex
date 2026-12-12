@@ -2098,6 +2098,13 @@ module FanDex
         @saved_now ? "saved" : "loaded"
       end
 
+      # Minutes since then, worked out here: the game's clock and the phone's
+      # can disagree by the time zone.
+      def saved_minutes
+        at = saved_at
+        at ? [((Time.now.to_i - at) / 60), 0].max : nil
+      end
+
       def saved_at
         return @saved_now if @saved_now
         @loaded_at ||= Time.now.to_i
@@ -2147,7 +2154,7 @@ module FanDex
         hook_battle
         hook_saves
         state = { "v" => 1, "map" => timed("map") { map_state }, "party" => timed("party") { party_state },
-                  "trainer" => trainer_state, "battle" => timed("battle") { battle_state }, "saved" => saved_at, "savedKind" => saved_kind }
+                  "trainer" => trainer_state, "battle" => timed("battle") { battle_state }, "savedMin" => saved_minutes, "savedKind" => saved_kind }
         if @frame % 120 == 0 || @extra.nil?
           @extra ||= {}
           @extra["wild"] = timed("wild") { wild_state }
@@ -2506,9 +2513,13 @@ module FanDex
       # a time, one icon per frame.
       # The small party-style picture of a species (for the Wild tab)
       def species_icon(sp)
-        path = t { ::GameData::Species.icon_filename(sp) } ||
-               t { pbCheckPokemonIconFiles([sp, false, false, 0, false], false) } ||
-               t { format("Graphics/Icons/icon%03d", sp) if sp.is_a?(Integer) }
+        path = t { ::GameData::Species.icon_filename(sp) }
+        if path.nil? && sp.is_a?(Integer)
+          # Older Essentials: Graphics/Icons/icon025.png
+          plain = format("Graphics/Icons/icon%03d", sp)
+          path = plain if t { FanDex::Paths.fix("#{plain}.png") }.then { |f| f && t { File.file?(f) } }
+        end
+        path ||= t { pbCheckPokemonIconFiles([sp, false, false, 0, false], false) }
         icon_for(path)
       rescue StandardError
         nil
