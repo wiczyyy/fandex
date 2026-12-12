@@ -1236,6 +1236,10 @@ module FanDex
       return if @missing >= 12
       @missing += 1
       FanDex.log("Picture not found: #{p.to_s[0, 120]}")
+      # Where the game asked for it (old games can build odd names when run
+      # on modern Ruby), for the report.
+      where = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(4)
+      FanDex.log("  asked by: #{where.join(' < ')[0, 400]}") unless where.empty?
     end
 
     def self.install
