@@ -1,5 +1,5 @@
 diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
-index 98890baf..3da513f5 100644
+index 98890baf..796e2ef5 100644
 --- a/src/filesystem/filesystem.cpp
 +++ b/src/filesystem/filesystem.cpp
 @@ -49,6 +49,7 @@
@@ -10,17 +10,19 @@ index 98890baf..3da513f5 100644
  #include <vector>
  
  #ifdef __APPLE__
-@@ -295,6 +296,9 @@ struct FileSystemPrivate {
+@@ -295,6 +296,11 @@ struct FileSystemPrivate {
    /* This is for compatibility with games that take Windows'
     * case insensitivity for granted */
    bool havePathCache;
 +
 +  /* FanDex: the cache was read from the saved index rather than scanned */
 +  bool pathCacheFromDisk = false;
++  /* FanDex: openRead is retrying after adding a new file to the index */
++  bool fdxRetrying = false;
  };
  
  static void throwPhysfsError(const char *desc) {
-@@ -475,14 +479,168 @@ static PHYSFS_EnumerateCallbackResult cacheEnumCB(void *d, const char *origdir,
+@@ -475,14 +481,168 @@ static PHYSFS_EnumerateCallbackResult cacheEnumCB(void *d, const char *origdir,
    return PHYSFS_ENUM_OK;
  }
  
@@ -189,7 +191,7 @@ index 98890baf..3da513f5 100644
  
    Debug() << "Path cache completed.";
  }
-@@ -492,6 +650,7 @@ void FileSystem::reloadPathCache() {
+@@ -492,6 +652,7 @@ void FileSystem::reloadPathCache() {
      
      p->fileLists.clear();
      p->pathCache.clear();
@@ -197,7 +199,7 @@ index 98890baf..3da513f5 100644
      createPathCache();
  }
  
-@@ -728,6 +887,67 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
+@@ -728,6 +889,108 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
      PHYSFS_enumerate(dir, openReadEnumCB, &data);
    }
  
@@ -243,22 +245,63 @@ index 98890baf..3da513f5 100644
 +      handler.exception = Exception(Exception::NoFileError, "%s", filename);
 +      return;
 +    }
-+    Debug() << "Saved path index is out of date; scanning again.";
-+    p->pathCacheFromDisk = false;
-+    std::string idx = fdxIndexFile();
-+    if (!idx.empty())
-+      remove(idx.c_str());
-+    p->fileLists.clear();
-+    p->pathCache.clear();
-+    {
-+      std::string sig = fdxIndexSignature();
-+      CacheEnumData scan(p);
-+      scan.fileLists.push(&p->fileLists[""]);
-+      PHYSFS_enumerate("", cacheEnumCB, &scan);
-+      if (!(shState && shState->rtData().rqTerm))
-+        fdxSaveIndex(p, sig);
++    if (root) {
++      /* A new file next to Game.exe: scan everything again (rare). */
++      Debug() << "Saved path index is out of date; scanning again.";
++      p->pathCacheFromDisk = false;
++      std::string idx = fdxIndexFile();
++      if (!idx.empty())
++        remove(idx.c_str());
++      p->fileLists.clear();
++      p->pathCache.clear();
++      {
++        std::string sig = fdxIndexSignature();
++        CacheEnumData scan(p);
++        scan.fileLists.push(&p->fileLists[""]);
++        PHYSFS_enumerate("", cacheEnumCB, &scan);
++        if (!(shState && shState->rtData().rqTerm))
++          fdxSaveIndex(p, sig);
++      }
++      openRead(handler, filename);
++      return;
 +    }
-+    openRead(handler, filename);
++    /* Add just this folder's new files to the index instead of scanning the
++     * whole game again (a minute or more for big games on phone storage). */
++    Debug() << "Saved path index: added a new file in" << realDir.c_str();
++    {
++      std::vector<std::string> &list = p->fileLists[dir];
++      char **names = PHYSFS_enumerateFiles(realDir.c_str());
++      if (names) {
++        for (char **n = names; *n; ++n) {
++          std::string low(*n);
++          for (size_t i = 0; i < low.size(); ++i)
++            low[i] = tolower(low[i]);
++          if (std::find(list.begin(), list.end(), low) != list.end())
++            continue;
++          std::string mixed = realDir + "/" + *n;
++          std::string key = std::string(dir) + "/" + low;
++          PHYSFS_Stat st;
++          if (PHYSFS_stat(mixed.c_str(), &st) && st.filetype == PHYSFS_FILETYPE_DIRECTORY)
++            continue;
++          list.push_back(low);
++          p->pathCache.insert(key, mixed);
++        }
++        PHYSFS_freeList(names);
++      }
++    }
++    /* Only retry once: if it still isn't found, the file can't be opened. */
++    if (p->fdxRetrying) {
++      handler.exception = Exception(Exception::NoFileError, "%s", filename);
++      return;
++    }
++    p->fdxRetrying = true;
++    try {
++      openRead(handler, filename);
++    } catch (...) {
++      p->fdxRetrying = false;
++      throw;
++    }
++    p->fdxRetrying = false;
 +    return;
 +  }
 +
