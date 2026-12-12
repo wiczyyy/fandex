@@ -1252,19 +1252,6 @@ module FanDex
           FanDex.log("  Tilesets sample: #{names.sort.first(12).join(', ')[0, 300]}")
           root = (::Dir.children(".") rescue []).sort
           FanDex.log("  game folder: #{root.join(', ')[0, 400]}")
-          hits = []
-          walk = lambda do |d, depth|
-            (::Dir.children(d) rescue []).each do |e|
-              f = "#{d}/#{e}"
-              if ::File.directory?(f)
-                walk.call(f, depth + 1) if depth < 3 && hits.size < 8
-              elsif e =~ /\A0*#{($game_map.map_id rescue 0)}\b/
-                hits << f
-              end
-            end
-          end
-          walk.call("Graphics", 0)
-          FanDex.log("  files named #{($game_map.map_id rescue '?')}: #{hits.first(8).join(', ')}")
           deep = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(12)
           FanDex.log("  full chain: #{deep.join(' < ')[0, 900]}")
         rescue StandardError => e
@@ -2081,6 +2068,23 @@ begin
       out << "  ... #{hits.size - 25} more" if hits.size > 25
       break if out.size > 400
     end
+    # First: anything about MapMaker, map pictures or "?" tilesets, with the
+    # lines around it (Gadir Deluxe draws some maps this way).
+    key = /MapMaker|["']Maps\/|tileset_name\s*==|==\s*["']\?["']|Tilesets\/["']?\s*\+\s*[@$a-z_.]*map_id|map_id\.to_s/
+    first = []
+    $RGSS_SCRIPTS.each_with_index do |sc, i|
+      next unless sc.is_a?(Array) && sc[3].is_a?(String)
+      text = sc[3].dup.force_encoding("UTF-8").scrub("?")
+      lines = text.split(/\r\n|\n|\r/)
+      lines.each_with_index do |l, n|
+        next unless l =~ key
+        first << "#{format('%03d', i)} #{sc[1].to_s.dup.force_encoding('UTF-8').scrub('?')} line #{n + 1}:"
+        ([n - 4, 0].max..[n + 6, lines.size - 1].min).each { |m| first << "  #{m + 1}: #{lines[m].rstrip[0, 160]}" }
+        break if first.size > 260
+      end
+      break if first.size > 260
+    end
+    out = ["== Map pictures ==", *first, "== Screen and map lines =="] + out
     Dir.mkdir("fandex-companion") rescue nil
     File.open("fandex-companion/scripts-note.txt", "wb") { |f| f.write(out.join("\n")[0, 20000]) }
     FanDex.log("Script note: #{out.size} lines")
