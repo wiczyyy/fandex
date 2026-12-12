@@ -1,5 +1,5 @@
 diff --git a/libretrodroid/src/main/cpp/audio.cpp b/libretrodroid/src/main/cpp/audio.cpp
-index c6e721a..ca631ae 100644
+index c6e721a..3253716 100644
 --- a/libretrodroid/src/main/cpp/audio.cpp
 +++ b/libretrodroid/src/main/cpp/audio.cpp
 @@ -19,6 +19,7 @@
@@ -65,7 +65,7 @@ index c6e721a..ca631ae 100644
      startRequested = false;
      if (stream != nullptr)
          stream->requestStop();
-@@ -120,6 +158,23 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
+@@ -120,6 +158,38 @@ oboe::DataCallbackResult Audio::onAudioReady(oboe::AudioStream *oboeStream, void
      auto outputArray = reinterpret_cast<int16_t *>(audioData);
      resampler.resample(temporaryAudioBuffer.get(), currentFramesToSubmit, outputArray, numFrames);
  
@@ -76,14 +76,29 @@ index c6e721a..ca631ae 100644
 +    if (g > 1.001f) {
 +        float peak = 0;
 +        for (int32_t i = 0; i < numFrames * 2; i++) { float a = std::fabs((float) outputArray[i]); if (a > peak) peak = a; }
-+        float want = peak * g > 30000.0f ? 30000.0f / std::max(peak, 1.0f) : g;
-+        if (want < limiterGain) limiterGain = want;                       // fast: no peak gets through
-+        else limiterGain += (want - limiterGain) * 0.02f;                 // slow: no pumping
-+        for (int32_t i = 0; i < numFrames * 2; i++) {
-+            float y = outputArray[i] * limiterGain;
-+            if (y > 32767.0f) y = 32767.0f; else if (y < -32768.0f) y = -32768.0f;
-+            outputArray[i] = (int16_t) y;
++        float want = peak * g > 28000.0f ? 28000.0f / std::max(peak, 1.0f) : g;
++        // Change the boost a little every sample, never in one jump: a jump
++        // between two chunks of sound is heard as a click, and many in a row
++        // (loud music like a victory jingle) as crackling.
++        float start = limiterGain;
++        float end = want < start ? want : start + (want - start) * 0.02f;
++        float step = (end - start) / (float) std::max(numFrames, 1);
++        float cur = start;
++        for (int32_t f = 0; f < numFrames; f++) {
++            cur += step;
++            for (int c = 0; c < 2; c++) {
++                float y = outputArray[f * 2 + c] * cur;
++                // Soft ceiling instead of a hard cut-off.
++                float a = std::fabs(y);
++                if (a > 24000.0f) {
++                    float over = (a - 24000.0f) / 8767.0f;
++                    a = 24000.0f + 8767.0f * (over / (1.0f + over));
++                    y = y < 0 ? -a : a;
++                }
++                outputArray[f * 2 + c] = (int16_t) y;
++            }
 +        }
++        limiterGain = end;
 +    }
 +
      latencyTuner->tune();
