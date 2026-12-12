@@ -231,15 +231,18 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             immersiveMode = if (opt("blurbg", false)) com.swordfish.libretrodroid.ImmersiveMode() else null,
         )
         val surface = SurfaceView(this)
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            surface.holder.addCallback(object : android.view.SurfaceHolder.Callback {
-                override fun surfaceCreated(h: android.view.SurfaceHolder) {
+        surface.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(h: android.view.SurfaceHolder) {
+                if (android.os.Build.VERSION.SDK_INT >= 30)
                     runCatching { h.surface.setFrameRate(refresh, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
-                }
-                override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {}
-                override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
-            })
-        }
+            }
+            // The screen turned or the game area was resized (portrait split):
+            // tell the player the new size, or the picture stays where it was.
+            override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {
+                if (attached) runCatching { com.swordfish.libretrodroid.LibretroDroid.onSurfaceChanged(w, hh) }
+            }
+            override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
+        })
         frame.addView(surface, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         gameSurface = surface
         // A game closed a moment ago can still hold the engine; let it go first.
