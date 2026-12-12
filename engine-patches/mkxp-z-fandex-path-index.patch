@@ -1,5 +1,5 @@
 diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
-index 98890baf..796e2ef5 100644
+index 98890baf..ebe74e23 100644
 --- a/src/filesystem/filesystem.cpp
 +++ b/src/filesystem/filesystem.cpp
 @@ -49,6 +49,7 @@
@@ -199,7 +199,7 @@ index 98890baf..796e2ef5 100644
      createPathCache();
  }
  
-@@ -728,6 +889,108 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
+@@ -728,6 +889,103 @@ void FileSystem::openRead(OpenHandler &handler, const char *filename) {
      PHYSFS_enumerate(dir, openReadEnumCB, &data);
    }
  
@@ -295,12 +295,7 @@ index 98890baf..796e2ef5 100644
 +      return;
 +    }
 +    p->fdxRetrying = true;
-+    try {
-+      openRead(handler, filename);
-+    } catch (...) {
-+      p->fdxRetrying = false;
-+      throw;
-+    }
++    openRead(handler, filename);
 +    p->fdxRetrying = false;
 +    return;
 +  }
