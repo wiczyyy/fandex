@@ -1497,12 +1497,32 @@ FanDex::Prof.install
 # crackling sound back to its file.
 if defined?(::Audio)
   class << ::Audio
-    %w[bgm_play me_play].each do |m|
+    # The file's real type (.ogg, .mid, .wav...) tells which decoder plays it.
+    def fandex_sound_kind(name)
+      @fandex_sound_kinds ||= {}
+      key = name.to_s
+      return @fandex_sound_kinds[key] if @fandex_sound_kinds.key?(key)
+      dir = File.dirname(key)
+      base = File.basename(key).downcase
+      @fandex_sound_dirs ||= {}
+      list = (@fandex_sound_dirs[dir] ||= ((::Dir.children(dir) rescue []).map(&:downcase)))
+      hit = list.find { |f| f == base || f.start_with?(base + ".") }
+      @fandex_sound_kinds[key] = hit ? File.extname(hit).delete(".") : "?"
+    rescue StandardError
+      "?"
+    end
+
+    %w[bgm_play me_play se_play].each do |m|
       next unless method_defined?(m)
       alias_method :"fandex_log_#{m}", m
       define_method(m) do |name, *a, &b|
         n = (@fandex_sound_logs = (@fandex_sound_logs || 0) + 1)
-        FanDex.log("Sound: #{m == 'me_play' ? 'jingle' : 'music'} #{name.to_s.split('/').last.to_s[0, 50]} volume #{a[0] || 100} pitch #{a[1] || 100}") if n <= 30
+        kind = m == 'me_play' ? 'jingle' : (m == 'se_play' ? 'sound' : 'music')
+        limit = m == 'se_play' ? 40 : 30
+        @fandex_se_logs = (@fandex_se_logs || 0) + 1 if m == 'se_play'
+        if (m == 'se_play' ? @fandex_se_logs : n) <= limit
+          FanDex.log("Sound: #{kind} #{name.to_s.split('/').last.to_s[0, 50]} (#{fandex_sound_kind(name)}) volume #{a[0] || 100} pitch #{a[1] || 100}")
+        end
         send(:"fandex_log_#{m}", name, *a, &b)
       end
     end
