@@ -2480,7 +2480,14 @@ module FanDex
         (@last_part ||= {})[part] = r
         @slow_parts.delete(part) if took <= 0.04
         if took > 0.04
-          @slow_parts[part] = took > 0.15 ? 60 : 15
+          # Map, party and battle are what the player watches change: a slow
+          # one-off (a new map's grid, a new foe's picture) mustn't leave them
+          # stale for long.
+          @slow_parts[part] = if %w[map party battle].include?(part)
+                                took > 0.3 ? 5 : 2
+                              else
+                                took > 0.15 ? 60 : 15
+                              end
           @slow_logged = (@slow_logged || 0) + 1
           FanDex.log(format("Companion: %s took %d ms, now made every %d s", part, took * 1000, @slow_parts[part])) if @slow_logged <= 20
         end
