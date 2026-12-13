@@ -2529,6 +2529,9 @@ module FanDex
         @frame = (@frame || 0) + 1
         battle_command
         export_icon
+        if defined?(::Game_Map) && $game_map && $game_player && @grid_id != $game_map.map_id
+          t { grid_step($game_map.map_id) }
+        end
         return unless @frame % 20 == 0
         return unless defined?(::Game_Map) && $game_map && $game_player
         hook_battle
@@ -2606,7 +2609,6 @@ module FanDex
       # -- Where the player is ------------------------------------------------
       def map_state
         id = $game_map.map_id
-        write_grid(id) if @grid_id != id
         events = []
         t { $game_map.events.values }.to_a.each do |e|
           break if events.size >= 80
@@ -2629,13 +2631,30 @@ module FanDex
       end
 
       # One letter per tile: # wall, . floor, g grass, w water, l ledge.
-      def write_grid(id)
+      # Made a few rows per frame (a few milliseconds at most), so walking
+      # into a new town or route never pauses for it, and made only once per
+      # map in a session: walking back and forth between a town and a route
+      # reuses the grid already written.
+      def grid_step(id)
+        @grids_done ||= {}
+        if @grids_done.key?(id)
+          @grid_id = id
+          @grid_kinds = @grids_done[id]
+          return
+        end
         m = $game_map
+        b = @grid_build
+        if b.nil? || b[:id] != id
+          b = @grid_build = { :id => id, :rows => [], :y => 0,
+                              :pass => t { m.passages } || t { m.instance_variable_get(:@passages) },
+                              :prio => t { m.priorities } || t { m.instance_variable_get(:@priorities) } }
+        end
         data = m.data
-        pass = t { m.passages } || t { m.instance_variable_get(:@passages) }
-        prio = t { m.priorities } || t { m.instance_variable_get(:@priorities) }
-        rows = []
-        m.height.times do |y|
+        pass = b[:pass]
+        prio = b[:prio]
+        started = Time.now
+        while b[:y] < m.height
+          y = b[:y]
           row = +""
           m.width.times do |x|
             kind = terrain_kind(t { m.terrain_tag(x, y) })
@@ -2660,11 +2679,20 @@ module FanDex
             end
             row << (open ? "." : "#")
           end
-          rows << row
+          b[:rows] << row
+          b[:y] += 1
+          break if Time.now - started > 0.006
         end
+        return if b[:y] < m.height
+        rows = b[:rows]
         put("map-#{id}.txt", rows.join("\n"))
         @grid_kinds = rows.join.chars.uniq.join
+        @grids_done[id] = @grid_kinds
         @grid_id = id
+        @grid_build = nil
+      rescue StandardError
+        @grids_done[id] = nil if @grids_done
+        @grid_build = nil
       end
 
       # The region's Town Map picture and where the player is on it, in map
@@ -3368,15 +3396,17 @@ module FanDex
         # Only what can really be met here: grass Pokémon need grass on the
         # map, water ones need water (some games keep other lists on a map,
         # such as starters on the first town).
-        grid = @grid_id == id ? (@grid_kinds || "") : ""
+        # (Until this map's grid is made, nothing is left out.)
+        grid = @grid_id == id ? @grid_kinds : nil
         out = out.select do |g|
+          next true unless grid
           k = g["kind"].to_s.downcase
           if k =~ /rod|water|surf|fish/ then grid.include?("w")
           elsif k =~ /land|grass/ then grid.include?("g")
           else true
           end
         end
-        @wild = [key, out]
+        @wild = [key, out] if grid
         out
       rescue StandardError
         []
