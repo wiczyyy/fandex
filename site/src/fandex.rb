@@ -1662,7 +1662,15 @@ module FanDex
               begin
                 fandex_prof_load_data(*a, &b)
               ensure
-                FanDex::Prof.add("data files", Time.now - t)
+                took = Time.now - t
+                FanDex::Prof.add("data files", took)
+                if took > 1.0
+                  @fandex_slow_data = (@fandex_slow_data || 0) + 1
+                  if @fandex_slow_data <= 10
+                    who = (caller(1) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }[0, 3]
+                    FanDex.log(format("Slow data file: %s took %.1f s (asked by %s)", a[0].to_s[0, 80], took, who.join(" < ")[0, 300]))
+                  end
+                end
               end
             end
             private :load_data
