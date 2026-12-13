@@ -416,6 +416,27 @@ views.addEventListener("click",()=>{picked=true;show((v.findIndex(e=>e.classList
  </ul>
  <div><p style="margin:0;color:var(--soft)">Already listed on Eevee Expo or PokéCommunity? Your page is here already. Claiming it lets you keep the version current without anyone copying it over by hand.</p><p style="margin-top:16px"><span class="btn" aria-disabled="true">Claim a page (coming soon)</span></p></div>
 </div></section>
+<section class="faq" id="faq" aria-labelledby="faqT"><div class="wrap">
+ <h2 id="faqT">Questions</h2>
+ <div class="faqlist">
+  <details><summary>Is FanDex free?</summary><p>Yes. The website, the web player and the Android app are free, and so is the companion (map, party and touch battles). There are no ads.</p></details>
+  <details><summary>Can I download games from FanDex?</summary><p>Mostly no. FanDex links to each game's official page, so you get the game from its creator, then add it to FanDex. A few creators let FanDex share their game directly; those games have a Play instantly button.</p></details>
+  <details><summary>Which games work?</summary><p>Pokémon fan games made with Pokémon Essentials (RPG Maker XP). Each game's page in the catalog says how well it runs, and games marked "Tested" have been played on real devices.</p></details>
+  <details><summary>How do I add a game to the app?</summary><p>Download the game from its official page. In the app, tap the red folder button and pick the game's folder (the one with Game.exe or Game.ini in it), or tap the zip button to add the .zip you downloaded.</p></details>
+  <details><summary>Where are my saves?</summary><p>In the app, saves stay with each game, and FanDex keeps a backup copy on your device so a reinstall can bring them back. In the web player, saves stay in your browser. Press Import saves on a game to bring in saves from your PC.</p></details>
+  <details><summary>Does it work on iPhone or on a computer?</summary><p>The app is for Android (8 or newer). On a computer, play in the web player in your browser. Some very big games are too large for the browser; their pages say so.</p></details>
+  <details><summary>Why isn't the app on Google Play?</summary><p>FanDex is a small fan project, so the app is downloaded from this website. The first time, your phone will ask to allow installs from your browser. Tap Settings, allow it, then go back and install.</p></details>
+  <details><summary>Something isn't working. What do I do?</summary><p>In the app, open the game menu and tap Report. It sends the details straight to the developer. You can also ask in the FanDex Discord.</p></details>
+  <details><summary>Is FanDex made by Nintendo or The Pokémon Company?</summary><p>No. FanDex is a fan project made by Wiczy and isn't affiliated with Nintendo, Game Freak, The Pokémon Company or any game's creator.</p></details>
+ </div>
+</div></section>
+<style>
+.faq{padding:24px 0 8px}.faq h2{text-align:center;margin:0 0 14px}.faqlist{max-width:760px;margin:0 auto;display:grid;gap:8px}
+.faq details{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:0 16px}
+.faq summary{cursor:pointer;list-style:none;padding:14px 28px 14px 0;font-weight:600;position:relative}.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";position:absolute;right:2px;top:50%;transform:translateY(-50%);font-size:20px;color:var(--red);font-weight:700}
+.faq details[open] summary::after{content:"−"}.faq details p{margin:0 0 14px;color:var(--soft);line-height:1.5}
+</style>
 <section class="support" id="community" aria-labelledby="supT"><div class="wrap"><div class="supcard">
  <div class="suptop"><svg viewBox="0 0 130 130" aria-hidden="true" width="52" height="52"><path d='M30,0h70a30,30 0 0 1 30,30v70a30,30 0 0 1 -30,30h-70a30,30 0 0 1 -30,-30v-70a30,30 0 0 1 30,-30z' fill='#c8243a'/><path d='M15,32a17,17 0 1,0 34,0a17,17 0 1,0 -34,0z' fill='#FFFFFF'/><path d='M20,32a12,12 0 1,0 24,0a12,12 0 1,0 -24,0z' fill='#2F80ED'/><path d='M24,28a4,4 0 1,0 8,0a4,4 0 1,0 -8,0z' fill='#BFE0FF'/><path d='M53.5,22a6.5,6.5 0 1,0 13.0,0a6.5,6.5 0 1,0 -13.0,0z' fill='#7A0F1F'/><path d='M55,22a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z' fill='#FF5A5A'/><path d='M68.5,22a6.5,6.5 0 1,0 13.0,0a6.5,6.5 0 1,0 -13.0,0z' fill='#7A0F1F'/><path d='M70,22a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z' fill='#FFD23F'/><path d='M83.5,22a6.5,6.5 0 1,0 13.0,0a6.5,6.5 0 1,0 -13.0,0z' fill='#7A0F1F'/><path d='M85,22a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z' fill='#3DDC84'/><g transform='translate(32.7 56) scale(.95)'><path d='M0,0H34A34,34 0 0 1 34,68H0Z' fill='#FFFFFF'/><path d='M9,9h11v50h-11z' fill='#C8243A'/><path d='M9,9h32v11h-32z' fill='#C8243A'/><path d='M9,29h24v10h-24z' fill='#C8243A'/></g></svg><div><h2 id="supT">Made by Wiczy</h2><p>Built by one fan, for every fan game player. Come hang out, share ideas or get help.</p></div></div>
  <div class="supbtns">
