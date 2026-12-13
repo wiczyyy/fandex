@@ -196,6 +196,7 @@ module Graphics
     def update(*args)
       unless @fandex_first_frame
         @fandex_first_frame = true
+        FanDex.log_game_version
         FanDex.base_size ||= [width, height]
         FanDex.report_size
       end
@@ -235,6 +236,24 @@ end
 # Where the time goes, for the report: every 20 seconds, how long the game's
 # own work took per frame, how much of that was FanDex, and the slowest frame.
 module FanDex
+  # For reports: the game's own version number, where the game states one
+  # (Essentials keeps it in Settings::GAME_VERSION; older games use other names).
+  def self.log_game_version
+    v = nil
+    [[:Settings, :GAME_VERSION], [:Settings, :VERSION], [nil, :GAME_VERSION], [nil, :VERSION_NUMBER], [nil, :GAMEVERSION]].each do |mod, c|
+      m = mod ? (::Object.const_defined?(mod) ? ::Object.const_get(mod) : nil) : ::Object
+      next unless m.is_a?(::Module) && m.const_defined?(c, false)
+      x = m.const_get(c, false)
+      next unless x.is_a?(::String) || x.is_a?(::Numeric)
+      v = x.to_s.strip
+      break unless v.empty?
+    end
+    v ||= ($game_version.to_s.strip rescue nil)
+    log(v && !v.empty? ? "Game version: #{v[0, 40]}" : "Game version: not stated by the game")
+  rescue StandardError
+    nil
+  end
+
   def self.note_sound_where
     w = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(4)
     @sound_where = w.join(" < ")[0, 400]

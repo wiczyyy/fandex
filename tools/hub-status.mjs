@@ -27,6 +27,7 @@ const reports = issues.map((i) => {
     app: pick(b, /- (FanDex [^\n]+)/),
     device: pick(b, /- FanDex[^\n]*\n- ([^\n]+)/),
     note: typed,
+    gameVersion: pick(b, /Game version: ([^\n]+)/),
   };
 });
 
