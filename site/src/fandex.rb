@@ -267,7 +267,8 @@ module FanDex
         what << format("memory clean-up %.1f s", gc_ms / 1000.0) if gc_ms >= 50
         what << @last_work if @last_work
         log(format("Slow frame: game stopped for %.1f s (%s)", gap, what.empty? ? "nothing noted" : what.join(", ")))
-        if gap > 2
+        quiet = what.empty? && (@quiet_where = (@quiet_where || 0) + 1) <= 8
+        if gap > 2 || quiet
           # Where the game picked up again (the loop that was waiting), and
           # what played the last sound before it: points at the slow script.
           where = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(5)
