@@ -508,6 +508,18 @@ dd{margin:0;font-weight:500;font-size:15px}
 .mn{min-width:0;display:grid}.mn b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mn small{font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shelf{margin:0 0 22px;border:1px solid color-mix(in srgb,var(--teal) 30%,transparent);border-radius:12px;padding:12px 14px;background:var(--tealw)}.shelf .shead b{color:var(--teald)}
 .shelf .shead{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}@media (max-width:640px){.shelf .shead small{display:none}.mrow{grid-auto-columns:82%}}
+.spots{display:grid;gap:14px;margin:0 0 16px}.spots.n2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.spot{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--card)}
+.spots.n2 .spot{grid-template-columns:1fr}
+.spimg{border:0;padding:0;margin:0;cursor:pointer;display:block;aspect-ratio:16/9;overflow:hidden;background:#000}.spimg svg,.spimg img,.spimg .pi{width:100%;height:100%;display:block;object-fit:cover}
+.spb{padding:18px 20px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.spk{font-size:12px;font-weight:700;color:var(--teald)}
+.spb h3{font:800 clamp(20px,2.2vw,28px)/1.15 Inter,sans-serif;letter-spacing:-.02em;margin:0}
+.spb .by{color:var(--soft);font-size:14px}
+.spb p{margin:4px 0 0;color:var(--soft);font-size:15px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.spm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:4px}.spm .tchip{margin:0}
+.spgo{align-self:flex-start;margin-top:auto}
+@media (max-width:760px){.spot,.spots.n2{grid-template-columns:1fr}}
 .srow+.srow{margin-top:16px;padding-top:14px;border-top:1px solid color-mix(in srgb,var(--teal) 22%,transparent)}
 .more{display:flex;justify-content:center;margin:18px 0 6px}.more:empty{display:none}.morebtn{padding:12px 26px;font-weight:600;font-size:15px}.morebtn small{color:var(--soft);font-weight:500;margin-left:4px}.shelf .shead small{color:var(--soft);margin-left:6px}
 .lnk{border:0;background:none;color:var(--teald);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
@@ -1444,7 +1456,10 @@ const render=()=>{
   const fe=FEATURED.map(id=>GAMES.find(g=>g.id==id)).filter(Boolean);
   lead(fe);lead(up);lead(pl);lead(dn);
   const row=(id,title,sub,btn,list)=>`<div class="srow"><div class="shead"><span${id?` id="${id}"`:""}><b>${title}</b> <small>${sub}</small></span>${btn}</div><div class="mrow">${list.map(big).join("")}</div></div>`;
-  shelf.innerHTML=(fe.length?row("","Featured","Picked by Wiczy","",fe):"")+row("shelfT","Recently updated","New versions from their creators",`<button class="lnk" id="seeUpd" type="button">See all</button>`,up)
+  // One or two picks: big spotlight cards. More: a normal row.
+  const spot=g=>`<article class="spot"><button class="spimg" data-id="${g.id}" type="button" aria-label="${esc(g.name)}">${plate(g,true)}</button><div class="spb"><span class="spk">Featured · Picked by Wiczy</span><h3>${esc(g.name)}</h3><span class="by">by ${esc(g.by)}</span><p>${esc(g.blurb)}</p><div class="spm">${testedOk(g)?`<span class="tchip works">✓ Tested</span>`:""}<span>${esc(g.status)} · ${esc(g.ver)}</span></div><button class="btn go spgo" data-id="${g.id}" type="button">See the game</button></div></article>`;
+  const feHtml=!fe.length?"":fe.length<=2?`<div class="spots n${fe.length}">${fe.map(spot).join("")}</div>`:row("","Featured","Picked by Wiczy","",fe);
+  shelf.innerHTML=feHtml+row("shelfT","Recently updated","New versions from their creators",`<button class="lnk" id="seeUpd" type="button">See all</button>`,up)
    +row("","Plays in FanDex","Tested games first. Download a game, then add it in My games",`<button class="lnk" id="seeBrowser" type="button">See all ${play.length}</button>`,pl)
    +row("","Completed games","Finished stories, start to end",`<button class="lnk" id="seeDone" type="button">See all ${done.length}</button>`,dn);
   shelf.dataset.done="1";
@@ -1524,7 +1539,7 @@ document.addEventListener("click",e=>{
  if(e.target.id=="seeUpd"){st.sort="ver";st.rev=false;render();document.getElementById("ttl").scrollIntoView({behavior:"smooth"});return}
  if(e.target.id=="seeDone"){st.status.add("Complete");const i=document.querySelector('.side input[data-k="status"][value="Complete"]');if(i)i.checked=true;render();document.getElementById("ttl").scrollIntoView({behavior:"smooth"});return}
  if(e.target.id=="seeBrowser"){st.browser=true;st.eng.clear();document.getElementById("onlyBrowser").checked=true;render();document.getElementById("ttl").scrollIntoView({behavior:"smooth"});return}
- const t=e.target.closest(".tile,.row,.mini,.pcard");if(t)open(t.dataset.id);
+ const t=e.target.closest(".tile,.row,.mini,.pcard,.spimg,.spgo");if(t)open(t.dataset.id);
 });
 // Screenshot viewer: tap a picture to see it full size, swipe or use arrows.
 const lb=document.getElementById("lb"),lbi=document.getElementById("lbi");let lbList=[],lbAt=0;
