@@ -106,7 +106,8 @@ kbd{font:600 13px ui-monospace,monospace;border:1px solid var(--line);border-bot
 /* Extra buttons: one simple row per key */
 .krows{display:grid;gap:8px;margin:12px 0}
 .krow{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card)}
-.krow .what{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.krow .what{font-size:14px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.krow .what small{display:block;font-size:11.5px;text-transform:none;opacity:.8}
+.krow .gk{font-size:16px;min-width:52px}
 .krow select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px;font:inherit;font-size:14px}
 .krow .ck{display:flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap}
 @media (max-width:560px){.krow{grid-template-columns:auto 1fr}.krow select{grid-column:1/-1}.krow .ck{grid-column:1/-1}}

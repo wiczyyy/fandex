@@ -23,6 +23,21 @@ export const bindLabel = (b: Bind) => b.name?.trim() || keyLabel(b.sdl);
 // One row per extra key: pick a controller button and/or show it on screen.
 const tidy = (w: string) =>
   w.replace(/\.rb$/i, "").replace(/^\d+_/, "").replace(/[_\[\]]+/g, " ").replace(/\s+/g, " ").trim();
+// Script names come from the game's developer, often in Spanish, Portuguese,
+// French, German or Italian. Translate the common words so the list reads in English.
+const WORDS: Record<string, string> = {
+  atajos: "shortcuts", atajo: "shortcut", teclado: "keyboard", teclas: "keys", tecla: "key",
+  menu: "menu", "menú": "menu", mochila: "bag", bolsa: "bag", guardar: "save", guardado: "save", cargar: "load",
+  correr: "run", bici: "bike", bicicleta: "bike", mapa: "map", pantalla: "screen", completa: "full", sistema: "system",
+  juego: "game", jogo: "game", objetos: "items", objeto: "item", registrados: "registered", rapido: "quick", "rápido": "quick",
+  velocidad: "speed", "misión": "quest", misiones: "quests", mision: "quest", diario: "journal", opciones: "options",
+  controles: "controls", control: "controls", seguir: "follow", seguidor: "follower", acompañante: "follower",
+  atalhos: "shortcuts", mochilla: "bag", salvar: "save", velocidade: "speed", "missões": "quests",
+  raccourcis: "shortcuts", clavier: "keyboard", sac: "bag", sauvegarde: "save", vitesse: "speed", carte: "map",
+  tastatur: "keyboard", tasten: "keys", schnell: "quick", karte: "map", tastiera: "keyboard", scorciatoie: "shortcuts", zaino: "bag",
+};
+const english = (w: string) =>
+  w.split(" ").map((x) => { const t = WORDS[x.toLowerCase()]; return t ? (x[0] === x[0].toUpperCase() ? t[0].toUpperCase() + t.slice(1) : t) : x; }).join(" ");
 const PAD_SHORT: Record<number, string> = { 8: "Select", 9: "Start", 6: "LT / L2", 7: "RT / R2", 10: "L3 (stick)", 11: "R3 (stick)", 4: "LB / L1", 5: "RB / R1" };
 
 export const openButtons = async (g: GameLike, ensureScan: () => Promise<ScanResult | undefined>, onChange: () => void) => {
@@ -38,10 +53,10 @@ export const openButtons = async (g: GameLike, ensureScan: () => Promise<ScanRes
   const draw = () => {
     // Rows: every key the game uses, plus any key added by hand.
     const rows = new Map<number, string>();
-    for (const k of scan?.keys ?? []) rows.set(k.sdl, tidy(k.where[0] ?? ""));
+    for (const k of scan?.keys ?? []) rows.set(k.sdl, english(tidy(k.where[0] ?? "")));
     for (const b of binds) if (!rows.has(b.sdl)) rows.set(b.sdl, b.name ?? "");
     const usedPads = new Set(binds.map((b) => b.pad).filter((p) => p !== undefined));
-    let h = `<p class="soft">Some games use extra keys for features. Choose how to press them with a controller or on a phone. On a keyboard they already work.</p>`;
+    let h = `<p class="soft">These are the extra keys this game uses. On a keyboard they already work, so you only need this with a controller or on a phone: pick a controller button, or tick <b>On screen</b> for a touch button.</p>`;
     if (scan?.controlsMenu) h += `<p class="tip">This game also has its own controls screen in its Options menu.</p>`;
     if (!rows.size) h += `<p class="empty">No extra keys needed. The normal buttons cover everything in this game.</p>`;
     else {
@@ -50,7 +65,7 @@ export const openButtons = async (g: GameLike, ensureScan: () => Promise<ScanRes
         const b = binds.find((x) => x.sdl === sdl);
         h += `<div class="krow" data-sdl="${sdl}">
           <span class="gk">${esc(keyLabel(sdl))}</span>
-          <span class="what">${esc(what || "Extra key")}</span>
+          <span class="what">${what ? `<small>Used by</small>${esc(what)}` : "Extra key"}</span>
           <select class="padsel" aria-label="Controller button for ${esc(keyLabel(sdl))}"><option value="">No controller button</option>${PAD_BUTTONS.map((p) => `<option value="${p.index}" ${b?.pad === p.index ? "selected" : ""} ${usedPads.has(p.index) && b?.pad !== p.index ? "disabled" : ""}>${esc(PAD_SHORT[p.index] ?? p.label)}</option>`).join("")}</select>
           <label class="ck"><input type="checkbox" class="touch" ${b?.touch ? "checked" : ""}> On screen</label>
         </div>`;
