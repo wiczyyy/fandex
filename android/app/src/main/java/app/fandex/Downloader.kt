@@ -1,13 +1,20 @@
 package app.fandex
 
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
+import java.nio.ByteBuffer
+import javax.crypto.Cipher
+import javax.crypto.CipherInputStream
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
 import java.net.URL
 import java.net.URLDecoder
 
 // Downloads a game straight into FanDex, from the links in the catalog:
-// direct files, Dropbox, Google Drive files, MediaFire files and GitHub
-// projects. Folders, MEGA and other sites still open in the browser.
+// direct files, Dropbox, Google Drive files, MediaFire files, MEGA files and
+// GitHub projects. Folders and download pages still open in the browser.
 object Downloader {
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 FanDex"
 
@@ -17,13 +24,16 @@ object Downloader {
     fun canFetch(url: String): Boolean {
         val u = url.lowercase()
         return when {
-            "mega.nz" in u || "/folder" in u || "/folders/" in u || "drive.proton.me" in u -> false
+            "/folder" in u || "/folders/" in u || "drive.proton.me" in u -> false
+            "mega.nz/file/" in u || "mega.nz/#!" in u -> true
+            "pkmnfan.games/" in u -> true // the Reborn team's short links, to MEGA, MediaFire or Drive files
             "dropbox.com/scl/fi/" in u || "dropbox.com/s/" in u -> true
             "drive.google.com/file/d/" in u -> true
             "mediafire.com/file/" in u -> true
             Regex("^https://github\\.com/[^/]+/[^/?#]+/?$").matches(u) -> true
-            Regex("\\.zip(\\?|$)").containsMatchIn(u) -> true
-            "/download" in u || "/downloads/" in u -> true
+            Regex("\\.(zip|rar)(\\?|$)").containsMatchIn(u) -> true
+            // A file served by a download address (not a download page).
+            Regex("/downloads?/.+/file$").containsMatchIn(u) -> true
             else -> false
         }
     }
@@ -84,12 +94,27 @@ object Downloader {
     // archive (a .zip or .rar), not a web page.
     fun fetch(url: String, dir: File, progress: (Long, Long) -> Unit, cancelled: () -> Boolean): File {
         dir.mkdirs()
-        val c = open(direct(url))
-        val total = c.contentLengthLong
-        val name = fileName(c, url)
+        var src = url.trim()
+        // Short links: follow them first to see which site the file is on.
+        if ("pkmnfan.games/" in src) src = open(src).let { c -> c.disconnect(); c.url.toString() }
+        val total: Long
+        val name: String
+        val stream: InputStream
+        val mega = megaLink(src)
+        if (mega != null) {
+            val m = megaOpen(mega.first, mega.second)
+            total = m.size
+            name = m.name.replace(Regex("[^A-Za-z0-9 ._()-]"), "_").take(100).ifBlank { "game.zip" }
+            stream = m.stream
+        } else {
+            val c = open(direct(src))
+            total = c.contentLengthLong
+            name = fileName(c, src)
+            stream = c.inputStream
+        }
         val out = File(dir, name)
         val part = File(dir, "$name.part")
-        c.inputStream.use { input ->
+        stream.use { input ->
             part.outputStream().use { o ->
                 val buf = ByteArray(1 shl 16)
                 var done = 0L
@@ -115,6 +140,65 @@ object Downloader {
             else if (isRar && !out.name.endsWith(".rar", true)) File(dir, out.name + ".rar").also { out.renameTo(it) }
             else out
         return fixed
+    }
+
+    // ---- MEGA ----
+    // A MEGA file link holds the file's id and its key. MEGA hands out an address
+    // for the encrypted file; it is decrypted on the way in (AES-128 in CTR mode).
+    private class MegaFile(val name: String, val size: Long, val stream: InputStream)
+
+    private fun megaLink(u: String): Pair<String, String>? {
+        Regex("mega\\.nz/file/([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)").find(u)?.let { return it.groupValues[1] to it.groupValues[2] }
+        Regex("mega\\.nz/#!([A-Za-z0-9_-]+)!([A-Za-z0-9_-]+)").find(u)?.let { return it.groupValues[1] to it.groupValues[2] }
+        if ("mega.nz" in u) throw NotAGame("this MEGA link is a folder or has no key")
+        return null
+    }
+
+    private fun b64(s: String): ByteArray =
+        android.util.Base64.decode(s, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+
+    private fun megaOpen(id: String, keyText: String): MegaFile {
+        val raw = b64(keyText)
+        if (raw.size != 32) throw NotAGame("the MEGA link's key is incomplete")
+        val w = IntArray(8) { ByteBuffer.wrap(raw, it * 4, 4).int }
+        val key = ByteBuffer.allocate(16).apply { for (i in 0..3) putInt(w[i] xor w[i + 4]) }.array()
+        val iv = ByteBuffer.allocate(16).apply { putInt(w[4]); putInt(w[5]); putLong(0L) }.array()
+        val api = URL("https://g.api.mega.co.nz/cs?id=" + (System.nanoTime() and 0xffffff)).openConnection() as HttpURLConnection
+        api.requestMethod = "POST"
+        api.doOutput = true
+        api.connectTimeout = 15_000
+        api.readTimeout = 30_000
+        api.setRequestProperty("User-Agent", AGENT)
+        api.setRequestProperty("Content-Type", "application/json")
+        api.outputStream.use { it.write("[{\"a\":\"g\",\"g\":1,\"ssl\":2,\"p\":\"$id\"}]".toByteArray()) }
+        val answer = api.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }.trim()
+        val first = if (answer.startsWith("[")) JSONArray(answer).opt(0) else answer.toIntOrNull()
+        if (first is Number) throw NotAGame(when (first.toInt()) {
+            -9 -> "the MEGA file was removed"
+            -16 -> "MEGA blocked this file"
+            -17, -18 -> "MEGA is busy right now, try again later"
+            else -> "MEGA answered ${first.toInt()}"
+        })
+        val info = first as? org.json.JSONObject ?: throw NotAGame("MEGA gave no download address")
+        val addr = info.optString("g").ifBlank { throw NotAGame("MEGA gave no download address") }
+        val size = info.optLong("s", -1L)
+        // The file name is in the encrypted attributes: "MEGA{\"n\":\"name.zip\"}".
+        val name = runCatching {
+            val c = Cipher.getInstance("AES/CBC/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(ByteArray(16)))
+            val text = String(c.doFinal(b64(info.optString("at"))), Charsets.UTF_8).trimEnd('\u0000')
+            org.json.JSONObject(text.removePrefix("MEGA")).optString("n")
+        }.getOrNull().orEmpty().ifBlank { "game.zip" }
+        val conn = URL(addr).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 30_000
+        conn.setRequestProperty("User-Agent", AGENT)
+        val code = conn.responseCode
+        if (code == 509) throw NotAGame("MEGA's free download limit was reached, try again in a few hours")
+        if (code >= 400) throw NotAGame("MEGA answered $code")
+        val ctr = Cipher.getInstance("AES/CTR/NoPadding")
+        ctr.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        return MegaFile(name, size, CipherInputStream(conn.inputStream, ctr))
     }
 
     private fun fileName(c: HttpURLConnection, url: String): String {
