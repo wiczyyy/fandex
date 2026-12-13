@@ -20,7 +20,7 @@ const ctx = { result: null };
 vm.runInNewContext(code, ctx);
 const { GAMES, TESTED, ART } = ctx.result;
 
-const site = "https://wiczyyy.github.io/fandex/";
+const site = "https://playfandex.com/";
 // Backup addresses of this list, for the app to remember (see Catalog.kt).
 const MIRRORS = ["https://wiczy.codeberg.page/fandex/catalog.json"];
 const url = (id, f) => (/^https?:/.test(f) ? f : `${site}art/${id}/${f}`);

@@ -29,7 +29,7 @@ data class CatGame(
 )
 
 object Catalog {
-    const val URL_LIST = "https://wiczyyy.github.io/fandex/catalog.json"
+    const val URL_LIST = "https://playfandex.com/catalog.json"
     private fun cacheFile(ctx: Context) = File(ctx.filesDir, "catalog.json")
 
     private fun parse(text: String): List<CatGame> {

@@ -20,7 +20,7 @@ import java.net.URL
 // report-worker/worker.js) that files them as GitHub issues. Where the relay
 // lives is read from the website, so it can move without a new app version.
 object Reporter {
-    private const val ENDPOINT_FILE = "https://wiczyyy.github.io/fandex/report-endpoint.txt"
+    private const val ENDPOINT_FILE = "https://playfandex.com/report-endpoint.txt"
     @Volatile private var endpoint: String? = null
 
     private fun version(ctx: Context) =
