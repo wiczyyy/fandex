@@ -1416,6 +1416,9 @@ const rowHtml=g=>`<article class="row" data-id="${g.id}" tabindex="0" aria-label
 // The catalog shows PAGE games at a time; "Show more" adds the next PAGE.
 // Changing a filter, the sort or the view starts again from the top.
 const PAGE=24;let shown=PAGE,pageKey="";
+// The owner's featured picks (set in the FanDex Hub), shown as the first row.
+let FEATURED=[];
+fetch("./featured.json?b=%FANDEX_BUILD%").then(r=>r.ok?r.json():null).then(j=>{const ids=(j&&j.ids||[]).filter(x=>typeof x=="string");if(ids.length){FEATURED=ids;const sh=document.getElementById("shelf");if(sh)delete sh.dataset.done;render()}}).catch(()=>{});
 const render=()=>{
  document.getElementById("folN").textContent=fol.size||"";
  document.getElementById("brN").textContent=GAMES.filter(browserOk).length;
@@ -1438,9 +1441,10 @@ const render=()=>{
   const dn=done.slice().sort((a,b)=>testedOk(b)-testedOk(a)||!!ART[b.id]-!!ART[a.id]||(b.upd||"").localeCompare(a.upd||"")).slice(0,12);
   // Rows may share games, but no row starts with a game that already starts a row above it.
   const leads=new Set();const lead=l=>{const i=l.findIndex(g=>!leads.has(g.id));if(i>0)l.unshift(...l.splice(i,1));if(l[0])leads.add(l[0].id);return l};
-  lead(up);lead(pl);lead(dn);
+  const fe=FEATURED.map(id=>GAMES.find(g=>g.id==id)).filter(Boolean);
+  lead(fe);lead(up);lead(pl);lead(dn);
   const row=(id,title,sub,btn,list)=>`<div class="srow"><div class="shead"><span${id?` id="${id}"`:""}><b>${title}</b> <small>${sub}</small></span>${btn}</div><div class="mrow">${list.map(big).join("")}</div></div>`;
-  shelf.innerHTML=row("shelfT","Recently updated","New versions from their creators",`<button class="lnk" id="seeUpd" type="button">See all</button>`,up)
+  shelf.innerHTML=(fe.length?row("","Featured","Picked by Wiczy","",fe):"")+row("shelfT","Recently updated","New versions from their creators",`<button class="lnk" id="seeUpd" type="button">See all</button>`,up)
    +row("","Plays in FanDex","Tested games first. Download a game, then add it in My games",`<button class="lnk" id="seeBrowser" type="button">See all ${play.length}</button>`,pl)
    +row("","Completed games","Finished stories, start to end",`<button class="lnk" id="seeDone" type="button">See all ${done.length}</button>`,dn);
   shelf.dataset.done="1";
