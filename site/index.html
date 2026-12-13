@@ -507,7 +507,8 @@ dd{margin:0;font-weight:500;font-size:15px}
 .mt{flex:none;width:56px;height:36px;border-radius:7px;overflow:hidden;display:block}.mt svg,.mt .pi,.mt img{width:100%;height:100%;display:block}.mt text{display:none}
 .mn{min-width:0;display:grid}.mn b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mn small{font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shelf{margin:0 0 22px;border:1px solid color-mix(in srgb,var(--teal) 30%,transparent);border-radius:12px;padding:12px 14px;background:var(--tealw)}.shelf .shead b{color:var(--teald)}
-.shelf .shead{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}.srow+.srow{margin-top:16px;padding-top:14px;border-top:1px solid color-mix(in srgb,var(--teal) 22%,transparent)}
+.shelf .shead{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}@media (max-width:640px){.shelf .shead small{display:none}.mrow{grid-auto-columns:82%}}
+.srow+.srow{margin-top:16px;padding-top:14px;border-top:1px solid color-mix(in srgb,var(--teal) 22%,transparent)}
 .more{display:flex;justify-content:center;margin:18px 0 6px}.more:empty{display:none}.morebtn{padding:12px 26px;font-weight:600;font-size:15px}.morebtn small{color:var(--soft);font-weight:500;margin-left:4px}.shelf .shead small{color:var(--soft);margin-left:6px}
 .lnk{border:0;background:none;color:var(--teald);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 .mrow{display:grid;grid-auto-flow:column;grid-auto-columns:200px;gap:8px;overflow-x:auto;padding-bottom:4px}
@@ -1435,9 +1436,12 @@ const render=()=>{
   const up=GAMES.filter(g=>g.engine!="Web"&&g.upd).sort((a,b)=>b.upd.localeCompare(a.upd)||!!ART[b.id]-!!ART[a.id]).slice(0,12);
   const done=GAMES.filter(g=>g.engine!="Web"&&g.status=="Complete");
   const dn=done.slice().sort((a,b)=>testedOk(b)-testedOk(a)||!!ART[b.id]-!!ART[a.id]||(b.upd||"").localeCompare(a.upd||"")).slice(0,12);
+  // Rows may share games, but no row starts with a game that already starts a row above it.
+  const leads=new Set();const lead=l=>{const i=l.findIndex(g=>!leads.has(g.id));if(i>0)l.unshift(...l.splice(i,1));if(l[0])leads.add(l[0].id);return l};
+  lead(up);lead(pl);lead(dn);
   const row=(id,title,sub,btn,list)=>`<div class="srow"><div class="shead"><span${id?` id="${id}"`:""}><b>${title}</b> <small>${sub}</small></span>${btn}</div><div class="mrow">${list.map(big).join("")}</div></div>`;
-  shelf.innerHTML=row("shelfT","Plays in FanDex","Tested games first. Download a game, then add it in My games",`<button class="lnk" id="seeBrowser" type="button">See all ${play.length}</button>`,pl)
-   +row("","Recently updated","New versions from their creators",`<button class="lnk" id="seeUpd" type="button">See all</button>`,up)
+  shelf.innerHTML=row("shelfT","Recently updated","New versions from their creators",`<button class="lnk" id="seeUpd" type="button">See all</button>`,up)
+   +row("","Plays in FanDex","Tested games first. Download a game, then add it in My games",`<button class="lnk" id="seeBrowser" type="button">See all ${play.length}</button>`,pl)
    +row("","Completed games","Finished stories, start to end",`<button class="lnk" id="seeDone" type="button">See all ${done.length}</button>`,dn);
   shelf.dataset.done="1";
  }
