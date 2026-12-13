@@ -350,8 +350,8 @@ module FanDex
         next if klass.method_defined?(:"fandex_#{name}") || klass.private_method_defined?(:"fandex_#{name}")
         klass.class_eval do
           alias_method :"fandex_#{name}", name
-          define_method(name) do |*a, &b|
-            r = send(:"fandex_#{name}", *a, &b)
+          define_method(name) do |*a, **k, &b|
+            r = send(:"fandex_#{name}", *a, **k, &b)
             FanDex.widen_battle_backdrop(@sprites)
             r
           end
@@ -536,10 +536,10 @@ module FanDex
         next unless method_defined?(name)
         next if method_defined?(:"fandex_#{name}")
         alias_method :"fandex_#{name}", name
-        define_method(name) do |*a, &b|
+        define_method(name) do |*a, **k, &b|
           cbs = instance_variable_get(:@callbacks)
           cbs.map! { |cb| FanDex.guard_callback(cb) } if cbs.is_a?(Array)
-          send(:"fandex_#{name}", *a, &b)
+          send(:"fandex_#{name}", *a, **k, &b)
         end
       end
     end
@@ -627,9 +627,9 @@ module FanDex
     return unless defined?(::Scene_Map) && ::Scene_Map.method_defined?(:main)
     ::Scene_Map.class_eval do
       alias_method :fandex_main, :main
-      def main(*a, &b)
+      def main(*a, **k, &b)
         FanDex.start_wide if FanDex.playing?
-        fandex_main(*a, &b)
+        fandex_main(*a, **k, &b)
       end
     end
     @map_scene_hooked = true
@@ -812,9 +812,9 @@ module FanDex
     grid_scene = ::PokemonEntryScene2
     keyboard_scene.singleton_class.class_eval do
       alias_method :fandex_entry_new, :new
-      define_method(:new) do |*a, &b|
-        return grid_scene.new(*a, &b) if equal?(keyboard_scene)
-        fandex_entry_new(*a, &b)
+      define_method(:new) do |*a, **k, &b|
+        return grid_scene.new(*a, **k, &b) if equal?(keyboard_scene)
+        fandex_entry_new(*a, **k, &b)
       end
     end
     # The letter grid also takes typed keys (on-screen or real keyboard).
@@ -880,8 +880,8 @@ module FanDex
     @transfer_hooked = true
     ::Scene_Map.class_eval do
       alias_method :fandex_transfer_player, :transfer_player
-      define_method(:transfer_player) do |*a, &b|
-        r = fandex_transfer_player(*a, &b)
+      define_method(:transfer_player) do |*a, **k, &b|
+        r = fandex_transfer_player(*a, **k, &b)
         FanDex.tidy_memory
         r
       end
@@ -1032,8 +1032,8 @@ module FanDex
     @shadows_hooked = true
     ::Sprite_Character.class_eval do
       alias_method :fandex_make_shadow, :make_shadow
-      def make_shadow(*a, &b)
-        r = fandex_make_shadow(*a, &b)
+      def make_shadow(*a, **k, &b)
+        r = fandex_make_shadow(*a, **k, &b)
         sh = instance_variable_get(:@shadow)
         if sh && !sh.disposed?
           old = sh.bitmap
@@ -2303,9 +2303,9 @@ module FanDex
     # the two makes Ruby call round in circles.
     ::Spriteset_Map.class_eval do
       alias_method :fandex_tileset_initialize, :initialize
-      def initialize(*args, &b)
+      def initialize(*args, **k, &b)
         FanDex.check_map_tileset(args[0].is_a?(::Game_Map) ? args[0] : $game_map) rescue nil
-        fandex_tileset_initialize(*args, &b)
+        fandex_tileset_initialize(*args, **k, &b)
       end
     end
   rescue StandardError
@@ -2467,8 +2467,8 @@ module FanDex
         if defined?(::Game) && ::Game.respond_to?(:save)
           ::Game.singleton_class.class_eval do
             alias_method :fandex_saved_save, :save
-            define_method(:save) do |*a, &b|
-              r = fandex_saved_save(*a, &b)
+            define_method(:save) do |*a, **k, &b|
+              r = fandex_saved_save(*a, **k, &b)
               mark.call if r
               r
             end
@@ -2476,8 +2476,8 @@ module FanDex
         elsif Object.private_method_defined?(:pbSave) || Object.method_defined?(:pbSave)
           Object.class_eval do
             alias_method :fandex_saved_pbSave, :pbSave
-            define_method(:pbSave) do |*a, &b|
-              r = fandex_saved_pbSave(*a, &b)
+            define_method(:pbSave) do |*a, **k, &b|
+              r = fandex_saved_pbSave(*a, **k, &b)
               mark.call if r
               r
             end
@@ -3209,10 +3209,10 @@ module FanDex
           next if klass.method_defined?(al)
           klass.class_eval do
             alias_method al, m
-            define_method(m) do |*a, &b|
+            define_method(m) do |*a, **k, &b|
               FanDex::Companion.menu_open = kind
               begin
-                send(al, *a, &b)
+                send(al, *a, **k, &b)
               ensure
                 FanDex::Companion.menu_open = nil
               end
