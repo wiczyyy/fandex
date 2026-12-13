@@ -210,6 +210,7 @@ module Graphics
       FanDex.hook_still_tiles
       FanDex.hook_map_log
       FanDex.hook_shadows
+      FanDex.hook_messages
       FanDex::MapOpt.install if FanDex::MAP_OPT
       FanDex.check_cheats
       FanDex.ensure_exists(true)
@@ -1050,6 +1051,62 @@ module FanDex
   rescue StandardError => e
     @shadows_hooked = true
     log("Shadow fix skipped: #{e.class}")
+  end
+
+  # Essentials keeps a second "fallback" copy of the game's text
+  # (MessageTypes @@messagesFallback) that reads Data/messages.dat again the
+  # first time it is used, usually right after Continue. For a game with one
+  # language that is the very file already loaded, and in big games
+  # (Infinite Fusion: 30 MB) reading it again stops the game for 10+ s.
+  # Hand the fallback the copy already in memory instead.
+  def self.hook_messages
+    return if @msgs_hooked
+    @msgs_tries = (@msgs_tries || 0) + 1
+    return unless @msgs_tries % 30 == 1
+    return unless defined?(::Messages) && defined?(::MessageTypes)
+    return unless ::Messages.method_defined?(:loadMessageFile) && ::Messages.method_defined?(:delayedLoad)
+    @msgs_hooked = true
+    ::Messages.class_eval do
+      alias_method :fandex_loadMessageFile, :loadMessageFile
+      def loadMessageFile(filename)
+        r = fandex_loadMessageFile(filename)
+        @fandex_loaded_from = filename.to_s.downcase if @messages
+        r
+      end
+      alias_method :fandex_delayedLoad, :delayedLoad
+      def delayedLoad
+        if @filename && !@messages && (m = FanDex.loaded_messages(self, @filename))
+          @messages = m
+          FanDex.log("Text: reused the game's text already in memory instead of reading #{@filename} again")
+          @filename = nil
+          return
+        end
+        fandex_delayedLoad
+      end
+    end
+    log("Hooked text loading (shared fallback text)")
+  rescue StandardError => e
+    log("Text hook skipped: #{e.class}")
+  end
+
+  def self.loaded_messages(asker, filename)
+    main = (::MessageTypes.class_variable_get(:@@messages) rescue nil)
+    return nil if main.nil? || main.equal?(asker)
+    msgs = main.instance_variable_get(:@messages)
+    return nil unless msgs.is_a?(Array) && !msgs.empty?
+    want = filename.to_s.downcase
+    from = main.instance_variable_get(:@fandex_loaded_from)
+    same = if from
+             from == want
+           else
+             # Loaded before this hook was in place: with one language the
+             # main text can only have come from Data/messages.dat.
+             langs = (::Settings::LANGUAGES rescue nil)
+             want == "data/messages.dat" && (langs.nil? || langs.length < 2)
+           end
+    same ? msgs : nil
+  rescue StandardError
+    nil
   end
 
   def self.hook_tiles
