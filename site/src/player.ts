@@ -19,6 +19,7 @@ type MyGame = {
   added: number;
   played?: number;
   screen: Screen;
+  size?: number; // how much of the play area the game fills, in %
   perf: boolean;
   smooth: boolean;
   instantId?: string; // set for games installed with Play instantly
@@ -843,8 +844,23 @@ const fitScreen = () => {
   if (!cv) return;
   cv.style.removeProperty("width");
   cv.style.removeProperty("height");
-  document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === current!.screen)));
+  $("stage").style.setProperty("--gsize", `${current.size ?? 100}%`);
+  markScreenMenu();
 };
+const markScreenMenu = () => {
+  document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === current?.screen)));
+  document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-size]").forEach((b) => b.setAttribute("aria-checked", String(Number(b.dataset.size) === (current?.size ?? 100))));
+};
+for (const b of document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-size]"))
+  b.onclick = () => {
+    if (!current) return;
+    current.size = Number(b.dataset.size);
+    save(games);
+    fitScreen();
+    // The engine measures the canvas on resize, so tell it the size changed.
+    setTimeout(() => dispatchEvent(new Event("resize")), 30);
+  };
+$("smClose").onclick = () => { $("screenMenu").hidden = true; };
 addEventListener("resize", () => fitScreen());
 // Keys only reach the game while its canvas has focus, so clicking the black
 // bars (or anywhere in the play area that isn't a FanDex button) keeps it focused.
@@ -871,7 +887,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("fullscreenchange", () => setTimeout(fitScreen, 50));
 $("screenBtn").onclick = () => {
   $("screenMenu").hidden = !$("screenMenu").hidden;
-  document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === current?.screen)));
+  markScreenMenu();
 };
 for (const b of document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]"))
   b.onclick = () => {
