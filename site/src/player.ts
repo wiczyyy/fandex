@@ -5,7 +5,7 @@
 import { Nostalgist } from "nostalgist";
 import { unzipSync, zipSync } from "fflate";
 import fandexRb from "./fandex.rb?raw";
-import { bindingConfig, openButtons, startBindings, touchButtons, type Bind, type Fire } from "./buttons";
+import { bindLabel, bindingConfig, openButtons, startBindings, touchButtons, type Bind, type Fire } from "./buttons";
 import { SCAN_VERSION, scanGame, type ScanResult } from "./scan";
 import { keyBySdl } from "./keys";
 import { FriendlyError, startPacker, type Detected, type Progress, type Source } from "./packclient";
@@ -421,7 +421,9 @@ const add = async (source: { files: File[] } | { zip: File } | { dir: FileSystem
       // An update: same id, so settings and saves carry over.
       Object.assign(opts.replace, { bytes: det.bytes, version: opts.instant?.version });
     } else {
-      games.push({ id, title, bytes: det.bytes, added: Date.now(), screen: "fit", perf: false, smooth: false, instantId: opts.instant?.id, version: opts.instant?.version });
+      // Big games stutter less in the browser with Performance mode (the engine skips
+      // a frame instead of freezing), so it starts switched on for them.
+      games.push({ id, title, bytes: det.bytes, added: Date.now(), screen: "fit", perf: det.bytes > 3.5e8, smooth: false, instantId: opts.instant?.id, version: opts.instant?.version });
     }
     save(games);
     box.hidden = true;
@@ -429,7 +431,7 @@ const add = async (source: { files: File[] } | { zip: File } | { dir: FileSystem
     added.scan = undefined;
     const scan = await ensureScan(added).catch(() => undefined);
     const extra = scan?.keys.length ? ` It uses extra keys (${scan.keys.slice(0, 6).map((k) => keyBySdl.get(k.sdl)?.label).join(", ")}${scan.keys.length > 6 ? "…" : ""}). Press <b>Extra buttons</b> to put them on a controller or the screen.` : "";
-    const big = det.bytes > 3.5e8 ? `<span class="bigwarn"><b>Big game (${fmtSize(det.bytes)}).</b> Browsers often run out of memory with games this size, so it may run slowly or close by itself. It plays best in the <a href="https://github.com/wiczyyy/fandex/releases/latest/download/FanDex.apk">FanDex Android app</a>.</span>` : "";
+    const big = det.bytes > 3.5e8 ? `<span class="bigwarn"><b>Big game (${fmtSize(det.bytes)}).</b> Browsers often run out of memory with games this size, so it may run slowly or close by itself. Performance mode is switched on to keep it smoother. It plays best in the <a href="https://github.com/wiczyyy/fandex/releases/latest/download/FanDex.apk">FanDex Android app</a>.</span>` : "";
     notice((opts.replace ? `<b>${escapeHtml(title)}</b> is updated to ${escapeHtml(opts.instant?.version ?? "the latest version")}. Your saves are kept.` : `<b>${escapeHtml(title)}</b> is ready. Press Play.`) + extra + big);
     render();
   } catch (e) {
@@ -861,6 +863,16 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-
     setTimeout(() => dispatchEvent(new Event("resize")), 30);
   };
 $("smClose").onclick = () => { $("screenMenu").hidden = true; };
+$("keysBtn").onclick = () => {
+  const m = $("keysMenu");
+  m.hidden = !m.hidden;
+  $("screenMenu").hidden = true;
+  const binds = current?.binds ?? [];
+  const rows = $("keysExtraRows");
+  rows.innerHTML = binds.map((b) => `<div><span class="kk"><kbd>${escapeHtml(b.kb ? b.kb.replace(/^(Key|Digit)/, "") : keyBySdl.get(b.sdl)?.label ?? "?")}</kbd></span>${escapeHtml(bindLabel(b))}</div>`).join("");
+  $("keysExtra").hidden = binds.length === 0;
+};
+$("keysClose").onclick = () => { $("keysMenu").hidden = true; };
 addEventListener("resize", () => fitScreen());
 // Keys only reach the game while its canvas has focus, so clicking the black
 // bars (or anywhere in the play area that isn't a FanDex button) keeps it focused.
@@ -887,6 +899,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("fullscreenchange", () => setTimeout(fitScreen, 50));
 $("screenBtn").onclick = () => {
   $("screenMenu").hidden = !$("screenMenu").hidden;
+  $("keysMenu").hidden = true;
   markScreenMenu();
 };
 for (const b of document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-mode]"))
@@ -1106,8 +1119,6 @@ const play = async (g: MyGame) => {
       const b = $("ffwd");
       b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
     };
-    $("sstate").onclick = () => nostalgist.sendCommand("SAVE_STATE");
-    $("lstate").onclick = () => nostalgist.sendCommand("LOAD_STATE");
     addLog("engine: prepared");
     loadText("Opening " + g.title);
     await nostalgist.start();
