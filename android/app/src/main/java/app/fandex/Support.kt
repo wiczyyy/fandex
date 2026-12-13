@@ -41,6 +41,8 @@ object Support {
         top.addView(android.widget.ImageView(act).apply { setImageResource(R.drawable.fandex_logo) }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(12) })
         val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         words.addView(TextView(act).apply { text = "Made by Wiczy"; textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+        val ver = runCatching { act.packageManager.getPackageInfo(act.packageName, 0).versionName }.getOrNull()
+        if (ver != null) words.addView(TextView(act).apply { text = "FanDex $ver"; textSize = 11.5f; setTextColor(soft) })
         words.addView(TextView(act).apply {
             text = "Built by one fan, for every fan game player. Come hang out or help keep it going."
             textSize = 12.5f; setTextColor(soft); setPadding(0, dp(2), 0, 0)

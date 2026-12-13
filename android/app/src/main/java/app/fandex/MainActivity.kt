@@ -203,6 +203,12 @@ class MainActivity : AppCompatActivity() {
         root.addView(mine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         browseView = buildBrowse()
         root.addView(browseView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Version and maker, small at the very bottom (both tabs).
+        val appVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        root.addView(TextView(this).apply {
+            text = "FanDex $appVer · Made by Wiczy"; textSize = 11.5f; setTextColor(soft); alpha = 0.85f
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(4))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         showTab(settings.getBoolean("browseTab", false))
         setContentView(root)
 
