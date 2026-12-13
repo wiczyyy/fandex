@@ -829,6 +829,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         toggle("Speed reports", "Help tune slow phones", { prefs.getString("speedShare", "ask") == "yes" }) { v ->
             prefs.edit().putString("speedShare", if (v) "yes" else "no").apply()
         }
+        val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        panel.addView(label("FanDex $ver · Made by Wiczy", 11.5f, soft).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0)
+        }, android.widget.LinearLayout.LayoutParams(-1, -2))
 
         val dm = resources.displayMetrics
         val scroll = android.widget.ScrollView(this).apply { addView(panel); isVerticalScrollBarEnabled = false }

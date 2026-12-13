@@ -5,9 +5,11 @@ import { defineConfig, type Plugin } from "vite";
 // pages for 10 minutes, and the isolation helper reloads from that copy).
 declare const process: { env: Record<string, string | undefined> };
 const BUILD = process.env.GITHUB_SHA?.slice(0, 12) || String(Date.now());
+// Version shown to people: 0.1.<build number> (like the app's 0.1.<number>).
+const VERSION = `0.1.${process.env.GITHUB_RUN_NUMBER || "dev"}`;
 const freshness = (): Plugin => ({
   name: "fandex-freshness",
-  transformIndexHtml: (html) => html.replaceAll("%FANDEX_BUILD%", BUILD),
+  transformIndexHtml: (html) => html.replaceAll("%FANDEX_BUILD%", BUILD).replaceAll("%FANDEX_VERSION%", VERSION),
   generateBundle() {
     this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ build: BUILD }) });
   },
