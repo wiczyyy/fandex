@@ -1069,8 +1069,19 @@ module FanDex
     ::Messages.class_eval do
       alias_method :fandex_loadMessageFile, :loadMessageFile
       def loadMessageFile(filename)
+        key = filename.to_s.downcase
+        where = (caller(1) || []).first(5).join(" < ")[0, 400]
+        if (m = FanDex.text_cache[key])
+          @messages = m
+          @fandex_loaded_from = key
+          FanDex.log("Text: reused #{filename} already in memory (asked by #{where})")
+          return m
+        end
+        t = Time.now
         r = fandex_loadMessageFile(filename)
-        @fandex_loaded_from = filename.to_s.downcase if @messages
+        @fandex_loaded_from = key if @messages
+        FanDex.text_cache[key] = @messages if @messages.is_a?(Array)
+        FanDex.log(format("Text: read %s in %.1f s (asked by %s)", filename, Time.now - t, where))
         r
       end
       alias_method :fandex_delayedLoad, :delayedLoad
@@ -1089,7 +1100,13 @@ module FanDex
     log("Text hook skipped: #{e.class}")
   end
 
+  def self.text_cache
+    @text_cache ||= {}
+  end
+
   def self.loaded_messages(asker, filename)
+    m = text_cache[filename.to_s.downcase]
+    return m if m
     main = (::MessageTypes.class_variable_get(:@@messages) rescue nil)
     return nil if main.nil? || main.equal?(asker)
     msgs = main.instance_variable_get(:@messages)
