@@ -47,8 +47,13 @@ object Downloader {
         }
         if ("mediafire.com/file/" in u) {
             val page = open(u).let { c -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } }
-            val link = Regex("href=\"(https?://download[0-9]*\\.mediafire\\.com/[^\"]+)\"").find(page)?.groupValues?.get(1)
-                ?: throw NotAGame("MediaFire didn't give a download link")
+            // MediaFire puts the link in the button's href, or hides it base64-encoded
+            // in data-scrambled-url (shown by a script), depending on the page version.
+            val direct = Regex("https?://download[0-9]*\\.mediafire\\.com/[^\"'\\s<>]+").find(page)?.value
+            val scrambled = Regex("data-scrambled-url=\"([A-Za-z0-9+/=]+)\"").find(page)?.groupValues?.get(1)?.let {
+                runCatching { String(android.util.Base64.decode(it, android.util.Base64.DEFAULT), Charsets.UTF_8) }.getOrNull()
+            }?.takeIf { it.startsWith("http") }
+            val link = direct ?: scrambled ?: throw NotAGame("MediaFire didn't give a download link")
             return link.replace("&amp;", "&")
         }
         return u
