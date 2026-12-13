@@ -255,7 +255,7 @@ module FanDex
   end
 
   def self.note_sound_where
-    w = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(4)
+    w = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }[0, 4]
     @sound_where = w.join(" < ")[0, 400]
   rescue StandardError
     nil
@@ -280,7 +280,7 @@ module FanDex
       @slow_logs = (@slow_logs || 0) + 1
       if @slow_logs <= 40
         all = FanDex::Prof.take
-        parts = all.select { |_, v| v[1] >= 0.05 }.sort_by { |_, v| -v[1] }.first(4)
+        parts = all.select { |_, v| v[1] >= 0.05 }.sort_by { |_, v| -v[1] }[0, 4]
         what = parts.map { |k, (n, t)| format("%s %dx %.1f s", k, n, t) }
         px = all["pixel by pixel"]
         what << format("pixel by pixel %dx", px[0]) if px && px[0] >= 5000
@@ -291,7 +291,7 @@ module FanDex
         if gap > 2 || quiet
           # Where the game picked up again (the loop that was waiting), and
           # what played the last sound before it: points at the slow script.
-          where = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(5)
+          where = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }[0, 5]
           log("  game went on in: #{where.join(' < ')[0, 500]}") unless where.empty?
           log("  last sound from: #{@sound_where}") if @sound_where
         end
@@ -1089,7 +1089,7 @@ module FanDex
       alias_method :fandex_loadMessageFile, :loadMessageFile
       def loadMessageFile(filename)
         key = filename.to_s.downcase
-        where = (caller(1) || []).first(5).join(" < ")[0, 400]
+        where = (caller(1) || [])[0, 5].join(" < ")[0, 400]
         if (m = FanDex.text_cache[key])
           @messages = m
           @fandex_loaded_from = key
@@ -1363,7 +1363,7 @@ module FanDex
       FanDex.log("Picture not found: #{p.to_s[0, 120]}")
       # Where the game asked for it (old games can build odd names when run
       # on modern Ruby), for the report.
-      where = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(4)
+      where = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }[0, 4]
       FanDex.log("  asked by: #{where.join(' < ')[0, 400]}") unless where.empty?
       if p.to_s =~ /tilesets/i && !@tiles_noted
         @tiles_noted = true
@@ -1375,11 +1375,11 @@ module FanDex
           FanDex.log("  map #{(gm.map_id rescue '?')}: saved tileset #{(gm.tileset_name rescue nil).inspect}, game data tileset #{tid.inspect} #{(ts ? ts.tileset_name : nil).inspect}")
           names = (::Dir.children("Graphics/Tilesets") rescue [])
           odd = names.reject(&:ascii_only?)
-          FanDex.log("  Tilesets folder: #{names.size} files, #{odd.size} with accents: #{odd.first(6).map(&:inspect).join(', ')}")
-          FanDex.log("  Tilesets sample: #{names.sort.first(12).join(', ')[0, 300]}")
+          FanDex.log("  Tilesets folder: #{names.size} files, #{odd.size} with accents: #{odd[0, 6].map(&:inspect).join(', ')}")
+          FanDex.log("  Tilesets sample: #{names.sort[0, 12].join(', ')[0, 300]}")
           root = (::Dir.children(".") rescue []).sort
           FanDex.log("  game folder: #{root.join(', ')[0, 400]}")
-          deep = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }.first(12)
+          deep = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }[0, 12]
           FanDex.log("  full chain: #{deep.join(' < ')[0, 900]}")
         rescue StandardError => e
           FanDex.log("  tileset note failed: #{e.class}")
@@ -2137,7 +2137,7 @@ module FanDex
     refresh_files
     dir = File.dirname(rel)
     ["/Save/#{dir}", dir, "/Game/#{dir}"].each do |d|
-      list = (::Dir.entries(d).reject { |e| e.start_with?(".") }.first(6).join(" ") rescue "error: #{$!.class}: #{$!.message.to_s[0, 60]}")
+      list = (::Dir.entries(d).reject { |e| e.start_with?(".") }[0, 6].join(" ") rescue "error: #{$!.class}: #{$!.message.to_s[0, 60]}")
       log("  sees #{d}: #{list}")
     end
     ["/Save/#{rel}", rel].each do |p|
@@ -2372,7 +2372,7 @@ begin
       lone_cr = text.scan(/\r(?!\n)/).size
       next if hits.empty? && lone_cr == 0
       out << "#{format('%03d', i)} #{name}#{lone_cr > 0 ? " (#{lone_cr} lone CR)" : ''}"
-      out.concat(hits.first(25))
+      out.concat(hits[0, 25])
       out << "  ... #{hits.size - 25} more" if hits.size > 25
       break if out.size > 400
     end
@@ -2789,7 +2789,7 @@ module FanDex
         pl = player
         list = (pl && t { pl.party }) || []
         @party_cache ||= {}
-        list.compact.first(6).map do |pk|
+        list.compact[0, 6].map do |pk|
           sig = [pk.object_id, t { pk.species }, t { pk.level }, t { pk.hp }, t { pk.exp }, t { pk.status },
                  t { pk.item }, t { pk.moves.map { |m| [t { m.id }, t { m.pp }] } }, t { pk.name }, t { pk.form }]
           c = @party_cache[pk.object_id]
