@@ -2160,6 +2160,87 @@ module FanDex
   end
 end
 
+# Games from the Reborn team compare version numbers with RubyGems'
+# Gem::Version (Rejuvenation does it to find its save folder and when
+# loading). The engine has no RubyGems, so give them a small Gem::Version that
+# compares versions the same way ("14.1.0-alpha.0" is older than "14.1.0").
+begin
+  module ::Gem
+    unless const_defined?(:Version, false)
+      class Version
+        include ::Comparable
+        def self.correct?(v) v.to_s =~ /\A\s*[0-9]+(?:[-.][0-9a-zA-Z]+)*\s*\z/ ? true : false end
+        def self.create(v) v.is_a?(Version) ? v : new(v) end
+        def initialize(v) @version = v.to_s.strip.empty? ? "0" : v.to_s.strip end
+        def version; @version end
+        alias to_s version
+        def segments
+          @segments ||= @version.gsub("-", ".pre.").scan(/[0-9]+|[a-zA-Z]+/).map { |x| x =~ /\A\d+\z/ ? x.to_i : x }
+        end
+        def prerelease?; segments.any? { |x| x.is_a?(String) } end
+        def release
+          return self unless prerelease?
+          Version.new(segments.take_while { |x| x.is_a?(Integer) }.join("."))
+        end
+        def <=>(other)
+          other = Version.new(other) unless other.is_a?(Version)
+          a = segments.dup; b = other.segments.dup
+          a.pop while a.size > 1 && a.last == 0
+          b.pop while b.size > 1 && b.last == 0
+          n = [a.size, b.size].max
+          n.times do |i|
+            x = a[i]; y = b[i]
+            x = 0 if x.nil? && y.is_a?(Integer)
+            y = 0 if y.nil? && x.is_a?(Integer)
+            next if x == y
+            return 1 if x.nil?   # "1.0" is newer than "1.0.alpha"
+            return -1 if y.nil?
+            return -1 if x.is_a?(String) && y.is_a?(Integer)
+            return 1 if x.is_a?(Integer) && y.is_a?(String)
+            return x <=> y
+          end
+          0
+        end
+        def hash; segments.hash end
+        def eql?(o) o.is_a?(Version) && (self <=> o) == 0 end
+      end
+    end
+  end
+rescue StandardError, ScriptError => e
+  FanDex.log("Gem::Version stand-in failed: #{e.class}") rescue nil
+end
+
+# Rejuvenation checks whether music can fade in by calling Audio.bgm_play
+# with extra settings (fade in, track). This engine takes fewer settings and
+# stopped the game's sound script with "wrong number of arguments". Accept
+# them and pass on the ones the engine understands.
+if defined?(::Audio) && ::Audio.respond_to?(:bgm_play)
+  begin
+    class << ::Audio
+      unless method_defined?(:fandex_plain_bgm_play)
+        alias_method :fandex_plain_bgm_play, :bgm_play
+        def bgm_play(file, volume = 100, pitch = 100, pos = 0, *rest)
+          track = rest.reverse.find { |x| x.is_a?(Integer) }
+          if track.nil? then fandex_plain_bgm_play(file, volume, pitch, pos)
+          else fandex_plain_bgm_play(file, volume, pitch, pos, track)
+          end
+        end
+      end
+    end
+  rescue StandardError, ScriptError => e
+    FanDex.log("Music settings stand-in failed: #{e.class}") rescue nil
+  end
+end
+
+# Rejuvenation's movie player reads Graphics' @@opacity (from its own engine).
+if defined?(::Graphics)
+  begin
+    ::Graphics.class_variable_set(:@@opacity, 0) unless ::Graphics.class_variable_defined?(:@@opacity)
+  rescue StandardError
+    nil
+  end
+end
+
 # The engine has no secure-internet (openssl) library. Games with a built-in
 # online update check (Reborn's "Updater") ask for it and the game stopped
 # with "cannot load such file -- openssl.so". Make that request fail the way
@@ -2173,6 +2254,9 @@ begin
       def require(name)
         fandex_plain_require(name)
       rescue ::LoadError => e
+        # No RubyGems in this engine; FanDex's stand-in (Gem, Gem::Version)
+        # takes its place.
+        return false if name.to_s == "rubygems"
         if FanDex.optional_native?(name, e)
           FanDex.stub_optional(name)
           return false
