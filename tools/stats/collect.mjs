@@ -32,8 +32,9 @@ async function web() {
     block("from", "refererHost", 10),
     block("countries", "countryName", 10),
     block("devices", "deviceType", 5),
+    block("daily", "date", 8, "date_ASC"),
   ].join(" ")), vars(24 * 7));
-  const daily = await cf(q(block("daily", "date", 14, "date_ASC")), vars(24 * 14));
+  const daily = week;
   const sum = (g) => ({ views: g?.[0]?.count || 0, visits: g?.[0]?.sum?.visits || 0 });
   const list = (g, key) => (g || []).map((x) => ({ name: x.dimensions[key] || "(direct)", views: x.count, visits: x.sum.visits }));
   return {
