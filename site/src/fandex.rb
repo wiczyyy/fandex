@@ -2067,6 +2067,29 @@ if defined?(::System)
   end
 end
 
+# Reborn's own engine can also play a sound from a set point or position
+# (Audio.se_play_position and friends). Here they play the sound normally,
+# which is what you'd hear in nearly every case, instead of stopping the game.
+if defined?(::Audio)
+  begin
+    %w[se bgm bgs me].each do |kind|
+      name = :"#{kind}_play_position"
+      base = :"#{kind}_play"
+      next if ::Audio.respond_to?(name) || !::Audio.respond_to?(base)
+      ::Audio.define_singleton_method(name) do |file, volume = 100, pitch = 100, *_rest|
+        begin
+          ::Audio.send(base, file, volume || 100, pitch || 100)
+        rescue StandardError
+          nil
+        end
+      end
+    end
+    FanDex.log("Sound-from-position calls added for this game") if ::Audio.respond_to?(:se_play_position)
+  rescue StandardError, ScriptError => e
+    FanDex.log("Sound-from-position stand-in failed: #{e.class}")
+  end
+end
+
 # Discord "Playing ..." status libraries are Windows/PC add-ons the engine
 # can't load (Reborn's Online/DiscordRichPresence stopped the game with
 # "dlopen not implemented - discord.so"). When an optional Discord script asks
