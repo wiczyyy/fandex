@@ -201,8 +201,9 @@ object TypeMarks {
         override fun draw(c: Canvas) {
             val b = bounds
             if (b.isEmpty) return
-            // Grows with the card: on the tall open card it's a big, artistic backdrop.
-            val size = b.height() * 1.25f
+            // Grows with the card: on the tall open card it's a big, artistic
+            // backdrop (a little smaller than it would grow on its own).
+            val size = minOf(b.height() * 1.25f, b.width() * 0.6f)
             clip.reset(); clip.addRoundRect(RectF(b), radius, radius, Path.Direction.CW)
             c.save()
             c.clipPath(clip)
