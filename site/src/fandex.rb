@@ -3102,7 +3102,7 @@ module FanDex
         @party_cache ||= {}
         list.compact[0, 6].map do |pk|
           sig = [pk.object_id, t { pk.species }, t { pk.level }, t { pk.hp }, t { pk.exp }, t { pk.status },
-                 t { pk.item }, t { pk.moves.map { |m| [t { m.id }, t { m.pp }] } }, t { pk.name }, t { pk.form }]
+                 t { pk.item }, t { pk.moves.map { |m| [t { m.id } || t { m.move }, t { m.pp }] } }, t { pk.name }, t { pk.form }]
           c = @party_cache[pk.object_id]
           next c[1] if c && c[0] == sig && !(c[1]["sprite"].nil? && !c[1]["egg"] && !@slow_loader)
           h = pokemon(pk)
@@ -3175,7 +3175,16 @@ module FanDex
         old = { "Type" => "PBTypes", "Move" => "PBMoves", "Nature" => "PBNatures",
                 "Ability" => "PBAbilities", "Item" => "PBItems" }[kind]
         n = old && t { Object.const_get(old).getName(x) }
-        n ? str(n) : nil
+        return str(n) if n
+        # Reborn-team games keep their data in $cache, keyed by short codes
+        # like :EMBER.
+        slot = { "Move" => :moves, "Ability" => :abil, "Item" => :items, "Type" => :types,
+                 "Nature" => :natures }[kind]
+        c = slot && t { $cache.send(slot)[x] }
+        c = t { c.name } || (c.is_a?(Hash) ? c[:name] : nil) if c
+        return str(c) if c
+        # Last resort: make the code itself readable (:FIRE_FANG -> "Fire Fang").
+        x.is_a?(Symbol) ? x.to_s.split("_").map(&:capitalize).join(" ") : nil
       end
 
       def pokemon(pk)
@@ -3185,7 +3194,7 @@ module FanDex
         status = t { pk.status }
         status = status.is_a?(Integer) ? OLD_STATUS[status] : status.to_s.downcase
         moves = (t { pk.moves } || []).compact.map do |mv|
-          id = t { mv.id }
+          id = t { mv.id } || t { mv.move }
           next nil if id.nil? || id == 0
           { "name" => name_of("Move", id), "type" => name_of("Type", t { mv.type }),
             "pp" => t { mv.pp }, "max" => t { mv.total_pp } || t { mv.totalpp } }
@@ -3413,7 +3422,7 @@ module FanDex
             foes << info
           elsif mine.nil?
             info["moves"] = (t { x.moves } || []).compact.map do |m|
-              id = t { m.id }
+              id = t { m.id } || t { m.move }
               next nil if id.nil? || id == 0
               cat = t { m.category }
               cat = %w[physical special status][cat] if cat.is_a?(Integer)
