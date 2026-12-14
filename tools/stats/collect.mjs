@@ -3,7 +3,7 @@
 const ACCOUNT = "846aaf3aff6c275258cba015537299bb";
 const SITE_TAG = "027912bc00614a8582499dcf8bed2459";
 const REPO = "wiczyyy/fandex";
-const out = { updated: new Date().toISOString(), web: null, app: null, errors: [] };
+const out = { updated: new Date().toISOString(), web: null, app: null, discord: null, errors: [] };
 
 async function cf(query, variables) {
   const r = await fetch("https://api.cloudflare.com/client/v4/graphql", {
@@ -73,6 +73,7 @@ async function app() {
   };
 }
 
+try { out.discord = await (await fetch("https://fandex-bot.novacandywicz.workers.dev/stats")).json(); } catch (e) { out.errors.push("discord: " + e.message); }
 try { out.app = await app(); } catch (e) { out.errors.push("app: " + e.message); }
 if (process.env.CLOUDFLARE_API_TOKEN) {
   try { out.web = await web(); } catch (e) { out.errors.push("web: " + e.message); }

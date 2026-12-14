@@ -17,7 +17,7 @@
 //
 // Trigger (Settings -> Triggers -> Cron): once a day, e.g. 17 0 * * *
 // Opening https://<worker address>/setup posts the sign-up button now
-// (it never posts it twice).
+// (it never posts it twice). /stats gives the member and sign-up counts.
 
 const API = "https://discord.com/api/v10";
 const APK = "https://github.com/wiczyyy/fandex/releases/latest/download/FanDex.apk";
@@ -168,6 +168,28 @@ async function announce(env) {
   return "posted " + version;
 }
 
+// ---------- numbers for the FanDex Hub ----------
+
+async function counts(env) {
+  const out = { members: null, signups: null };
+  try {
+    const ch = await discord(env, `/channels/${env.SIGNUP_LIST_CHANNEL}`);
+    const guild = await discord(env, `/guilds/${ch.guild_id}?with_counts=true`);
+    out.members = guild.approximate_member_count ?? null;
+  } catch (e) { /* leave empty */ }
+  try {
+    let n = 0, before = "";
+    for (let page = 0; page < 10; page++) {
+      const msgs = await discord(env, `/channels/${env.SIGNUP_LIST_CHANNEL}/messages?limit=100${before}`);
+      n += msgs.filter((m) => m.author?.id === env.DISCORD_APP_ID && !/TEST by Claude/.test(JSON.stringify(m.embeds || []))).length;
+      if (msgs.length < 100) break;
+      before = `&before=${msgs[msgs.length - 1].id}`;
+    }
+    out.signups = n;
+  } catch (e) { /* leave empty */ }
+  return out;
+}
+
 // ---------- entry points ----------
 
 export default {
@@ -180,6 +202,7 @@ export default {
         return json({ error: String(e.message || e) }, 500);
       }
     }
+    if (request.method === "GET" && url.pathname === "/stats") return json(await counts(env));
     if (request.method !== "POST") return new Response("FanDex bot is running.");
 
     const body = await request.text();
