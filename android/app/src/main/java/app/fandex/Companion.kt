@@ -338,6 +338,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         strip.text = s.optJSONObject("map")?.optString("name")?.ifEmpty { null } ?: "FanDex"
         val money = if (tr != null && tr.has("money") && !tr.isNull("money")) "₽" + "%,d".format(tr.optLong("money")) + " · " else ""
         stripRight.text = money + android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
+        // Same retro font as the rest of the companion when one is chosen.
+        val f = CompanionColors.font
+        for (v in listOf(strip, stripRight)) {
+            v.typeface = f ?: if (v === strip) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            v.textSize = 12f * (if (f != null) CompanionColors.fontScale else 1f)
+        }
         // Battles: the Battle tab appears and opens when one starts, and goes when it ends.
         val battleNow = s.optJSONObject("battle") != null
         if (battleNow != inBattle) {
