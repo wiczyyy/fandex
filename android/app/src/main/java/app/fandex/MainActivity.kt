@@ -728,14 +728,31 @@ class MainActivity : AppCompatActivity() {
             })
         }
         page.addView(TextView(this).apply { text = "DOWNLOAD"; textSize = 11f; letterSpacing = 0.14f; setTextColor(soft); setPadding(0, dp(18), 0, dp(6)) })
+        val pageOnly = g.launcher == null && fetchable == null && updating == null
+        when {
+            g.launcher != null -> page.addView(TextView(this).apply {
+                text = "PC launcher only. ${g.launcher} Play it on PC with the creator's launcher."
+                textSize = 13f; setTextColor(Color.parseColor("#f0b35a")); setPadding(0, 0, 0, dp(6))
+            })
+            pageOnly -> page.addView(TextView(this).apply {
+                text = "The creator only offers this game on their own page. Tap below, download it there, then come back: FanDex finds it in your Downloads and adds it."
+                textSize = 13f; setTextColor(ink); setPadding(0, 0, 0, dp(6))
+            })
+        }
+        if (g.patch.isNotEmpty()) page.addView(TextView(this).apply {
+            text = "This game needs " + (if (g.patch.size > 1) "${g.patch.size} patches" else "a patch") + " on top of the download (" +
+                g.patch.joinToString(", ") { it.first } + "). FanDex adds " + (if (g.patch.size > 1) "them" else "it") + " by itself after the game."
+            textSize = 13f; setTextColor(soft); setPadding(0, 0, 0, dp(6))
+        })
         links.forEachIndexed { i, (label, url) ->
             val inApp = Downloader.canFetch(url)
             page.addView(TextView(this).apply {
                 text = (if (inApp) "⤓  " else "↗  ") + label
                 textSize = 14f; setTypeface(typeface, Typeface.BOLD)
-                setTextColor(if (i == 0 && updating == null) Color.WHITE else ink)
+                val main = i == 0 && updating == null && g.launcher == null
+                setTextColor(if (main) Color.WHITE else ink)
                 setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = if (i == 0 && updating == null) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) } else glass(14)
+                background = if (main) GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(red) } else glass(14)
                 setOnClickListener { if (inApp) { dialog.dismiss(); fetchGame(g, url, null) } else startDownload(g, url) }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         }
@@ -1090,11 +1107,63 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             val title = withContext(Dispatchers.IO) { Library.titleOf(dir) }
+            val catId = pendingCatalogId.also { pendingCatalogId = null }
             Library.update(this@MainActivity, Game(Library.newId(title), title, dir.absolutePath, copied = true,
-                catalogId = pendingCatalogId.also { pendingCatalogId = null }))
+                catalogId = catId))
             Toast.makeText(this@MainActivity, "Added $title", Toast.LENGTH_SHORT).show()
             refresh()
+            val patches = catId?.let { id -> (catalog.ifEmpty { Catalog.cached(this@MainActivity) }).firstOrNull { it.id == id }?.patch }.orEmpty()
+            if (patches.isNotEmpty()) applyPatches(title, dir, patches)
         }
+    }
+
+    // Download each patch and put its files on top of the game, in order.
+    private fun applyPatches(title: String, gameDir: File, patches: List<Pair<String, String>>) {
+        cancelFetch = false
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+        val label = TextView(this).apply { text = "Starting…"; setPadding(0, 0, 0, dp(10)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(20), dp(24), dp(8)); addView(label); addView(bar) }
+        val dlg = AlertDialog.Builder(this).setTitle("Adding $title's patch").setView(box).setCancelable(false)
+            .setNegativeButton("Skip") { _, _ -> cancelFetch = true }.show()
+        lifecycleScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                runCatching {
+                    for ((name, url) in patches) {
+                        runOnUiThread { label.text = "Downloading $name…" }
+                        val file = Downloader.fetch(url, File(cacheDir, "downloads"), { done, total ->
+                            runOnUiThread { showProgress(bar, label, "Downloading $name…", done, total) }
+                        }, { cancelFetch })
+                        val tmp = File(filesDir, "games/patch-" + System.currentTimeMillis().toString(36))
+                        try {
+                            runOnUiThread { label.text = "Adding $name…"; bar.isIndeterminate = true }
+                            if (isRarOr7z(Uri.fromFile(file))) unarchive(Uri.fromFile(file), tmp) { _, _ -> }
+                            else unzip(Uri.fromFile(file), tmp, Charsets.UTF_8, file.length()) { _, _ -> }
+                            patchRoot(tmp).copyRecursively(gameDir, overwrite = true)
+                        } finally {
+                            tmp.deleteRecursively(); file.delete()
+                        }
+                    }
+                }.exceptionOrNull()
+            }
+            dlg.dismiss()
+            if (error != null && error !is InterruptedException) {
+                AlertDialog.Builder(this@MainActivity).setTitle("Patch not added")
+                    .setMessage("$title was added, but FanDex couldn't add its patch (${error.message}). The game still plays, without the patch's fixes.")
+                    .setPositiveButton("OK", null).show()
+            } else if (error == null) Toast.makeText(this@MainActivity, "Patch added to $title", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // The folder in an unpacked patch that lines up with the game's own folder:
+    // the shallowest one holding game folders like Data or Graphics.
+    private fun patchRoot(dir: File): File {
+        val marks = setOf("data", "graphics", "audio", "scripts", "fonts", "game.ini", "plugins")
+        var level = listOf(dir)
+        repeat(4) {
+            level.firstOrNull { d -> d.listFiles()?.any { it.name.lowercase() in marks } == true }?.let { return it }
+            level = level.flatMap { d -> d.listFiles()?.filter { it.isDirectory }.orEmpty() }
+        }
+        return dir
     }
 
     // .rar (RAR4 and RAR5) and .7z files, unpacked with libarchive.

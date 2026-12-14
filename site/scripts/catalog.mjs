@@ -29,6 +29,8 @@ const games = GAMES.filter((g) => g.engine !== "Web").map((g) => ({
   upd: g.upd || null, rel: g.rel || null, plat: g.plat, feat: g.feat, blurb: g.blurb,
   link: g.link, src: g.src, region: g.region || null,
   dl: g.dl || [],
+  patch: g.patch || [],
+  launcher: g.launcher || null,
   plays: /Essentials/.test(g.engine || ""),
   tested: TESTED[g.id] ? { result: TESTED[g.id][0], note: TESTED[g.id][1] } : null,
   cover: ART[g.id]?.cover ? url(g.id, ART[g.id].cover) : null,

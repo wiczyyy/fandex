@@ -24,6 +24,10 @@ data class CatGame(
     val src: String,
     val dl: List<Pair<String, String>>,
     val plays: Boolean,
+    // Patches that go on top of the base game, in order.
+    val patch: List<Pair<String, String>> = emptyList(),
+    // Set when the game only installs through its own launcher program.
+    val launcher: String? = null,
     val tested: Pair<String, String>?,
     val cover: String?,
 )
@@ -37,6 +41,7 @@ object Catalog {
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val dl = o.optJSONArray("dl")
+            val pa = o.optJSONArray("patch")
             val t = o.optJSONObject("tested")
             CatGame(
                 id = o.getString("id"),
@@ -52,6 +57,8 @@ object Catalog {
                 src = o.optString("src"),
                 dl = (0 until (dl?.length() ?: 0)).map { j -> dl!!.getJSONArray(j).let { it.getString(0) to it.getString(1) } },
                 plays = o.optBoolean("plays"),
+                patch = (0 until (pa?.length() ?: 0)).map { j -> pa!!.getJSONArray(j).let { it.getString(0) to it.getString(1) } },
+                launcher = o.optString("launcher").takeIf { it.isNotEmpty() && it != "null" },
                 tested = t?.let { it.optString("result") to it.optString("note") },
                 cover = o.optString("cover").takeIf { it.isNotEmpty() && it != "null" },
             )
