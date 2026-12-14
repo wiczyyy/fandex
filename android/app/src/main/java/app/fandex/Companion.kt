@@ -581,7 +581,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val box = FrameLayout(context).apply {
             background = TypeMarks.withMark(GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
                 Color.argb(120, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(150, 0x1F, 0x1C, 0x25))).apply {
-                cornerRadius = dp(13).toFloat(); setStroke(dp(1), Color.argb(36, 255, 255, 255))
+                cornerRadius = dp(13).toFloat(); setStroke(dp(1), Color.argb(130, Color.red(c), Color.green(c), Color.blue(c)))
             }, type, c, dp(13).toFloat())
             foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(70, 255, 255, 255)), null, rounded(Color.WHITE, 13))
             setPadding(dp(10), dp(9), dp(10), dp(9))
@@ -934,7 +934,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val base = CompanionColors.BASE
         val colors = if (!type2.isNullOrEmpty() && type2 != type) intArrayOf(dark(c), dark(CompanionColors.type(type2)), base) else intArrayOf(dark(c), base)
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
-            cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.argb(60, Color.red(c), Color.green(c), Color.blue(c)))
+            cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.argb(120, Color.red(c), Color.green(c), Color.blue(c)))
         }
     }
 

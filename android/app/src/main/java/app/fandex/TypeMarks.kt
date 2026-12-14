@@ -201,7 +201,8 @@ object TypeMarks {
         override fun draw(c: Canvas) {
             val b = bounds
             if (b.isEmpty) return
-            val size = b.height() * 1.25f
+            // In the corner: as tall as a small card, never huge on a tall one.
+            val size = minOf(b.height() * 1.25f, b.width() * 0.62f)
             clip.reset(); clip.addRoundRect(RectF(b), radius, radius, Path.Direction.CW)
             c.save()
             c.clipPath(clip)
@@ -218,9 +219,51 @@ object TypeMarks {
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
-    // A card background with the type's symbol blended in.
-    fun withMark(base: Drawable, type: String?, color: Int, radius: Float): Drawable {
-        val g = glyph(type) ?: return base
-        return android.graphics.drawable.LayerDrawable(arrayOf(base, Mark(g, color, radius)))
+    // Glass: a soft light reflection fading down from the top, a thin bright
+    // rim along the top edge and a faint diagonal shine.
+    class Glass(private val radius: Float, private val rim: Float) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val clip = Path()
+        override fun draw(c: Canvas) {
+            val b = RectF(bounds)
+            if (b.isEmpty) return
+            clip.reset(); clip.addRoundRect(b, radius, radius, Path.Direction.CW)
+            c.save(); c.clipPath(clip)
+            // Reflection: at most the top 120 dp-ish, so tall cards keep it near the top.
+            val reach = minOf(b.height() * 0.5f, radius * 9f)
+            paint.style = Paint.Style.FILL
+            paint.shader = android.graphics.LinearGradient(0f, b.top, 0f, b.top + reach,
+                android.graphics.Color.argb(44, 255, 255, 255), android.graphics.Color.argb(0, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(b.left, b.top, b.right, b.top + reach, paint)
+            // Diagonal shine
+            val h = minOf(b.height(), b.width() * 0.6f)
+            val band = Path().apply {
+                moveTo(b.left + b.width() * 0.55f, b.top); lineTo(b.left + b.width() * 0.66f, b.top)
+                lineTo(b.left + b.width() * 0.66f - h * 0.75f, b.top + h); lineTo(b.left + b.width() * 0.55f - h * 0.75f, b.top + h); close()
+            }
+            paint.shader = android.graphics.LinearGradient(0f, b.top, 0f, b.top + h,
+                android.graphics.Color.argb(20, 255, 255, 255), android.graphics.Color.argb(0, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
+            c.drawPath(band, paint)
+            // Bright rim along the top, fading down the sides
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = rim
+            paint.shader = android.graphics.LinearGradient(0f, b.top, 0f, b.top + radius * 2.2f,
+                android.graphics.Color.argb(130, 255, 255, 255), android.graphics.Color.argb(0, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
+            val r = RectF(b.left + rim / 2, b.top + rim / 2, b.right - rim / 2, b.bottom - rim / 2)
+            c.drawRoundRect(r, radius, radius, paint)
+            paint.shader = null; paint.style = Paint.Style.FILL
+            c.restore()
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    // A card background with the type's symbol blended in, under glass.
+    fun withMark(base: Drawable, type: String?, color: Int, radius: Float, rim: Float = radius / 9f): Drawable {
+        val layers = mutableListOf(base)
+        glyph(type)?.let { layers += Mark(it, color, radius) }
+        layers += Glass(radius, rim)
+        return android.graphics.drawable.LayerDrawable(layers.toTypedArray())
     }
 }
