@@ -162,7 +162,7 @@ class MainActivity : AppCompatActivity() {
         mineButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun add(v: View, into: LinearLayout) = into.addView(v, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) })
         add(iconButton(R.drawable.ic_folder_plus, "Add game folder", fill = red, tint = Color.WHITE) { startAddFolder() }, mineButtons)
-        add(iconButton(R.drawable.ic_zip, "Add a .zip") { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, mineButtons)
+        add(iconButton(R.drawable.ic_zip, "Add a .zip, .rar or .7z") { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/x-rar-compressed", "application/vnd.rar", "application/x-7z-compressed", "application/octet-stream")) }, mineButtons)
         head.addView(mineButtons)
         // Performance mode, for every game (also in the in-game menu): teal when on.
         fun perfTint() = if (settings.getBoolean("perf", false)) accent else Color.argb(160, 241, 239, 245)
@@ -322,16 +322,6 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("Cancel", null).show()
                 return@launch
             }
-            if (file.name.endsWith(".rar", true)) {
-                val saved = runCatching {
-                    val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    File(dl, file.name).also { file.copyTo(it, overwrite = true); file.delete() }
-                }.getOrNull()
-                AlertDialog.Builder(this@MainActivity).setTitle("Downloaded a .rar file")
-                    .setMessage("FanDex can't open .rar files yet. " + (if (saved != null) "It's saved in your Downloads as ${saved.name}: unpack it with a file manager, then use Add game folder." else "Unpack it with a file manager, then use Add game folder."))
-                    .setPositiveButton("OK", null).show()
-                return@launch
-            }
             if (updating != null) applyUpdate(updating, file, deleteAfter = true)
             else { pendingCatalogId = g.id; showTab(false); addZip(Uri.fromFile(file), deleteAfter = file) }
         }
@@ -349,7 +339,8 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val total = zip.length()
                         runOnUiThread { label.text = "Unpacking…" }
-                        runCatching { unzip(Uri.fromFile(zip), tmp, Charsets.UTF_8, total) { done, _ -> runOnUiThread { showProgress(bar, label, "Unpacking…", done, total) } } }
+                        if (isRarOr7z(Uri.fromFile(zip))) unarchive(Uri.fromFile(zip), tmp) { _, name -> runOnUiThread { label.text = "Unpacking… ${name.substringAfterLast('/')}" } }
+                        else runCatching { unzip(Uri.fromFile(zip), tmp, Charsets.UTF_8, total) { done, _ -> runOnUiThread { showProgress(bar, label, "Unpacking…", done, total) } } }
                             .recoverCatching { tmp.deleteRecursively(); unzip(Uri.fromFile(zip), tmp, Charset.forName("Shift_JIS"), total) { _, _ -> } }
                             .getOrThrow()
                         val newDir = Library.findGameDir(tmp, 4) ?: error("the new version has no Game.ini")
@@ -780,10 +771,10 @@ class MainActivity : AppCompatActivity() {
         val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val found = dl.listFiles()?.filter {
             it.isFile && it.lastModified() >= since - 60_000 && !it.name.endsWith(".crdownload") && !it.name.endsWith(".part") &&
-                Regex("\\.(zip|rar)$", RegexOption.IGNORE_CASE).containsMatchIn(it.name)
+                Regex("\\.(zip|rar|7z)$", RegexOption.IGNORE_CASE).containsMatchIn(it.name)
         }?.maxByOrNull { it.lastModified() } ?: return
         settings.edit().remove("pendingSince").apply()
-        val isZip = found.name.endsWith(".zip", true)
+        val isZip = true // .zip, .rar and .7z all open now
         val upd = settings.getString("pendingUpdate", null)?.let { id -> games.firstOrNull { it.id == id } }
         if (upd != null && isZip) {
             AlertDialog.Builder(this)
@@ -1065,6 +1056,9 @@ class MainActivity : AppCompatActivity() {
             val dest = File(filesDir, "games/zip-" + System.currentTimeMillis().toString(36))
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    if (isRarOr7z(uri)) unarchive(uri, dest) { done, name ->
+                        runOnUiThread { label.text = "Unpacking… ${name.substringAfterLast('/')}" }
+                    } else
                     unzip(uri, dest, Charsets.UTF_8, total) { done, name ->
                         runOnUiThread {
                             if (total > 0) { bar.isIndeterminate = false; bar.max = 1000; bar.progress = (done * 1000 / total).toInt() }
@@ -1072,6 +1066,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }.recoverCatching {
+                    if (isRarOr7z(uri)) throw it
                     // Older Japanese-made games often have Shift-JIS file names.
                     dest.deleteRecursively()
                     unzip(uri, dest, Charset.forName("Shift_JIS"), total) { _, _ -> }
@@ -1082,7 +1077,7 @@ class MainActivity : AppCompatActivity() {
             result.onFailure {
                 dest.deleteRecursively()
                 AlertDialog.Builder(this@MainActivity).setTitle("Couldn't add this file")
-                    .setMessage("It may not be a .zip, or it may be damaged. For .rar files, unpack them first and use Add game folder.\n\n(${it.message})")
+                    .setMessage("It may not be a .zip, .rar or .7z, or it may be damaged.\n\n(${it.message})")
                     .setPositiveButton("OK", null).show()
                 return@launch
             }
@@ -1090,7 +1085,7 @@ class MainActivity : AppCompatActivity() {
             if (dir == null) {
                 dest.deleteRecursively()
                 AlertDialog.Builder(this@MainActivity).setTitle("No game found")
-                    .setMessage("This .zip doesn't contain a Game.ini, so it isn't an RPG Maker XP game FanDex can play.")
+                    .setMessage("This file doesn't contain a Game.ini, so it isn't an RPG Maker XP game FanDex can play. (Some download links give only an update or an installer, not the game.)")
                     .setPositiveButton("OK", null).show()
                 return@launch
             }
@@ -1099,6 +1094,61 @@ class MainActivity : AppCompatActivity() {
                 catalogId = pendingCatalogId.also { pendingCatalogId = null }))
             Toast.makeText(this@MainActivity, "Added $title", Toast.LENGTH_SHORT).show()
             refresh()
+        }
+    }
+
+    // .rar (RAR4 and RAR5) and .7z files, unpacked with libarchive.
+    private fun isRarOr7z(uri: Uri): Boolean = runCatching {
+        contentResolver.openInputStream(uri)?.use { s ->
+            val h = ByteArray(6); val n = s.read(h)
+            n >= 4 && (String(h, 0, 4, Charsets.ISO_8859_1) == "Rar!" ||
+                (n == 6 && h.contentEquals(byteArrayOf(0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C))))
+        } ?: false
+    }.getOrDefault(false)
+
+    private fun unarchive(uri: Uri, dest: File, progress: (Long, String) -> Unit) {
+        dest.mkdirs()
+        val root = dest.canonicalPath + File.separator
+        val pfd = contentResolver.openFileDescriptor(uri, "r") ?: error("can't open the file")
+        pfd.use {
+            val a = me.zhanghai.android.libarchive.Archive.readNew()
+            try {
+                me.zhanghai.android.libarchive.Archive.readSupportFilterAll(a)
+                me.zhanghai.android.libarchive.Archive.readSupportFormatAll(a)
+                me.zhanghai.android.libarchive.Archive.readOpenFd(a, pfd.fd, 1L shl 16)
+                val buf = java.nio.ByteBuffer.allocateDirect(1 shl 16)
+                val bytes = ByteArray(1 shl 16)
+                var written = 0L
+                var last = 0L
+                while (true) {
+                    val e = me.zhanghai.android.libarchive.Archive.readNextHeader(a)
+                    if (e == 0L) break
+                    val raw = me.zhanghai.android.libarchive.ArchiveEntry.pathnameUtf8(e)
+                        ?: me.zhanghai.android.libarchive.ArchiveEntry.pathname(e)?.let { String(it, Charsets.UTF_8) } ?: continue
+                    val name = raw.replace('\\', '/')
+                    val out = File(dest, name)
+                    if (!out.canonicalPath.startsWith(root)) { me.zhanghai.android.libarchive.Archive.readDataSkip(a); continue }
+                    val type = me.zhanghai.android.libarchive.ArchiveEntry.filetype(e) and me.zhanghai.android.libarchive.ArchiveEntry.AE_IFMT
+                    if (type == me.zhanghai.android.libarchive.ArchiveEntry.AE_IFDIR) { out.mkdirs(); continue }
+                    if (type != me.zhanghai.android.libarchive.ArchiveEntry.AE_IFREG) { me.zhanghai.android.libarchive.Archive.readDataSkip(a); continue }
+                    out.parentFile?.mkdirs()
+                    out.outputStream().use { o ->
+                        while (true) {
+                            buf.clear()
+                            me.zhanghai.android.libarchive.Archive.readData(a, buf)
+                            buf.flip()
+                            val n = buf.remaining()
+                            if (n <= 0) break
+                            buf.get(bytes, 0, n)
+                            o.write(bytes, 0, n)
+                            written += n
+                        }
+                    }
+                    if (written - last > (1 shl 20)) { last = written; progress(written, name) }
+                }
+            } finally {
+                runCatching { me.zhanghai.android.libarchive.Archive.free(a) }
+            }
         }
     }
 

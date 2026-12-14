@@ -31,7 +31,7 @@ object Downloader {
             "drive.google.com/file/d/" in u -> true
             "mediafire.com/file/" in u -> true
             Regex("^https://github\\.com/[^/]+/[^/?#]+/?$").matches(u) -> true
-            Regex("\\.(zip|rar)(\\?|$)").containsMatchIn(u) -> true
+            Regex("\\.(zip|rar|7z)(\\?|$)").containsMatchIn(u) -> true
             // A file served by a download address (not a download page).
             Regex("/downloads?/.+/file$").containsMatchIn(u) -> true
             else -> false
@@ -130,14 +130,16 @@ object Downloader {
                 progress(done, total)
             }
         }
-        val head = part.inputStream().use { s -> ByteArray(4).also { s.read(it) } }
+        val head = part.inputStream().use { s -> ByteArray(6).also { s.read(it) } }
         val isZip = head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
-        val isRar = String(head, Charsets.ISO_8859_1) == "Rar!"
-        if (!isZip && !isRar) { part.delete(); throw NotAGame("the link gave a web page, not a game file") }
+        val isRar = String(head, 0, 4, Charsets.ISO_8859_1) == "Rar!"
+        val is7z = head.contentEquals(byteArrayOf(0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C))
+        if (!isZip && !isRar && !is7z) { part.delete(); throw NotAGame("the link gave a web page, not a game file") }
         out.delete()
         part.renameTo(out)
         val fixed = if (isZip && !out.name.endsWith(".zip", true)) File(dir, out.name + ".zip").also { out.renameTo(it) }
             else if (isRar && !out.name.endsWith(".rar", true)) File(dir, out.name + ".rar").also { out.renameTo(it) }
+            else if (is7z && !out.name.endsWith(".7z", true)) File(dir, out.name + ".7z").also { out.renameTo(it) }
             else out
         return fixed
     }
