@@ -2044,6 +2044,34 @@ rescue StandardError, ScriptError => e
   FanDex.log("RubyGems stand-in failed: #{e.class}")
 end
 
+# The engine has no secure-internet (openssl) library. Games with a built-in
+# online update check (Reborn's "Updater") ask for it and the game stopped
+# with "cannot load such file -- openssl.so". Make that request fail the way
+# "no internet" does, which those update checks already handle, so the game
+# just carries on without checking for updates.
+begin
+  unless ::Kernel.private_method_defined?(:fandex_plain_require)
+    module ::Kernel
+      alias_method :fandex_plain_require, :require
+      private :fandex_plain_require
+      def require(name)
+        fandex_plain_require(name)
+      rescue ::LoadError
+        raise unless name.to_s =~ /(\A|\/)openssl(\.so)?\z/
+        unless $fandex_no_ssl_logged
+          $fandex_no_ssl_logged = true
+          FanDex.log("Online check skipped: the game asked for secure internet (#{name}), treated as no internet") rescue nil
+        end
+        raise ::Errno::ENETUNREACH, "FanDex: secure internet isn't available, so the online check was skipped"
+      end
+      private :require
+    end
+    FanDex.log("No-internet stand-in for secure downloads ready")
+  end
+rescue StandardError, ScriptError => e
+  FanDex.log("No-internet stand-in failed: #{e.class}")
+end
+
 # Keyboard: this engine passes keys through but not typed text, and it only
 # understands key names (:BACKSPACE, :A ...) in RPG Maker VX Ace games. Teach
 # it the names for every game, and build typed text from the keys pressed, so
