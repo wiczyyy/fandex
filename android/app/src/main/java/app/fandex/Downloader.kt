@@ -16,6 +16,7 @@ import java.net.URLDecoder
 // direct files, Dropbox, Google Drive files, MediaFire files, MEGA files and
 // GitHub projects. Folders and download pages still open in the browser.
 object Downloader {
+    private const val DESKTOP_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 FanDex"
 
     class NotAGame(msg: String) : Exception(msg)
@@ -56,27 +57,37 @@ object Downloader {
             return "https://github.com/${it.groupValues[1]}/${it.groupValues[2]}/archive/HEAD.zip"
         }
         if ("mediafire.com/file/" in u) {
-            val page = open(u).let { c -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } }
             // MediaFire puts the link in the button's href, or hides it base64-encoded
             // in data-scrambled-url (shown by a script), depending on the page version.
-            val direct = Regex("https?://download[0-9]*\\.mediafire\\.com/[^\"'\\s<>]+").find(page)?.value
-            val scrambled = Regex("data-scrambled-url=\"([A-Za-z0-9+/=]+)\"").find(page)?.groupValues?.get(1)?.let {
-                runCatching { String(android.util.Base64.decode(it, android.util.Base64.DEFAULT), Charsets.UTF_8) }.getOrNull()
-            }?.takeIf { it.startsWith("http") }
-            val link = direct ?: scrambled ?: throw NotAGame("MediaFire didn't give a download link")
-            return link.replace("&amp;", "&")
+            fun linkIn(page: String): String? {
+                val direct = Regex("https?://download[0-9]*\\.mediafire\\.com/[^\"'\\s<>]+").find(page)?.value
+                val scrambled = Regex("data-scrambled-url=\"([A-Za-z0-9+/=]+)\"").find(page)?.groupValues?.get(1)?.let {
+                    runCatching { String(android.util.Base64.decode(it, android.util.Base64.DEFAULT), Charsets.UTF_8) }.getOrNull()
+                }?.takeIf { it.startsWith("http") }
+                return direct ?: scrambled
+            }
+            // Some MediaFire pages give phones (or unknown apps) a page without
+            // the link; ask again the way a computer's browser would.
+            var page = ""
+            for (agent in listOf(AGENT, DESKTOP_AGENT)) {
+                page = open(u, agent).let { c -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } }
+                linkIn(page)?.let { return it.replace("&amp;", "&") }
+            }
+            val title = Regex("<title>([^<]{0,80})").find(page)?.groupValues?.get(1)?.trim()
+            android.util.Log.w("FanDex", "MediaFire page without a link: ${title ?: "no title"} (${page.length} bytes)")
+            throw NotAGame("MediaFire didn't give a download link")
         }
         return u
     }
 
-    private fun open(url: String): HttpURLConnection {
+    private fun open(url: String, agent: String = AGENT): HttpURLConnection {
         var u = url
         repeat(8) {
             val c = URL(u).openConnection() as HttpURLConnection
             c.instanceFollowRedirects = false
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
-            c.setRequestProperty("User-Agent", AGENT)
+            c.setRequestProperty("User-Agent", agent)
             val code = c.responseCode
             if (code in 300..399) {
                 val loc = c.getHeaderField("Location") ?: return c
