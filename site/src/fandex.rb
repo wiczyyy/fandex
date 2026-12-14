@@ -3180,7 +3180,7 @@ module FanDex
         return @region_points[region] if @region_points.key?(region)
         pts = t { ::GameData::TownMap.get(region).point } || t { pbLoadTownMapData[region][2] } ||
               t { load_data("Data/town_map.dat")[region][2] } || t { load_data("Data/townmap.dat")[region][2] } ||
-              reborn_points || []
+              t { a = $cache.town_map[region]; a.is_a?(Array) ? a[2] : nil } || reborn_points || []
         list = pts.map do |pt|
           next nil unless pt.is_a?(Array) && pt.size >= 3
           [pt[0].to_i, pt[1].to_i, str(pt[2]), pt[3] ? str(pt[3]) : ""]
