@@ -652,6 +652,16 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun scriptsNote(): String = runCatching {
         (listOf(File(game.dir, "fandex-companion")) + GameFolders.writeDirs(Setup.savesDir(this, game)).map { File(it, "fandex-companion") })
             .map { File(it, "scripts-note.txt") }.filter { it.isFile }.maxByOrNull { it.lastModified() }?.readText() ?: ""
+    }.getOrDefault("") + gameErrorLog()
+
+    // Many games (Essentials) write the full text of an error they caught to
+    // errorlog.txt in their save folder, while the engine log only shows the
+    // title of the message box. Add the newest part of it to reports.
+    private fun gameErrorLog(): String = runCatching {
+        val f = (listOf(game.dir) + GameFolders.writeDirs(Setup.savesDir(this, game)))
+            .map { File(it, "errorlog.txt") }.filter { it.isFile }.maxByOrNull { it.lastModified() } ?: return@runCatching ""
+        val text = f.readText().takeLast(4000)
+        "\n== The game's own error log (errorlog.txt, newest part) ==\n$text\n"
     }.getOrDefault("")
 
     // ---- On-screen keyboard ----
