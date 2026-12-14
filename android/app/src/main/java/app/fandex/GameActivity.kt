@@ -697,18 +697,31 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }.start()
     }
 
+    // The keyboard's size: nearly the full width on an upright phone (the
+    // old 78% made keys narrow and squashed), and only as tall as keys of a
+    // comfortable shape need, never more than about half the screen.
+    private fun keyboardParams(): FrameLayout.LayoutParams {
+        val m = resources.displayMetrics
+        val w = (m.widthPixels * (if (upright()) 0.97f else 0.78f)).toInt()
+        val keyW = w / 13.5f
+        val h = minOf((m.heightPixels * 0.46f).toInt(), (keyW * 1.25f * 5 + dp(24)).toInt())
+        return FrameLayout.LayoutParams(w, h, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(if (upright()) 16 else 10) }
+    }
+
     private fun toggleKeyboard() {
         val k = keyboard
         if (k != null) {
             k.releaseAll(); frame.removeView(k); keyboard = null
             if (!realKeyboard) setTyping(false)
+            pad?.visibility = View.VISIBLE
         } else {
             val kb = Keyboard(this, { down, code, ch -> session.sendKeyboardEvent(down, code, ch) }, ::buzz)
-            val w = (resources.displayMetrics.widthPixels * 0.78f).toInt()
-            val h = (resources.displayMetrics.heightPixels * 0.46f).toInt()
-            frame.addView(kb, FrameLayout.LayoutParams(w, h, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
+            frame.addView(kb, keyboardParams())
             keyboard = kb
             setTyping(true)
+            // The touch buttons sit where the keyboard goes; hide them while
+            // typing so a tap only ever presses the key you see.
+            pad?.visibility = View.GONE
         }
         toolbar?.bringToFront()
         paintToolbar()
@@ -985,7 +998,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        ui.post { applyStretch(); rebuildPad(); if (companion != null) { toggleCompanion(); toggleCompanion() } }
+        ui.post {
+            applyStretch(); rebuildPad(); if (companion != null) { toggleCompanion(); toggleCompanion() }
+            keyboard?.layoutParams = keyboardParams()
+        }
     }
 
     private fun rebuildPad() {
@@ -1305,6 +1321,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         if (want && pad == null) {
             pad = buildPad().also {
                 it.alpha = prefs.getInt("padAlpha", 100) / 100f
+                if (keyboard != null) it.visibility = View.GONE
                 frame.addView(it, FrameLayout.LayoutParams(-1, -1))
                 toolbar?.bringToFront(); keyboard?.bringToFront(); editBar?.bringToFront()
             }
