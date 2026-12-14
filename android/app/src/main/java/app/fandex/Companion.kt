@@ -81,12 +81,20 @@ object CompanionColors {
         "ground" to 0xC9A35A, "flying" to 0x8C9EE8, "psychic" to 0xE85C8A, "bug" to 0x9AB83A,
         "rock" to 0xB59E5A, "ghost" to 0x6A5AA0, "dragon" to 0x6A5AE0, "dark" to 0x6A5A50,
         "steel" to 0x9AA0B5, "fairy" to 0xE29AD8,
+        // Common fan-made types
+        "sound" to 0x3FB5A8, "light" to 0xF2D06B, "cosmic" to 0x5B4FC9, "shadow" to 0x5A3F78,
     )
-    fun type(name: String?): Int = Color.rgb(
-        (types[name?.lowercase()] ?: 0x6E6878) shr 16 and 255,
-        (types[name?.lowercase()] ?: 0x6E6878) shr 8 and 255,
-        (types[name?.lowercase()] ?: 0x6E6878) and 255,
-    )
+    fun type(name: String?): Int {
+        val k = name?.trim()?.lowercase()
+        val v = types[k]
+        if (v == null && !k.isNullOrEmpty() && k != "null" && k != "???" && k != "qmarks") {
+            // A type the game added itself: a colour of its own, from its name.
+            val h = Math.floorMod(k.fold(7) { a, ch -> a * 31 + ch.code }, 360).toFloat()
+            return Color.HSVToColor(floatArrayOf(h, 0.55f, 0.85f))
+        }
+        val c = v ?: 0x6E6878
+        return Color.rgb(c shr 16 and 255, c shr 8 and 255, c and 255)
+    }
 }
 
 @SuppressLint("ViewConstructor")
@@ -533,14 +541,15 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         }
         // Your moves: glass buttons in the move's type colour; tap to use
         val moves = b.optJSONObject("mine")?.optJSONArray("moves") ?: JSONArray()
+        // Always four places (two rows of two), so the buttons are the same
+        // size with one move or four.
         var i = 0
-        while (i < moves.length()) {
+        while (i < 4) {
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             for (k in 0..1) {
                 val mv = moves.optJSONObject(i + k)
-                // Full row height: the buttons grow to fill the space above Bag / Pokémon / Run
                 val lp = LinearLayout.LayoutParams(0, -1, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
-                if (mv == null) { row.addView(View(context), lp); continue }
+                if (mv == null) { row.addView(emptySlot(), lp); continue }
                 row.addView(moveButton(mv, i + k, ft), lp)
             }
             otherList.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(6); height = 0 }.also { row.minimumHeight = dp(64) })
@@ -570,10 +579,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val type = mv.optString("type")
         val c = CompanionColors.type(type)
         val box = FrameLayout(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
+            background = TypeMarks.withMark(GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
                 Color.argb(120, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(150, 0x1F, 0x1C, 0x25))).apply {
                 cornerRadius = dp(13).toFloat(); setStroke(dp(1), Color.argb(36, 255, 255, 255))
-            }
+            }, type, c, dp(13).toFloat())
             foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(70, 255, 255, 255)), null, rounded(Color.WHITE, 13))
             setPadding(dp(10), dp(9), dp(10), dp(9))
             setOnClickListener { sendBattle("move", index) }
@@ -890,17 +899,26 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             partyList.addView(c)
             return
         }
+        // Always six places (three rows of two), so a card is the same size
+        // with one Pokémon or six; free places are faint outlines.
         var i = 0
-        while (i < party.length()) {
+        while (i < 6) {
             val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             for (k in 0..1) {
                 val p = party.optJSONObject(i + k)
-                // Cards stretch to fill the tab: no empty space under the party
                 val lp = LinearLayout.LayoutParams(0, -1, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
-                if (p != null) r.addView(card(i + k, p, big = false), lp) else r.addView(View(context), lp)
+                if (p != null) r.addView(card(i + k, p, big = false), lp) else r.addView(emptySlot(), lp)
             }
             partyList.addView(r, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(6); height = 0 })
             i += 2
+        }
+    }
+
+    // A free party place or move slot: a faint outline of the same size.
+    private fun emptySlot() = View(context).apply {
+        background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat(); setColor(Color.argb(10, 255, 255, 255))
+            setStroke(dp(1), Color.argb(28, 255, 255, 255), dp(6).toFloat(), dp(4).toFloat())
         }
     }
 
@@ -925,7 +943,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val types = p.optJSONArray("types") ?: JSONArray()
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = tint(types.optString(0, ""), types.optString(1, ""))
+            val t1 = types.optString(0, "")
+            background = TypeMarks.withMark(tint(t1, types.optString(1, "")), t1, CompanionColors.type(t1), dp(14).toFloat())
             setPadding(dp(8), dp(8), dp(8), dp(8))
             gravity = Gravity.CENTER_VERTICAL
             if (!big) setOnClickListener { open = i; buildParty(state?.optJSONArray("party") ?: JSONArray()) }
