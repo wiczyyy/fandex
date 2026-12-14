@@ -212,6 +212,7 @@ module Graphics
       FanDex.hook_map_log
       FanDex.hook_shadows
       FanDex.hook_messages
+      FanDex.hook_prof_late
       FanDex::MapOpt.install if FanDex::MAP_OPT
       FanDex.check_cheats
       FanDex.ensure_exists(true)
@@ -1710,6 +1711,46 @@ module FanDex
   end
 end
 FanDex::Prof.install
+
+module FanDex
+  # Classes the game defines later (after this file): time building and
+  # clearing a map's scenery, so a pause when walking between maps names it.
+  def self.hook_prof_late
+    return if @prof_late_done
+    return unless defined?(::Spriteset_Map)
+    @prof_late_done = true
+    ::Spriteset_Map.class_eval do
+      %w[initialize dispose].each do |m|
+        next unless private_method_defined?(m) || method_defined?(m)
+        alias_method :"fandex_late_#{m}", m
+        label = m == "dispose" ? "map scenery clear-up" : "map scenery set-up"
+        define_method(m) do |*a, &b|
+          t = Time.now
+          begin
+            send(:"fandex_late_#{m}", *a, &b)
+          ensure
+            FanDex::Prof.add(label, Time.now - t)
+          end
+        end
+      end
+    end
+    if ::Graphics.respond_to?(:freeze)
+      class << ::Graphics
+        alias_method :fandex_late_freeze, :freeze
+        def freeze(*a)
+          t = Time.now
+          begin
+            fandex_late_freeze(*a)
+          ensure
+            FanDex::Prof.add("screen freeze", Time.now - t)
+          end
+        end
+      end
+    end
+  rescue StandardError => e
+    log("Map timing not added: #{e.class}")
+  end
+end
 
 # For the report: which music and jingles play, and how loud, to trace a
 # crackling sound back to its file.
