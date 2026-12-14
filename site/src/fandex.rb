@@ -2232,15 +2232,6 @@ if defined?(::Audio) && ::Audio.respond_to?(:bgm_play)
   end
 end
 
-# Rejuvenation's movie player reads Graphics' @@opacity (from its own engine).
-if defined?(::Graphics)
-  begin
-    ::Graphics.class_variable_set(:@@opacity, 0) unless ::Graphics.class_variable_defined?(:@@opacity)
-  rescue StandardError
-    nil
-  end
-end
-
 # The engine has no secure-internet (openssl) library. Games with a built-in
 # online update check (Reborn's "Updater") ask for it and the game stopped
 # with "cannot load such file -- openssl.so". Make that request fail the way
@@ -2333,6 +2324,39 @@ module FanDex
   end
 end
 
+# The Reborn team's own engine (Reborn, Rejuvenation, Desolation) numbers
+# keyboard keys the Windows way: 13 is Enter, 27 is Esc, 8 is Backspace. This
+# engine numbers them differently (13 would be the J key), so typing a name or
+# password there never finished: Enter did nothing. For those games, turn the
+# Windows numbers into this engine's.
+module FanDex
+  VK = {
+    0x08 => 42, 0x09 => 43, 0x0D => 40, 0x10 => 225, 0x11 => 224, 0x12 => 226, 0x13 => 72, 0x14 => 57,
+    0x1B => 41, 0x20 => 44, 0x21 => 75, 0x22 => 78, 0x23 => 77, 0x24 => 74,
+    0x25 => 80, 0x26 => 82, 0x27 => 79, 0x28 => 81, 0x2D => 73, 0x2E => 76,
+    0xA0 => 225, 0xA1 => 229, 0xA2 => 224, 0xA3 => 228, 0xA4 => 226, 0xA5 => 230,
+    0xBA => 51, 0xBB => 46, 0xBC => 54, 0xBD => 45, 0xBE => 55, 0xBF => 56, 0xC0 => 53,
+    0xDB => 47, 0xDC => 49, 0xDD => 48, 0xDE => 52,
+  }
+  (0x41..0x5A).each { |v| VK[v] = 4 + (v - 0x41) }        # A-Z
+  (0x31..0x39).each { |v| VK[v] = 30 + (v - 0x31) }       # 1-9
+  VK[0x30] = 39                                           # 0
+  (0x70..0x7B).each { |v| VK[v] = 58 + (v - 0x70) }       # F1-F12
+  (0x60..0x69).each { |v| VK[v] = (v == 0x60 ? 98 : 89 + (v - 0x61)) } # keypad 0-9
+
+  def self.vk_to_scancode(code) VK.fetch(code, code) end
+
+  def self.windows_key_numbers?
+    return @vk_game unless @vk_game.nil?
+    return (@vk_game = true) if defined?(::Rejuv)
+    title = (defined?(::GAMETITLE) ? ::GAMETITLE.to_s : "") rescue ""
+    return false if title.empty?   # the game's scripts haven't said yet; ask again later
+    @vk_game = (title =~ /reborn|rejuvenation|desolation/i) ? true : false
+  rescue StandardError
+    false
+  end
+end
+
 if defined?(::Input)
   class << ::Input
     %w[triggerex? pressex? repeatex? releaseex?].each do |name|
@@ -2345,6 +2369,7 @@ if defined?(::Input)
         # controller buttons from FanDex, so a key would count twice; leave
         # their key names as the engine answers them.
         code = FanDex::KEYS.fetch(code, code) if code.is_a?(Symbol) && !defined?(::Input::DEFAULT_INPUT_MAPPINGS)
+        code = FanDex.vk_to_scancode(code) if code.is_a?(Integer) && FanDex.windows_key_numbers?
         send(plain, code, *rest)
       end
     end
