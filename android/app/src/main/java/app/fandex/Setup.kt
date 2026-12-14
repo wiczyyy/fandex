@@ -86,7 +86,9 @@ object Setup {
             if (!conf.isFile) {
                 // No settings file: make one with the same old-Ruby mode the engine
                 // uses for games without one, plus the faster start.
-                conf.writeText("{\n  \"pathCache\": false\n}\n")
+                // syntaxTransform 2: the engine only does this by itself when a game
+                // has no mkxp.json, and older games need it ("when 0:").
+                conf.writeText("{\n  \"pathCache\": false,\n  \"syntaxTransform\": 2\n}\n")
                 note("created mkxp.json ($huge)")
                 return@runCatching true
             }

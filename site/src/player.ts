@@ -520,7 +520,13 @@ let lastEngineError = "";
 let startMode: "compat" | "plain" | "" = "";
 let madeForEngine = false;
 let firstFrame = false;
+let heardFromGame = false; // FanDex's game script has started (it logs "[FanDex] ...")
+let slowShown = false;
 const addLog = (line: string) => {
+  if (line.includes("[FanDex]")) {
+    heardFromGame = true;
+    if (slowShown) { slowShown = false; $("loading").hidden = true; }
+  }
   const m = /\[FanDex\] size (\d+)x(\d+)/.exec(line);
   if (m && +m[2] > 0) {
     setTimeout(() => { try { fitScreen(); } catch { /* not playing */ } }, 0);
@@ -1123,6 +1129,21 @@ const play = async (g: MyGame) => {
     loadText("Opening " + g.title);
     await nostalgist.start();
     addLog("engine: started");
+    // Some big games never get as far as their scripts in the browser (reports
+    // #38, #46: nothing after the engine opened the game). Say so instead of
+    // leaving a silent black screen.
+    setTimeout(() => {
+      if (heardFromGame) return;
+      addLog("watch: no word from the game's scripts after 90 s");
+      // Over the black screen, where the player is looking (goes away by
+      // itself if the game does get going).
+      slowShown = true;
+      $("loading").hidden = false;
+      loadText(
+        `${g.title} is taking a long time to open in the browser. Very big games may not open here yet; ` +
+          `they play in the FanDex Android app. You can keep waiting, or send a report from the menu so we can look into it.`,
+      );
+    }, 90_000);
     playing = true;
     engine = nostalgist as unknown as typeof engine;
     focusGame();
