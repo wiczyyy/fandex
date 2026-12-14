@@ -226,6 +226,7 @@ module Graphics
         FanDex.hook_battles
         FanDex.hook_menus
       end
+      FanDex::MapTrace.stop
       fd_t1 = Time.now.to_f
       r = fandex_original_update(*args)
       # The engine's own drawing (a new map's tiles are put together here).
@@ -1032,6 +1033,7 @@ module FanDex
         n = FanDex.instance_variable_set(:@maplog_n, (FanDex.instance_variable_get(:@maplog_n) || 0) + 1)
         t = Time.now.to_f
         FanDex.log("Map #{map_id} loading (Ruby memory about #{FanDex.memory_mb} MB)") if n <= 40
+        FanDex::MapTrace.start
         r = fandex_logged_setup(map_id, *a, &b)
         if n <= 40
           d = Time.now.to_f - t
@@ -1716,6 +1718,45 @@ module FanDex
   end
 end
 FanDex::Prof.install
+
+module FanDex
+  # For the first few map changes, time every game method that runs from the
+  # map loading until the next frame, and log the slowest (including what they
+  # call). Shows which of the game's own scripts make walking between areas pause.
+  module MapTrace
+    def self.start
+      return if @tp || (@runs || 0) >= 4 || !defined?(::TracePoint)
+      @runs = (@runs || 0) + 1
+      @stack = []
+      @tot = Hash.new(0.0)
+      @t0 = Time.now.to_f
+      @tp = ::TracePoint.new(:call, :return, :c_call, :c_return) do |tp|
+        if tp.event == :call || tp.event == :c_call
+          @stack << Time.now.to_f
+        else
+          s = @stack.pop
+          @tot["#{tp.defined_class}##{tp.method_id}"] += Time.now.to_f - s if s
+        end
+      end
+      @tp.enable
+    rescue StandardError
+      @tp = nil
+    end
+
+    def self.stop
+      return unless @tp
+      @tp.disable
+      @tp = nil
+      took = Time.now.to_f - @t0
+      top = @tot.reject { |k, _| k.include?("FanDex") || k.include?("TracePoint") }.sort_by { |_, v| -v }.first(30)
+      FanDex.log(format("Map change trace (%.2f s, slowed by the trace): ", took) +
+                 top.map { |k, v| format("%s %.2f", k.sub(/\A#<Class:(.*)>/, '\\1.'), v) }.join(", ")[0, 2500])
+      @tot = nil
+    rescue StandardError
+      @tp = nil
+    end
+  end
+end
 
 module FanDex
   # Classes the game defines later (after this file): time building and
