@@ -839,10 +839,24 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 setOnClickListener { f() }
             }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
         }
-        action("Resume", Color.WHITE) { dlg.dismiss() }
-        action("Restart", Color.WHITE) { handOff { confirmRestart() } }
+        // Quit sits far from the ✕ (Resume is under it), and needs a second tap.
+        var quitArmed = false
+        action("Quit", Color.rgb(0xFF, 0x8A, 0x9A)) {}
+        val quitBtn = quick.getChildAt(quick.childCount - 1) as TextView
+        quitBtn.setOnClickListener {
+            if (quitArmed) { handedOff = true; dlg.dismiss(); finish(); return@setOnClickListener }
+            quitArmed = true
+            quitBtn.text = "Sure?"
+            quitBtn.background = round(Color.rgb(0x3B, 0x18, 0x20), red, 10)
+            buzz(quitBtn)
+            quitBtn.postDelayed({
+                quitArmed = false; quitBtn.text = "Quit"
+                quitBtn.background = round(Color.argb(18, 255, 255, 255), Color.argb(26, 255, 255, 255), 10)
+            }, 3000)
+        }
         action("Report", Color.WHITE) { handOff { Reporter.ask(this, game.title, null, CrashReport.menuReport(this, game.title, scriptsNote()), extra = "Sent from the game menu") { if (started && !isFinishing) session.start() } } }
-        action("Quit", Color.rgb(0xFF, 0x8A, 0x9A)) { handedOff = true; dlg.dismiss(); finish() }
+        action("Restart", Color.WHITE) { handOff { confirmRestart() } }
+        action("Resume", Color.WHITE) { dlg.dismiss() }
         panel.addView(quick)
         fun section(t: String) = panel.addView(label(t.uppercase(), 11f, soft, true).apply { letterSpacing = 0.06f; setPadding(dp(3), dp(12), 0, dp(6)) })
         // Two tiles per row, equal widths (text is cut short rather than
