@@ -1,0 +1,19 @@
+# The FanDex Discord bot. GitHub puts it online (.github/workflows/bot.yml)
+# whenever anything in this folder changes.
+name = "fandex-bot"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "846aaf3aff6c275258cba015537299bb"
+workers_dev = true
+
+[vars]
+DISCORD_PUBLIC_KEY = "df6ef175a3bc17da6ac2d164c013f4210dbdff11048a082fc216733d368c535e"
+DISCORD_APP_ID = "1581880290224382085"
+SIGNUP_BUTTON_CHANNEL = "1581856811605037087"
+SIGNUP_LIST_CHANNEL = "1581881477799477368"
+ANNOUNCE_CHANNEL = "1581130966221717676"
+REPO = "wiczyyy/fandex"
+
+# Once a day at 7:17 pm New York time (00:17 UTC): post app updates.
+[triggers]
+crons = ["17 0 * * *"]

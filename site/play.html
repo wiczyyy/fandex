@@ -207,5 +207,6 @@ var sync=function(){var d=cur()=="dark";b.setAttribute("aria-label",d?"Switch to
 b.onclick=function(){var n=cur()=="dark"?"light":"dark";document.documentElement.dataset.theme=n;try{localStorage.setItem("fandex-theme",n)}catch(e){}sync()};
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",sync);sync()})();
 </script>
+<!-- Cloudflare Web Analytics: counts visits, no cookies --><script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "f5b32a57f341434dad1433de0924091b"}'></script>
 </body>
 </html>

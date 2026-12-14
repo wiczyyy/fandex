@@ -1,0 +1,37 @@
+# Collects website and app numbers for the FanDex Hub every hour and saves
+# them as stats.json on the "stats" branch (the website and app don't rebuild).
+# Needs the CLOUDFLARE_API_TOKEN secret (with Account Analytics: Read).
+name: Collect stats
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Gather numbers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/stats/collect.mjs > /tmp/stats.json && cat /tmp/stats.json | head -c 2000
+      - name: Save on the stats branch
+        run: |
+          git config user.name "fandex-stats"
+          git config user.email "stats@playfandex.com"
+          git fetch origin stats || true
+          git switch --orphan stats-new
+          git rm -rf --quiet . || true
+          cp /tmp/stats.json stats.json
+          git add stats.json
+          git commit -qm "Stats $(date -u +%FT%TZ)"
+          git push -f origin stats-new:stats
