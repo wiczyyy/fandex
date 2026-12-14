@@ -968,7 +968,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }, android.widget.LinearLayout.LayoutParams(-1, -2))
 
         val dm = resources.displayMetrics
-        val scroll = android.widget.ScrollView(this).apply { addView(panel); isVerticalScrollBarEnabled = false }
+        // The panel takes the window's width exactly: left to size itself, long
+        // tile text made it wider than a phone held upright (cut off on the right).
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(panel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            isVerticalScrollBarEnabled = false
+        }
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         dlg.setContentView(scroll)
         dlg.window?.apply {
