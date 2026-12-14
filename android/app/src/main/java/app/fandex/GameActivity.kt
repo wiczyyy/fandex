@@ -613,7 +613,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun dockCompanion(p: CompanionPanel) {
         val dm = resources.displayMetrics
         val screenH = dm.heightPixels
-        val padTop = if (pad != null) screenH - pd(210) else screenH - dp(8)
+        val padTop = if (pad != null) screenH - pd(262) else screenH - dp(8)
         val handleH = dp(22)
         val gameDefault = (dm.widthPixels * (if (game.screen == "wide") 9f / 16f else 3f / 4f)).toInt()
         fun clamp(v: Int) = v.coerceIn(screenH / 5, maxOf(screenH / 5, padTop - handleH - dp(150)))
@@ -1038,7 +1038,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 }
             }
             act("Reset") {
-                val e = prefs.edit(); prefs.all.keys.filter { it.startsWith("pos.") }.forEach { e.remove(it) }; e.apply()
+                val e = prefs.edit(); prefs.all.keys.filter { it.startsWith(posPrefix()) }.forEach { e.remove(it) }; e.apply()
                 rebuildPad()
             }
             act("Done") { stopEditing() }
@@ -1113,15 +1113,20 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     // Saved moves are kept as offsets (in dp) from each button's usual place.
+    // Buttons moved by the player are remembered separately for an upright
+    // and a sideways screen, since each has its own layout.
+    private fun upright() = resources.displayMetrics.heightPixels > resources.displayMetrics.widthPixels
+    private fun posPrefix() = if (upright()) "posP." else "pos."
+
     private fun applySavedPos(v: View, id: String) {
         val d = resources.displayMetrics.density
-        v.translationX = prefs.getFloat("pos.$id.x", 0f) * d
-        v.translationY = prefs.getFloat("pos.$id.y", 0f) * d
+        v.translationX = prefs.getFloat("${posPrefix()}$id.x", 0f) * d
+        v.translationY = prefs.getFloat("${posPrefix()}$id.y", 0f) * d
     }
 
     private fun savePos(v: View, id: String) {
         val d = resources.displayMetrics.density
-        prefs.edit().putFloat("pos.$id.x", v.translationX / d).putFloat("pos.$id.y", v.translationY / d).apply()
+        prefs.edit().putFloat("${posPrefix()}$id.x", v.translationX / d).putFloat("${posPrefix()}$id.y", v.translationY / d).apply()
     }
 
     // Time, battery and speed in a corner, refreshed every 20 seconds.
@@ -1319,20 +1324,21 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun key(label: String, code: Int, size: Int = 58, id: String = "k$code"): TextView = TextView(this).apply {
+    private fun key(label: String, code: Int, size: Int = 58, id: String = "k$code", pill: Boolean = false): TextView = TextView(this).apply {
         val shown = prefs.getString("map.$id.label", null) ?: label
+        val wide = shown.length > 2 || pill
         text = shown
-        textSize = (if (shown.length > 2) 12f else 18f) * prefs.getInt("padScale", 100) / 100f
+        textSize = (if (shown.length > 2) 12f else if (pill) 15f else 18f) * prefs.getInt("padScale", 100) / 100f
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(Color.argb(230, 255, 255, 255))
         gravity = Gravity.CENTER
         background = GradientDrawable().apply {
-            shape = if (shown.length > 2) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+            shape = if (wide) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
             cornerRadius = pd(17).toFloat()
             setColor(Color.argb(80, 18, 20, 28))
             setStroke(dp(2), Color.argb(150, 255, 255, 255))
         }
-        layoutParams = FrameLayout.LayoutParams(pd(if (shown.length > 2) maxOf(size, 70) else size), pd(if (shown.length > 2) 34 else size))
+        layoutParams = FrameLayout.LayoutParams(pd(if (wide) maxOf(size, 70) else size), pd(if (wide) 34 else size))
         applySavedPos(this, id)
         var sx = 0f; var sy = 0f; var tx = 0f; var ty = 0f
         setOnTouchListener { v, e ->
@@ -1472,6 +1478,27 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         place(p, key("B", KeyEvent.KEYCODE_BUTTON_B), br, 76, 18)
         place(p, key("X", KeyEvent.KEYCODE_BUTTON_X), br, 76, 134)
         place(p, key("Y", KeyEvent.KEYCODE_BUTTON_Y), br, 134, 76)
+        if (upright()) {
+            // Upright phone: the D-pad and A/B/X/Y take the whole width, so L,
+            // Select, Start and R get their own row just above them instead of
+            // sitting on the game screen or on top of the D-pad.
+            place(p, key("L", KeyEvent.KEYCODE_BUTTON_L1, 70, pill = true), bl, 18, 204)
+            place(p, key("R", KeyEvent.KEYCODE_BUTTON_R1, 70, pill = true), br, 18, 204)
+            place(p, key("Select", KeyEvent.KEYCODE_BUTTON_SELECT, 70), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 204)
+            (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { rightMargin = pd(84) }
+            place(p, key("Start", KeyEvent.KEYCODE_BUTTON_START, 70), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 204)
+            (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { leftMargin = pd(84); rightMargin = 0 }
+            if (opt("autofireBtn", false)) {
+                place(p, toggle("Auto A", { autoFire }, { autoFire = !autoFire }), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 96)
+            }
+            addExtras(p)
+            // Lift everything a little off the bottom edge, clear of the
+            // phone's gesture bar.
+            for (i in 0 until p.childCount) (p.getChildAt(i).layoutParams as? FrameLayout.LayoutParams)?.let {
+                if (it.gravity and Gravity.BOTTOM == Gravity.BOTTOM) it.bottomMargin += dp(12)
+            }
+            return p
+        }
         // Small buttons in the middle
         place(p, key("Select", KeyEvent.KEYCODE_BUTTON_SELECT, 70), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 14)
         (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { rightMargin = dp(84) }
@@ -1485,13 +1512,17 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             place(p, toggle("Auto A", { autoFire }, { autoFire = !autoFire }), Gravity.TOP or Gravity.END, 70, 0)
             (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(84) }
         }
-        // Buttons the player added (start in the middle; move them with ✥).
+        addExtras(p)
+        return p
+    }
+
+    // Buttons the player added (start in the middle; move them with ✥).
+    private fun addExtras(p: FrameLayout) {
         for (xid in extraIds()) {
             val label = prefs.getString("map.$xid.label", "?") ?: "?"
             val v = key(label, 0, 58, xid)
             (v.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
             p.addView(v)
         }
-        return p
     }
 }
