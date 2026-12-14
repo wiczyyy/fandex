@@ -2017,6 +2017,33 @@ module FanDex
 end
 FanDex.fix_caller(true)
 
+# The engine ships Ruby without RubyGems. Games from the Reborn team (Reborn,
+# Rejuvenation, Desolation) call `gem` for their bundled libraries, which loads
+# rubygems and stops the game. Their libraries are plain Ruby files in the game
+# folder, so marking RubyGems as already loaded and making `gem` a no-op lets
+# them start. Games that don't call `gem` are unaffected.
+begin
+  unless defined?(::Gem::Specification)
+    module ::Gem
+      class LoadError < ::LoadError; end unless const_defined?(:LoadError, false)
+      class MissingSpecError < LoadError; end unless const_defined?(:MissingSpecError, false)
+      def self.try_activate(*) false end
+      def self.loaded_specs; {} end
+    end
+    $LOAD_PATH.each do |dir|
+      f = File.join(dir.to_s, "rubygems.rb")
+      $LOADED_FEATURES << f if !$LOADED_FEATURES.include?(f) && (File.exist?(f) rescue false)
+    end
+    module ::Kernel
+      private
+      def gem(*) true end unless private_method_defined?(:gem) || method_defined?(:gem)
+    end
+    FanDex.log("RubyGems stand-in ready (gem is a no-op)")
+  end
+rescue StandardError, ScriptError => e
+  FanDex.log("RubyGems stand-in failed: #{e.class}")
+end
+
 # Keyboard: this engine passes keys through but not typed text, and it only
 # understands key names (:BACKSPACE, :A ...) in RPG Maker VX Ace games. Teach
 # it the names for every game, and build typed text from the keys pressed, so
