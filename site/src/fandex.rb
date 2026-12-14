@@ -285,6 +285,10 @@ module FanDex
     @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now }
     f = @tf
     gap = now - f[:last]
+    # Split a long frame: game scripts (from the last frame's end to this
+    # update) against the engine's own frame (the update itself).
+    scripts_t = t0 - f[:last]
+    engine_t = now - t1
     f[:last] = now
     f[:n] += 1
     f[:ours] += (t1 - t0)
@@ -303,7 +307,8 @@ module FanDex
         what << format("pixel by pixel %dx", px[0]) if px && px[0] >= 5000
         what << format("memory clean-up %.1f s", gc_ms / 1000.0) if gc_ms >= 50
         what << @last_work if @last_work
-        log(format("Slow frame: game stopped for %.1f s (%s)", gap, what.empty? ? "nothing noted" : what.join(", ")))
+        log(format("Slow frame: game stopped for %.1f s (%s) [game scripts %.2f s, engine frame %.2f s]", gap,
+                   what.empty? ? "nothing noted" : what.join(", "), scripts_t, engine_t))
         quiet = what.empty? && (@quiet_where = (@quiet_where || 0) + 1) <= 8
         if gap > 2 || quiet
           # Where the game picked up again (the loop that was waiting), and
@@ -3067,12 +3072,14 @@ module FanDex
       # squares (fractions while walking, so the marker can glide).
       def region_state(id)
         pos = t { ::GameData::MapMetadata.get(id).town_map_position } ||
-              t { pbGetMetadata(id, ::MetadataMapPosition) }
+              t { pbGetMetadata(id, ::MetadataMapPosition) } ||
+              t { $cache.mapdata[id].MapPosition } # Reborn-team games
         return nil unless pos.is_a?(Array) && pos.size >= 3
         region = pos[0].to_i
         x = pos[1].to_f
         y = pos[2].to_f
-        size = t { ::GameData::MapMetadata.get(id).town_map_size } || t { pbGetMetadata(id, ::MetadataMapSize) }
+        size = t { ::GameData::MapMetadata.get(id).town_map_size } || t { pbGetMetadata(id, ::MetadataMapSize) } ||
+               t { $cache.mapdata[id].MapSize }
         if size.is_a?(Array) && size[0].to_i > 0
           sw = size[0].to_i
           sh = (size[1].to_s.length.to_f / sw).ceil
@@ -3081,7 +3088,8 @@ module FanDex
         end
         pic = region_picture(region)
         return nil unless pic
-        sq = t { ::UI::TownMap::SQUARE_WIDTH } || t { ::PokemonRegionMap_Scene::SQUAREWIDTH } || 16
+        sq = t { ::UI::TownMap::SQUARE_WIDTH } || t { ::PokemonRegionMap_Scene::SQUAREWIDTH } ||
+             t { ::PokemonRegionMapScene::SQUAREWIDTH } || 16
         { "x" => x.round(2), "y" => y.round(2), "square" => sq, "picture" => pic, "points" => region_points(region),
           "name" => str(t { ::GameData::TownMap.get(region).name } || "") }
       rescue StandardError
@@ -3094,7 +3102,8 @@ module FanDex
         @region_points ||= {}
         return @region_points[region] if @region_points.key?(region)
         pts = t { ::GameData::TownMap.get(region).point } || t { pbLoadTownMapData[region][2] } ||
-              t { load_data("Data/town_map.dat")[region][2] } || t { load_data("Data/townmap.dat")[region][2] } || []
+              t { load_data("Data/town_map.dat")[region][2] } || t { load_data("Data/townmap.dat")[region][2] } ||
+              reborn_points || []
         list = pts.map do |pt|
           next nil unless pt.is_a?(Array) && pt.size >= 3
           [pt[0].to_i, pt[1].to_i, str(pt[2]), pt[3] ? str(pt[3]) : ""]
@@ -3106,12 +3115,23 @@ module FanDex
         @region_points[region] = nil
       end
 
+      # Reborn-team games: $cache.town_map holds each region (by number, with
+      # :filename) and each place on it (by [x, y], with a name).
+      def reborn_points
+        tm = t { $cache.town_map }
+        return nil unless tm.is_a?(Hash)
+        tm.select { |k, _| k.is_a?(Array) && k.size >= 2 }.map do |(x, y), v|
+          [x, y, (t { v.name } || (v.is_a?(Hash) ? v[:name] : nil) || "").to_s, ""]
+        end
+      end
+
       def region_picture(region)
         @region_pics ||= {}
         return @region_pics[region] if @region_pics.key?(region)
         file = t { ::GameData::TownMap.get(region).filename }
         file ||= t { pbLoadTownMapData[region][1] }
         file ||= t { load_data("Data/townmap.dat")[region][1] }
+        file ||= t { r = $cache.town_map[region]; r.is_a?(Hash) ? r[:filename] : (t { r.filename } || r[1]) }
         path = nil
         if file
           ["Graphics/UI/Town Map/#{file}", "Graphics/Pictures/#{file}", "Graphics/Pictures/RegionMap/#{file}"].each do |p|
