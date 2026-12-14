@@ -1725,7 +1725,7 @@ module FanDex
   # call). Shows which of the game's own scripts make walking between areas pause.
   module MapTrace
     def self.start
-      return if @tp || (@runs || 0) >= 4 || !defined?(::TracePoint)
+      return if @tp || (@runs || 0) >= 0 || !defined?(::TracePoint) # off: done its job (Reborn, Dec 2026)
       @runs = (@runs || 0) + 1
       @stack = []
       @tot = Hash.new(0.0)
