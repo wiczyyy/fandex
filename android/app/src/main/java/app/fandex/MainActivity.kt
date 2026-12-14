@@ -139,7 +139,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun tab(label: String) = TextView(this).apply {
             text = label; textSize = 13f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(if (narrow) 9 else 12), dp(6), dp(if (narrow) 9 else 12), dp(6))
         }
         tabMine = tab("My games"); tabBrowse = tab("Browse")
         seg.addView(tabMine); seg.addView(tabBrowse)
@@ -149,7 +149,8 @@ class MainActivity : AppCompatActivity() {
         head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         fun iconButton(icon: Int, desc: String, fill: Int? = null, tint: Int = ink, onClick: (ImageView) -> Unit) = ImageView(this).apply {
             setImageResource(icon); setColorFilter(tint)
-            setPadding(dp(7), dp(7), dp(7), dp(7))
+            val ip = if (narrow) 6 else 7
+            setPadding(dp(ip), dp(ip), dp(ip), dp(ip))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
                 setColor(fill ?: Color.argb(18, 255, 255, 255)); setStroke(dp(1), fill ?: Color.argb(20, 255, 255, 255))
@@ -160,7 +161,10 @@ class MainActivity : AppCompatActivity() {
             setOnLongClickListener { Toast.makeText(this@MainActivity, desc, Toast.LENGTH_SHORT).show(); true }
         }
         mineButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fun add(v: View, into: LinearLayout) = into.addView(v, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) })
+        // Phones: slightly smaller buttons and gaps, so the heart isn't cut off.
+        val btn = dp(if (narrow) 30 else 34)
+        val gap = dp(if (narrow) 4 else 6)
+        fun add(v: View, into: LinearLayout) = into.addView(v, LinearLayout.LayoutParams(btn, btn).apply { marginStart = gap })
         add(iconButton(R.drawable.ic_folder_plus, "Add game folder", fill = red, tint = Color.WHITE) { startAddFolder() }, mineButtons)
         add(iconButton(R.drawable.ic_zip, "Add a .zip, .rar or .7z") { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/x-rar-compressed", "application/vnd.rar", "application/x-7z-compressed", "application/octet-stream")) }, mineButtons)
         head.addView(mineButtons)
@@ -180,7 +184,7 @@ class MainActivity : AppCompatActivity() {
         }, head)
         // Made by Wiczy: Discord, Ko-fi, Patreon, GitHub
         head.addView(iconButton(R.drawable.ic_heart, "About and support FanDex", tint = Color.rgb(0xFF, 0x5A, 0x6E)) { Support.show(this) },
-            LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) })
+            LinearLayout.LayoutParams(btn, btn).apply { marginStart = gap })
         root.addView(head)
         val mine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mineView = mine
