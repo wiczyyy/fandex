@@ -526,6 +526,27 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         setToolbarOpen(opt("toolbarOpen", true))
     }
 
+    // Upright with the companion docked, the quick buttons lie flat in the
+    // strip between the game and the companion (flatTop = that strip's top),
+    // so they cover neither. Otherwise: the slim column at the right edge.
+    private fun placeToolbar(flatTop: Int? = null) {
+        val bar = toolbar ?: return
+        val flat = flatTop != null
+        bar.orientation = if (flat) android.widget.LinearLayout.HORIZONTAL else android.widget.LinearLayout.VERTICAL
+        bar.setPadding(dp(4), if (flat) dp(1) else dp(4), dp(4), if (flat) dp(1) else dp(4))
+        for (i in 0 until bar.childCount) {
+            val v = bar.getChildAt(i)
+            (v.layoutParams as? android.widget.LinearLayout.LayoutParams)?.let {
+                if (flat) it.setMargins(dp(2), 0, dp(2), 0) else it.setMargins(0, dp(2), 0, dp(2))
+                v.layoutParams = it
+            }
+        }
+        bar.layoutParams = if (flat)
+            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, flatTop!! + dp(2), dp(8), 0) }
+        else
+            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(10), dp(8), 0) }
+    }
+
     private fun setToolbarOpen(open: Boolean) {
         setOpt("toolbarOpen", open)
         for ((id, v) in toolButtons) if (id != "hide") v.visibility = if (open) View.VISIBLE else View.GONE
@@ -596,6 +617,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             if (host != null) {
                 frame.removeView(host); companionHost = null
                 gameSurface?.layoutParams = FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
+                placeToolbar()
             } else {
                 c.animate().translationX(c.width.toFloat() + dp(80)).alpha(0f).setDuration(180)
                     .withEndAction { frame.removeView(c) }.start()
@@ -632,17 +654,26 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // game or the companion more room; the split is remembered.
     private fun dockCompanion(p: CompanionPanel) {
         val dm = resources.displayMetrics
-        val screenH = dm.heightPixels
+        // The real height of the play area: the system's figure can leave out
+        // the bars, which pushed the companion up and left a gap above the buttons.
+        // (Right after turning the phone the frame may still have the old shape.)
+        val fresh = frame.height > 0 && (frame.height > frame.width) == (dm.heightPixels > dm.widthPixels)
+        val screenH = if (fresh) frame.height else dm.heightPixels
+        val width = if (fresh) frame.width else dm.widthPixels
         val padTop = if (pad != null) screenH - pd(262) else screenH - dp(8)
-        val handleH = dp(22)
-        val gameDefault = (dm.widthPixels * (if (game.screen == "wide") 9f / 16f else 3f / 4f)).toInt()
+        // The strip between game and companion: the drag handle and the quick buttons.
+        val handleH = if (toolbar != null) dp(46) else dp(22)
+        // The game at its own shape, full width.
+        val gameDefault = (width * (if (game.screen == "wide") 9f / 16f else 3f / 4f)).toInt()
         fun clamp(v: Int) = v.coerceIn(screenH / 5, maxOf(screenH / 5, padTop - handleH - dp(150)))
-        var split = clamp(prefs.getInt("splitTop", gameDefault))
+        var split = clamp(prefs.getInt("splitTop2", gameDefault))
         val host = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
         val handle = FrameLayout(this).apply {
             addView(View(this@GameActivity).apply {
                 background = GradientDrawable().apply { cornerRadius = dp(3).toFloat(); setColor(Color.argb(150, 255, 255, 255)) }
-            }, FrameLayout.LayoutParams(dp(46), dp(5), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(dp(46), dp(5), if (toolbar != null) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER).apply {
+                if (toolbar != null) marginStart = dp(28)
+            })
         }
         host.addView(handle, android.widget.LinearLayout.LayoutParams(-1, handleH))
         host.addView(p, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
@@ -651,6 +682,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             host.layoutParams = FrameLayout.LayoutParams(-1, padTop - split, Gravity.TOP).apply {
                 topMargin = split; leftMargin = dp(6); rightMargin = dp(6)
             }
+            placeToolbar(split)
         }
         var startY = 0f
         var startSplit = split
@@ -658,7 +690,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { startY = e.rawY; startSplit = split }
                 MotionEvent.ACTION_MOVE -> { split = clamp(startSplit + (e.rawY - startY).toInt()); layout() }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> prefs.edit().putInt("splitTop", split).apply()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> prefs.edit().putInt("splitTop2", split).apply()
             }
             true
         }
@@ -1000,6 +1032,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         super.onConfigurationChanged(newConfig)
         ui.post {
             applyStretch(); rebuildPad(); if (companion != null) { toggleCompanion(); toggleCompanion() }
+            // Once the new shape is laid out, fit the companion to it exactly.
+            ui.postDelayed({ if (companionHost != null) { toggleCompanion(); toggleCompanion() } }, 450)
             keyboard?.layoutParams = keyboardParams()
         }
     }
