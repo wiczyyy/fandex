@@ -1138,12 +1138,16 @@ class RegionView(ctx: Context) : View(ctx) {
         if (region == null || bmp == null) { pic = null; invalidate(); return }
         pic = bmp
         square = region.optDouble("square", 16.0).toFloat()
+        // No spot known yet: the whole map, no marker.
+        noMark = region.optBoolean("nomark")
+        if (noMark) zoomed = false
         tx = region.optDouble("x").toFloat(); ty = region.optDouble("y").toFloat()
         if (cx < 0 || kotlin.math.abs(cx - tx) > 6 || kotlin.math.abs(cy - ty) > 6) { cx = tx; cy = ty }
         invalidate()
     }
 
-    fun copyFrom(o: RegionView) { pic = o.pic; square = o.square; tx = o.tx; ty = o.ty; cx = o.tx; cy = o.ty; zoomed = true }
+    private var noMark = false
+    fun copyFrom(o: RegionView) { pic = o.pic; square = o.square; tx = o.tx; ty = o.ty; cx = o.tx; cy = o.ty; noMark = o.noMark; zoomed = !o.noMark }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -1189,6 +1193,7 @@ class RegionView(ctx: Context) : View(ctx) {
         lastOx = ox; lastOy = oy; lastScale = scale
         // Poké Ball marker
         val mx = ox + px; val my = oy + py
+        if (!noMark) {
         val r = maxOf(7f * d, square * scale * 0.55f)
         paint.style = Paint.Style.FILL
         paint.color = Color.argb(70, 0, 0, 0); c.drawCircle(mx + d, my + 1.5f * d, r + d, paint)
@@ -1202,6 +1207,7 @@ class RegionView(ctx: Context) : View(ctx) {
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.2f * d; paint.color = CompanionColors.BASE
         c.drawCircle(mx, my, r, paint)
         paint.style = Paint.Style.FILL
+        }
         // The tapped place: its square outlined, and its name in a bubble
         picked?.let { p ->
             val sq = square * scale

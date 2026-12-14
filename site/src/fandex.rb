@@ -3068,7 +3068,23 @@ module FanDex
           @region_parent[id] = found
         end
         r = pid ? region_state(pid, false) : @last_region
-        r ? r.merge("inside" => true) : nil
+        return r.merge("inside" => true) if r
+        whole_region
+      end
+
+      # Nowhere to point yet (a prologue, a save loaded indoors): the game's
+      # first region map, without a marker.
+      def whole_region
+        return @whole_region if defined?(@whole_region)
+        pic = region_picture(0)
+        @whole_region = pic && {
+          "x" => 0, "y" => 0, "nomark" => true, "inside" => true, "picture" => pic, "points" => region_points(0),
+          "square" => t { ::UI::TownMap::SQUARE_WIDTH } || t { ::PokemonRegionMap_Scene::SQUAREWIDTH } ||
+                      t { ::PokemonRegionMapScene::SQUAREWIDTH } || 16,
+          "name" => str(t { ::GameData::TownMap.get(0).name } || "")
+        }
+      rescue StandardError
+        @whole_region = nil
       end
 
       def map_name(id)
