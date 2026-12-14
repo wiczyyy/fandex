@@ -497,6 +497,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     private val toolButtons = HashMap<String, TextView>()
+    // The same quick buttons, kept for the upright button panel (see buildUprightPad).
+    private class ToolSpec(val label: String, val desc: String, val onLong: (() -> Unit)?, val onTap: () -> Unit)
+    private val toolSpecs = LinkedHashMap<String, ToolSpec>()
+    private val padTools = HashMap<String, TextView>()
+    private var companionBack: View? = null
+    private var companionFitWithPad = false
 
     private fun addToolbar() {
         val bar = android.widget.LinearLayout(this).apply {
@@ -505,6 +511,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             background = glass(22)
         }
         fun tool(id: String, label: String, desc: String, onLong: (() -> Unit)? = null, onTap: () -> Unit) {
+            toolSpecs[id] = ToolSpec(label, desc, onLong, onTap)
             val t = TextView(this).apply {
                 text = label
                 textSize = 17f
@@ -567,6 +574,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 // Same red as the companion's tab bar: dark red with a red outline.
                 background = if (on) GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(0x3B, 0x18, 0x20)); setStroke(dp(2), Color.rgb(0xC8, 0x24, 0x3A)) } else null
             }
+            padTools[id]?.background = padToolBox(on)
         }
         lit("keys", keyboard != null)
         lit("dex", companion != null || second != null)
@@ -575,6 +583,22 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         lit("edit", editing)
         toolButtons["fast"]?.text = if (speed != 1f) speedLabel(speed) else "»"
         toolButtons["fast"]?.textSize = if (speed != 1f) 12f else 17f
+        padTools["fast"]?.text = if (speed != 1f) speedLabel(speed) else "»"
+        syncToolbar()
+    }
+
+    private fun padToolBox(on: Boolean) = GradientDrawable().apply {
+        cornerRadius = pd(10).toFloat()
+        if (on) { setColor(Color.rgb(0x3B, 0x18, 0x20)); setStroke(dp(2), Color.rgb(0xC8, 0x24, 0x3A)) }
+        else { setColor(Color.argb(80, 18, 20, 28)); setStroke(dp(2), Color.argb(110, 255, 255, 255)) }
+    }
+
+    // Upright with the on-screen buttons shown, the quick buttons live in the
+    // middle of the button panel; the floating bar comes back otherwise.
+    private fun toolsInPad() = padTools.isNotEmpty() && pad != null && upright()
+
+    private fun syncToolbar() {
+        toolbar?.visibility = if (toolsInPad()) View.GONE else View.VISIBLE
     }
 
     // ---- Companion panel (live map and party) ----
@@ -621,6 +645,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             val host = companionHost
             if (host != null) {
                 frame.removeView(host); companionHost = null
+                companionBack?.let { frame.removeView(it) }; companionBack = null
                 gameSurface?.layoutParams = FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
                 placeToolbar()
             } else {
@@ -667,9 +692,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val width = if (fresh) frame.width else dm.widthPixels
         // Right down to the L / Select / Start / R row (its top: pd(204 + 34)
         // plus the lift off the gesture bar), with a small gap.
-        val padTop = if (pad != null) screenH - pd(238) - dp(12) - dp(8) else screenH - dp(8)
-        // The strip between game and companion: the drag handle and the quick buttons.
-        val handleH = if (toolbar != null) dp(46) else dp(22)
+        // Right down to the L / Select / Start / R row, with a small gap.
+        val padTop = if (pad != null) screenH - pd(220) - dp(12) - dp(8) else screenH - dp(8)
+        // The strip between game and companion: the drag handle, plus the quick
+        // buttons when they aren't in the button panel.
+        companionFitWithPad = pad != null
+        val barInStrip = toolbar != null && !toolsInPad()
+        val handleH = if (barInStrip) dp(46) else dp(22)
         // The game at its own shape, full width.
         val gameDefault = (width * (if (game.screen == "wide") 9f / 16f else 3f / 4f)).toInt()
         fun clamp(v: Int) = v.coerceIn(screenH / 5, maxOf(screenH / 5, padTop - handleH - dp(150)))
@@ -678,8 +707,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val handle = FrameLayout(this).apply {
             addView(View(this@GameActivity).apply {
                 background = GradientDrawable().apply { cornerRadius = dp(3).toFloat(); setColor(Color.argb(150, 255, 255, 255)) }
-            }, FrameLayout.LayoutParams(dp(46), dp(5), if (toolbar != null) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER).apply {
-                if (toolbar != null) marginStart = dp(28)
+            }, FrameLayout.LayoutParams(dp(46), dp(5), if (barInStrip) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER).apply {
+                if (barInStrip) marginStart = dp(28)
             })
         }
         host.addView(handle, android.widget.LinearLayout.LayoutParams(-1, handleH))
@@ -689,7 +718,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             host.layoutParams = FrameLayout.LayoutParams(-1, padTop - split, Gravity.TOP).apply {
                 topMargin = split; leftMargin = dp(6); rightMargin = dp(6)
             }
-            placeToolbar(split)
+            companionBack?.layoutParams = FrameLayout.LayoutParams(-1, screenH - split, Gravity.TOP).apply { topMargin = split }
+            if (barInStrip) placeToolbar(split)
         }
         var startY = 0f
         var startSplit = split
@@ -701,6 +731,11 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
             true
         }
+        // One panel under the game, in the companion's colour, behind the
+        // companion and the buttons (like PokeDaisy's bottom screen).
+        companionBack?.let { frame.removeView(it) }
+        companionBack = View(this).apply { setBackgroundColor(Color.rgb(17, 16, 22)) }
+        frame.addView(companionBack, frame.indexOfChild(gameSurface) + 1, FrameLayout.LayoutParams(-1, screenH - split, Gravity.TOP).apply { topMargin = split })
         frame.addView(host, FrameLayout.LayoutParams(-1, padTop - split, Gravity.TOP).apply { topMargin = split })
         layout()
         companionHost = host
@@ -1195,7 +1230,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // Buttons moved by the player are remembered separately for an upright
     // and a sideways screen, since each has its own layout.
     private fun upright() = resources.displayMetrics.heightPixels > resources.displayMetrics.widthPixels
-    private fun posPrefix() = if (upright()) "posP." else "pos."
+    private fun posPrefix() = if (upright()) "posU." else "pos."
 
     private fun applySavedPos(v: View, id: String) {
         val d = resources.displayMetrics.density
@@ -1371,6 +1406,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         } else if (!want && pad != null) {
             frame.removeView(pad); pad = null
         }
+        paintToolbar()
+        // Buttons shown or hidden: the companion fits to the new space (and
+        // the quick buttons move between the button panel and the strip).
+        if (companionHost != null && (pad != null) != companionFitWithPad) { toggleCompanion(); toggleCompanion() }
     }
 
     override fun onInputDeviceAdded(deviceId: Int) = updatePad()
@@ -1404,7 +1443,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun key(label: String, code: Int, size: Int = 58, id: String = "k$code", pill: Boolean = false): TextView = TextView(this).apply {
+    private fun key(label: String, code: Int, size: Int = 58, id: String = "k$code", pill: Boolean = false, square: Boolean = false): TextView = TextView(this).apply {
         val shown = prefs.getString("map.$id.label", null) ?: label
         val wide = shown.length > 2 || pill
         text = shown
@@ -1413,12 +1452,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         setTextColor(Color.argb(230, 255, 255, 255))
         gravity = Gravity.CENTER
         background = GradientDrawable().apply {
-            shape = if (wide) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
-            cornerRadius = pd(17).toFloat()
+            shape = if (wide || square) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+            cornerRadius = pd(if (square) 10 else 17).toFloat()
             setColor(Color.argb(80, 18, 20, 28))
             setStroke(dp(2), Color.argb(150, 255, 255, 255))
         }
-        layoutParams = FrameLayout.LayoutParams(pd(if (wide) maxOf(size, 70) else size), pd(if (wide) 34 else size))
+        layoutParams = if (square) FrameLayout.LayoutParams(pd(size), pd(size))
+            else FrameLayout.LayoutParams(pd(if (wide) maxOf(size, 70) else size), pd(if (wide) 34 else size))
         applySavedPos(this, id)
         var sx = 0f; var sy = 0f; var tx = 0f; var ty = 0f
         setOnTouchListener { v, e ->
@@ -1543,6 +1583,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val p = FrameLayout(this)
         val bl = Gravity.BOTTOM or Gravity.START
         val br = Gravity.BOTTOM or Gravity.END
+        padTools.clear()
+        if (upright()) { buildUprightPad(p); return p }
         if (opt("floating", false)) {
             // Left 40% of the screen is the stick; buttons sit on top of it.
             val w = (resources.displayMetrics.widthPixels * 0.4f).toInt()
@@ -1597,6 +1639,68 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     // Buttons the player added (start in the middle; move them with ✥).
+    // Upright phone, like PokeDaisy: a tight cross D-pad on the left, A/B/X/Y
+    // close together on the right, L and R in the top corners with Select and
+    // Start between, and FanDex's quick buttons in the middle. Sizes are in
+    // pd() (Button size), so the whole panel grows or shrinks together.
+    private fun buildUprightPad(p: FrameLayout) {
+        val bl = Gravity.BOTTOM or Gravity.START
+        val br = Gravity.BOTTOM or Gravity.END
+        val mid = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        if (opt("floating", false)) {
+            val w = (resources.displayMetrics.widthPixels * 0.4f).toInt()
+            p.addView(floatingStick(), FrameLayout.LayoutParams(w, -1, Gravity.START))
+        } else {
+            p.addView(View(this).apply {
+                background = GradientDrawable().apply { cornerRadius = pd(4).toFloat(); setColor(Color.argb(80, 18, 20, 28)) }
+            }, FrameLayout.LayoutParams(pd(50), pd(50), bl).apply { leftMargin = pd(68); bottomMargin = pd(68) })
+            place(p, key("▲", KeyEvent.KEYCODE_DPAD_UP, 50, square = true), bl, 68, 118)
+            place(p, key("▼", KeyEvent.KEYCODE_DPAD_DOWN, 50, square = true), bl, 68, 18)
+            place(p, key("◀", KeyEvent.KEYCODE_DPAD_LEFT, 50, square = true), bl, 18, 68)
+            place(p, key("▶", KeyEvent.KEYCODE_DPAD_RIGHT, 50, square = true), bl, 118, 68)
+        }
+        place(p, key("A", KeyEvent.KEYCODE_BUTTON_A, 50), br, 18, 68)
+        place(p, key("B", KeyEvent.KEYCODE_BUTTON_B, 50), br, 68, 18)
+        place(p, key("X", KeyEvent.KEYCODE_BUTTON_X, 50), br, 68, 118)
+        place(p, key("Y", KeyEvent.KEYCODE_BUTTON_Y, 50), br, 118, 68)
+        place(p, key("L", KeyEvent.KEYCODE_BUTTON_L1, 70, pill = true), bl, 18, 186)
+        place(p, key("R", KeyEvent.KEYCODE_BUTTON_R1, 70, pill = true), br, 18, 186)
+        place(p, key("Select", KeyEvent.KEYCODE_BUTTON_SELECT, 70), mid, 0, 186)
+        (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { rightMargin = pd(80) }
+        place(p, key("Start", KeyEvent.KEYCODE_BUTTON_START, 70), mid, 0, 186)
+        (p.getChildAt(p.childCount - 1).layoutParams as FrameLayout.LayoutParams).apply { leftMargin = pd(80); rightMargin = 0 }
+        // Quick buttons: two columns, three rows.
+        val grid = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val ids = listOf("menu", "keys", "fast", "dex", "pad", "edit").filter { toolSpecs.containsKey(it) }
+        for (row in ids.chunked(2)) {
+            val r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+            for (id in row) {
+                val spec = toolSpecs.getValue(id)
+                r.addView(TextView(this).apply {
+                    text = spec.label
+                    textSize = 16f * padScale() / 100f + 2f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    contentDescription = spec.desc
+                    background = padToolBox(false)
+                    setOnClickListener { buzz(it); spec.onTap() }
+                    spec.onLong?.let { l -> setOnLongClickListener { buzz(it); l(); true } }
+                    padTools[id] = this
+                }, android.widget.LinearLayout.LayoutParams(pd(48), pd(38)).apply { setMargins(pd(3), pd(3), pd(3), pd(3)) })
+            }
+            grid.addView(r)
+        }
+        p.addView(grid, FrameLayout.LayoutParams(-2, -2, mid).apply { bottomMargin = pd(18) })
+        if (opt("autofireBtn", false)) {
+            place(p, toggle("Auto A", { autoFire }, { autoFire = !autoFire }), mid, 0, 150)
+        }
+        addExtras(p)
+        // Lift everything a little off the bottom edge, clear of the gesture bar.
+        for (i in 0 until p.childCount) (p.getChildAt(i).layoutParams as? FrameLayout.LayoutParams)?.let {
+            if (it.gravity and Gravity.BOTTOM == Gravity.BOTTOM) it.bottomMargin += dp(12)
+        }
+    }
+
     private fun addExtras(p: FrameLayout) {
         for (xid in extraIds()) {
             val label = prefs.getString("map.$xid.label", "?") ?: "?"
