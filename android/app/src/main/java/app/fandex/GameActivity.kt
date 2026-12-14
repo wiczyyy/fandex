@@ -978,16 +978,21 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         dlg.setContentView(scroll)
         dlg.window?.apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            setLayout(minOf((dm.widthPixels * 0.94f).toInt(), dp(520)), WindowManager.LayoutParams.WRAP_CONTENT)
+            setLayout(menuWidth(), WindowManager.LayoutParams.WRAP_CONTENT)
             setDimAmount(0.35f)
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 attributes = attributes.apply { blurBehindRadius = dp(14) }
             }
         }
-        dlg.setOnDismissListener { if (!handedOff && started && !isFinishing) session.start() }
+        dlg.setOnDismissListener { menuDlg = null; if (!handedOff && started && !isFinishing) session.start() }
+        menuDlg = dlg
         dlg.show()
     }
+
+    // The open game menu, refitted when the phone turns.
+    private var menuDlg: android.app.Dialog? = null
+    private fun menuWidth() = minOf((resources.displayMetrics.widthPixels * 0.94f).toInt(), dp(520))
 
     // Volume boost: many games are quiet on phones. Peaks are rounded off, so
     // louder doesn't crackle.
@@ -1098,6 +1103,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             // Once the new shape is laid out, fit the companion to it exactly.
             ui.postDelayed({ if (companionHost != null) { toggleCompanion(); toggleCompanion() } }, 450)
             keyboard?.layoutParams = keyboardParams()
+            menuDlg?.window?.setLayout(menuWidth(), WindowManager.LayoutParams.WRAP_CONTENT)
         }
     }
 
