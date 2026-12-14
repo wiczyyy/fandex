@@ -57,12 +57,46 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun refitSurface() {
         val sv = gameSurface ?: return
         ui.removeCallbacks(refitNow)
-        ui.postDelayed(refitNow, 120)
+        // Turning the screen resizes the game area several times in a row
+        // (turn, companion, buttons); re-fit once, after it settles.
+        ui.postDelayed(refitNow, 350)
     }
 
+    // Hand the player a brand-new drawing surface instead of the same one
+    // again: letting go of a surface finishes a moment later, and taking the
+    // same one back before that failed on some phones ("already connected"),
+    // which froze the picture for up to 20 seconds after turning the screen.
     private val refitNow = Runnable {
-        val sv = gameSurface
-        if (sv != null && attached && !isFinishing) runCatching { session.detach(); session.attach(sv) }
+        val old = gameSurface ?: return@Runnable
+        if (!attached || isFinishing) return@Runnable
+        runCatching { session.detach() }
+        val fresh = makeGameSurface()
+        val idx = frame.indexOfChild(old).coerceAtLeast(0)
+        frame.addView(fresh, idx, FrameLayout.LayoutParams(old.layoutParams as FrameLayout.LayoutParams))
+        frame.removeView(old)
+        gameSurface = fresh
+        lastSurfaceSize = null
+        runCatching { session.attach(fresh) }
+    }
+
+    private var surfaceRate = 60f
+
+    private fun makeGameSurface(): SurfaceView = SurfaceView(this).also { surface ->
+        surface.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(h: android.view.SurfaceHolder) {
+                if (android.os.Build.VERSION.SDK_INT >= 30)
+                    runCatching { h.surface.setFrameRate(surfaceRate, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
+            }
+            // The screen turned or the game area was resized (portrait split):
+            // give the player a new surface so it re-fits the picture.
+            override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {
+                if (!attached || surface !== gameSurface) return
+                val size = w to hh
+                if (lastSurfaceSize != null && lastSurfaceSize != size) refitSurface()
+                lastSurfaceSize = size
+            }
+            override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
+        })
     }
     private val prefs by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
     private fun opt(name: String, def: Boolean) = prefs.getBoolean(name, def)
@@ -242,22 +276,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             // A soft, blurred copy of the game fills the bars at the sides.
             immersiveMode = if (opt("blurbg", false)) com.swordfish.libretrodroid.ImmersiveMode() else null,
         )
-        val surface = SurfaceView(this)
-        surface.holder.addCallback(object : android.view.SurfaceHolder.Callback {
-            override fun surfaceCreated(h: android.view.SurfaceHolder) {
-                if (android.os.Build.VERSION.SDK_INT >= 30)
-                    runCatching { h.surface.setFrameRate(refresh, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
-            }
-            // The screen turned or the game area was resized (portrait split):
-            // hand the surface to the player again so it re-fits the picture.
-            override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {
-                if (!attached) return
-                val size = w to hh
-                if (lastSurfaceSize != null && lastSurfaceSize != size) refitSurface()
-                lastSurfaceSize = size
-            }
-            override fun surfaceDestroyed(h: android.view.SurfaceHolder) {}
-        })
+        surfaceRate = refresh
+        val surface = makeGameSurface()
         frame.addView(surface, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         gameSurface = surface
         // A game closed a moment ago can still hold the engine; let it go first.
