@@ -2044,6 +2044,63 @@ rescue StandardError, ScriptError => e
   FanDex.log("RubyGems stand-in failed: #{e.class}")
 end
 
+# Discord "Playing ..." status libraries are Windows/PC add-ons the engine
+# can't load (Reborn's Online/DiscordRichPresence stopped the game with
+# "dlopen not implemented - discord.so"). When an optional Discord script asks
+# for one, hand it a do-nothing stand-in so the game starts; the status simply
+# doesn't show. Errors later on in those scripts are already skipped (Fix 7).
+module FanDex
+  class NullThing
+    def method_missing(*) self end
+    def respond_to_missing?(*) true end
+    def to_s; "" end
+    def inspect; "#<FanDex stand-in>" end
+  end
+  NULL_THING = NullThing.new
+
+  def self.optional_native?(name, err)
+    n = name.to_s.downcase
+    native = n.end_with?(".so", ".dll", ".bundle") || err.message.to_s.index("dlopen") || err.message.to_s.index(".so")
+    return false unless native
+    return true if n =~ OPTIONAL_SCRIPT
+    bt = ::Kernel.caller(0, 8) || []
+    i = 0
+    while i < bt.length
+      line = bt[i].to_s.downcase
+      return true if line.index("discord") || line.index("richpresence") || line.index("rich presence")
+      i += 1
+    end
+    false
+  rescue StandardError
+    false
+  end
+
+  def self.null_module
+    m = ::Module.new
+    def m.method_missing(*) ::FanDex::NULL_THING end
+    def m.respond_to_missing?(*) true end
+    def m.const_missing(n)
+      c = ::Class.new(::FanDex::NullThing)
+      def c.new(*) ::FanDex::NULL_THING end
+      def c.method_missing(*) ::FanDex::NULL_THING end
+      def c.respond_to_missing?(*) true end
+      const_set(n, c)
+    end
+    m
+  end
+
+  def self.stub_optional(name)
+    ::Object.const_set(:Discord, null_module) unless ::Object.const_defined?(:Discord, false)
+    ::Object.const_set(:DiscordRPC, null_module) unless ::Object.const_defined?(:DiscordRPC, false)
+    unless @optional_stub_logged
+      @optional_stub_logged = true
+      log("Discord status add-on can't run here (#{File.basename(name.to_s)}), skipped")
+    end
+  rescue StandardError => e
+    log("Discord stand-in failed: #{e.class}") rescue nil
+  end
+end
+
 # The engine has no secure-internet (openssl) library. Games with a built-in
 # online update check (Reborn's "Updater") ask for it and the game stopped
 # with "cannot load such file -- openssl.so". Make that request fail the way
@@ -2056,7 +2113,11 @@ begin
       private :fandex_plain_require
       def require(name)
         fandex_plain_require(name)
-      rescue ::LoadError
+      rescue ::LoadError => e
+        if FanDex.optional_native?(name, e)
+          FanDex.stub_optional(name)
+          return false
+        end
         raise unless name.to_s =~ /(\A|\/)openssl(\.so)?\z/
         unless $fandex_no_ssl_logged
           $fandex_no_ssl_logged = true
