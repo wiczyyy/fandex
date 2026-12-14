@@ -2346,6 +2346,25 @@ module FanDex
   end
 end
 
+# Some games name keyboard keys as constants (Reborn's System script uses
+# Input::E). This engine doesn't define those, so the game stopped with
+# "uninitialized constant Input::E". Answer any key name FanDex knows with the
+# key's name, which the key checks above understand.
+if defined?(::Input)
+  class << ::Input
+    unless method_defined?(:fandex_const_missing)
+      alias_method :fandex_const_missing, :const_missing
+      def const_missing(name)
+        if FanDex::KEYS.key?(name)
+          FanDex.log("Key name Input::#{name} added for this game") rescue nil
+          return const_set(name, name)
+        end
+        fandex_const_missing(name)
+      end
+    end
+  end
+end
+
 unless ::HTTPLite.respond_to?(:get)
   module HTTPLite
     class << self
