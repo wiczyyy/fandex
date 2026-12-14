@@ -665,7 +665,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val fresh = frame.height > 0 && (frame.height > frame.width) == (dm.heightPixels > dm.widthPixels)
         val screenH = if (fresh) frame.height else dm.heightPixels
         val width = if (fresh) frame.width else dm.widthPixels
-        val padTop = if (pad != null) screenH - pd(262) else screenH - dp(8)
+        // Right down to the L / Select / Start / R row (its top: pd(204 + 34)
+        // plus the lift off the gesture bar), with a small gap.
+        val padTop = if (pad != null) screenH - pd(238) - dp(12) - dp(8) else screenH - dp(8)
         // The strip between game and companion: the drag handle and the quick buttons.
         val handleH = if (toolbar != null) dp(46) else dp(22)
         // The game at its own shape, full width.
