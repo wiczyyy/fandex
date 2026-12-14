@@ -111,7 +111,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     // On-screen button size, from the settings (60%–160%).
-    private fun pd(v: Int) = (v * resources.displayMetrics.density * prefs.getInt("padScale", 100) / 100f).toInt()
+    private fun pd(v: Int) = (v * resources.displayMetrics.density * padScale() / 100f).toInt()
+
+    // Button size is kept apart for upright and sideways; upright starts a bit
+    // smaller, so the game and the companion both get their full size.
+    private fun padScaleKey() = if (upright()) "padScaleP" else "padScale"
+    private fun padScale() = prefs.getInt(padScaleKey(), if (upright()) 80 else 100)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1041,6 +1046,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun rebuildPad() {
         if (pad != null) { frame.removeView(pad); pad = null }
         updatePad()
+        // The companion sits just above the buttons: fit it to their new size.
+        if (companionHost != null) { toggleCompanion(); toggleCompanion() }
         toolbar?.bringToFront()
         keyboard?.bringToFront()
         editBar?.bringToFront()
@@ -1069,13 +1076,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             }
             box.addView(label); box.addView(bar)
         }
-        slider("Button size", "padScale", 60, 160, 100) { rebuildPad() }
+        slider("Button size", padScaleKey(), 60, 160, if (upright()) 80 else 100) { rebuildPad() }
         slider("Buttons visible", "padAlpha", 15, 100, 100) { pad?.alpha = prefs.getInt("padAlpha", 100) / 100f }
         AlertDialog.Builder(this)
             .setTitle("On-screen buttons")
             .setView(box)
             .setPositiveButton("Done", null)
-            .setNeutralButton("Reset") { _, _ -> prefs.edit().remove("padScale").remove("padAlpha").apply(); rebuildPad() }
+            .setNeutralButton("Reset") { _, _ -> prefs.edit().remove(padScaleKey()).remove("padAlpha").apply(); rebuildPad() }
             .setOnDismissListener { if (started) session.start() }
             .show()
     }
@@ -1399,7 +1406,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val shown = prefs.getString("map.$id.label", null) ?: label
         val wide = shown.length > 2 || pill
         text = shown
-        textSize = (if (shown.length > 2) 12f else if (pill) 15f else 18f) * prefs.getInt("padScale", 100) / 100f
+        textSize = (if (shown.length > 2) 12f else if (pill) 15f else 18f) * padScale() / 100f
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(Color.argb(230, 255, 255, 255))
         gravity = Gravity.CENTER
