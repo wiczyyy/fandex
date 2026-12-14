@@ -282,6 +282,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         runCatching { com.swordfish.libretrodroid.LibretroDroid.takeShutdownRequest() } // clear a leftover from last time
         window.decorView.postDelayed(quitWatch, 2000)
+        // A copy of this game's saves each time it opens (see SaveBackup).
+        Thread({ android.util.Log.i("FanDex", "Save backup: " + SaveBackup.run(applicationContext, game)) }, "fandex-backup").start()
         val config = SessionConfig(
             coreFilePath = File(applicationInfo.nativeLibraryDir, Setup.CORE).absolutePath,
             game = SessionConfig.GameSource.Path(game.gameIni.absolutePath),
@@ -513,11 +515,11 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     // ---- Quick buttons: a slim bar on the right that tucks away ----
 
-    private fun glass(radius: Int = 14, alpha: Int = 150) = GradientDrawable().apply {
+    private fun glass(radius: Int = 14, alpha: Int = 150) = TypeMarks.withMark(GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()
-        setColor(Color.argb(alpha, 18, 20, 28))
-        setStroke(dp(1), Color.argb(60, 255, 255, 255))
-    }
+        setColor(Color.argb(alpha, 30, 28, 38))
+        setStroke(dp(1), Color.argb(70, 255, 255, 255))
+    }, null, 0, dp(radius).toFloat(), rim = dp(1).toFloat() * 1.5f)
 
     private val toolButtons = HashMap<String, TextView>()
     // The same quick buttons, kept for the upright button panel (see buildUprightPad).
@@ -595,7 +597,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             toolButtons[id]?.apply {
                 setTextColor(Color.WHITE)
                 // Same red as the companion's tab bar: dark red with a red outline.
-                background = if (on) GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(0x3B, 0x18, 0x20)); setStroke(dp(2), Color.rgb(0xC8, 0x24, 0x3A)) } else null
+                background = if (on) TypeMarks.withMark(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(200, 0x6E, 0x1A, 0x2C)); setStroke(dp(1), Color.argb(230, 0xE8, 0x46, 0x5F)) }, null, 0, dp(20).toFloat(), rim = dp(1).toFloat() * 1.5f) else null
             }
             padTools[id]?.background = padToolBox(on)
         }
@@ -610,11 +612,11 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         syncToolbar()
     }
 
-    private fun padToolBox(on: Boolean) = GradientDrawable().apply {
+    private fun padToolBox(on: Boolean) = TypeMarks.withMark(GradientDrawable().apply {
         cornerRadius = pd(10).toFloat()
-        if (on) { setColor(Color.rgb(0x3B, 0x18, 0x20)); setStroke(dp(2), Color.rgb(0xC8, 0x24, 0x3A)) }
-        else { setColor(Color.argb(80, 18, 20, 28)); setStroke(dp(2), Color.argb(110, 255, 255, 255)) }
-    }
+        if (on) { setColor(Color.argb(200, 0x6E, 0x1A, 0x2C)); setStroke(dp(1), Color.argb(230, 0xE8, 0x46, 0x5F)) }
+        else { setColor(Color.argb(150, 40, 38, 50)); setStroke(dp(1), Color.argb(80, 255, 255, 255)) }
+    }, null, 0, pd(10).toFloat(), rim = dp(1).toFloat() * 1.5f)
 
     // Upright with the on-screen buttons shown, the quick buttons live in the
     // middle of the button panel; the floating bar comes back otherwise.
@@ -1501,12 +1503,18 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(Color.argb(230, 255, 255, 255))
         gravity = Gravity.CENTER
-        background = GradientDrawable().apply {
-            shape = if (wide || square) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
-            cornerRadius = pd(if (square) 10 else 17).toFloat()
-            setColor(Color.argb(80, 18, 20, 28))
-            setStroke(dp(2), Color.argb(150, 255, 255, 255))
-        }
+        // Glass keys, like the companion: soft top reflection and a bright rim;
+        // red glass while pressed.
+        val round = !(wide || square)
+        val r = if (round) pd(size) / 2f else pd(if (square) 10 else 17).toFloat()
+        fun keyFace(down: Boolean) = TypeMarks.withMark(GradientDrawable().apply {
+            shape = if (round) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+            cornerRadius = r
+            if (down) { setColor(Color.argb(190, 0x8A, 0x1E, 0x34)); setStroke(dp(2), Color.argb(230, 0xE8, 0x46, 0x5F)) }
+            else { setColor(Color.argb(150, 40, 38, 50)); setStroke(dp(1), Color.argb(80, 255, 255, 255)) }
+        }, null, 0, r, rim = dp(1).toFloat() * 1.5f)
+        val faceUp = keyFace(false); val faceDown = keyFace(true)
+        background = faceUp
         layoutParams = if (square) FrameLayout.LayoutParams(pd(size), pd(size))
             else FrameLayout.LayoutParams(pd(if (wide) maxOf(size, 70) else size), pd(if (wide) 34 else size))
         applySavedPos(this, id)
@@ -1530,7 +1538,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             val c = act?.substring(2)?.toIntOrNull() ?: code
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.alpha = 0.6f; buzz(v)
+                    v.background = faceDown; buzz(v)
                     when {
                         kb -> session.sendKeyboardEvent(true, c, 0)
                         autoFire && c in fireCodes -> startFire(c)
@@ -1538,7 +1546,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.alpha = 1f
+                    v.background = faceUp
                     when {
                         kb -> session.sendKeyboardEvent(false, c, 0)
                         firing.containsKey(c) -> stopFire(c)

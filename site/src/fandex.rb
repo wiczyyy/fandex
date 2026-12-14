@@ -213,6 +213,7 @@ module Graphics
       FanDex.hook_shadows
       FanDex.hook_messages
       FanDex.hook_prof_late
+      FanDex::Talk.hook
       FanDex::MapOpt.install if FanDex::MAP_OPT
       FanDex.check_cheats
       FanDex.ensure_exists(true)
@@ -3984,5 +3985,78 @@ module FanDex
 
   def self.companion_tick
     Companion.tick
+  end
+
+  # The companion's dialogue log: every message the game shows, cleaned of
+  # its control codes, with who said it (when the game says) and where.
+  # Appended one line per message to fandex-companion/talk.jsonl; the app
+  # shows the newest few hundred.
+  module Talk
+    class << self
+      def hook
+        return if @hooked
+        @tries = (@tries || 0) + 1
+        return unless @tries % 30 == 1
+        return unless Companion.on?
+        owner = [::Object, ::Kernel].find { |m| m.private_method_defined?(:pbMessageDisplay) || m.method_defined?(:pbMessageDisplay) }
+        return unless owner
+        @hooked = true
+        owner.module_eval do
+          alias_method :fandex_talk_display, :pbMessageDisplay
+          define_method(:pbMessageDisplay) do |*a, &b|
+            FanDex::Talk.add(a[1])
+            fandex_talk_display(*a, &b)
+          end
+          ruby2_keywords(:pbMessageDisplay) if respond_to?(:ruby2_keywords, true)
+          private :pbMessageDisplay
+        end
+        FanDex.log("Dialogue log on")
+      rescue StandardError => e
+        @hooked = true
+        FanDex.log("Dialogue log not added: #{e.class}")
+      end
+
+      def player_name
+        n = Companion.t { $player.name } || Companion.t { $Trainer.name }
+        n.to_s
+      end
+
+      # "\\PN got a \\c[2]Potion\\c[0]!" -> "Wiczy got a Potion!"
+      def clean(raw)
+        t = Companion.str(raw).dup
+        who = nil
+        t = t.gsub(/\\[Xx][Nn]\[([^\]]*)\]/) { who ||= $1; "" }
+        t = t.gsub(/\\[Pp][Nn]/) { player_name }
+        t = t.gsub(/\\[Vv]\[(\d+)\]/) { (Companion.t { $game_variables[$1.to_i] }).to_s }
+        t = t.gsub(/\\[Nn]\[(\d+)\]/) { (Companion.t { $game_actors[$1.to_i].name }).to_s }
+        t = t.gsub(/\\[A-Za-z]{1,5}\[[^\]]*\]/, "")   # colours, waits, sounds, windows...
+        t = t.gsub(/\\n/, " ")                          # line break
+        t = t.gsub(/\\(op|cl|wu|wd|wm|ar|ac|ts|sh|b|r|g|G)/, "")
+        t = t.gsub(/\\[.|!^<>{}]/, "")
+        t = t.gsub(/<\/?[A-Za-z][^>]*>/, "")            # <b>, <ac>, <c2=...> and friends
+        t = t.gsub(/[\r\n]+/, " ").gsub(/\s{2,}/, " ").strip
+        # "Name: what they said"
+        if who.nil? && (m = /\A([^\s:][^:]{0,22}?):\s+(.+)\z/m.match(t)) && m[1].split.size <= 3
+          who = m[1]
+          t = m[2]
+        end
+        [t, who && who.strip]
+      end
+
+      def add(raw)
+        return if raw.nil? || !Companion.on?
+        text, who = clean(raw)
+        return if text.empty? || text == @last
+        @last = text
+        @n = (@n || 0) + 1
+        sys = who.nil? && text =~ /\b(received|obtained|got|found|put the|learned|grew to|evolved|caught)\b/i ? true : false
+        place = Companion.t { Companion.map_name($game_map.map_id) } || ""
+        line = { "t" => text, "w" => who, "p" => place, "k" => (sys ? "sys" : nil), "at" => Time.now.to_i }
+        (Dir.mkdir(Companion::DIR) rescue nil)
+        File.open("#{Companion::DIR}/talk.jsonl", "ab") { |f| f.write(MiniJSON.write(line) + "\n") }
+      rescue StandardError
+        nil
+      end
+    end
   end
 end

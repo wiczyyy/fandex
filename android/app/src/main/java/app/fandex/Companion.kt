@@ -164,8 +164,25 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     }
 
     private val tabIcons = mapOf("home" to R.drawable.tab_home, "party" to R.drawable.tab_party, "battle" to R.drawable.tab_battle,
-        "map" to R.drawable.tab_map, "wild" to R.drawable.tab_wild, "bag" to R.drawable.tab_bag, "dex" to R.drawable.tab_dex)
-    private val tabNames = mapOf("home" to "Home", "party" to "Party", "battle" to "Battle", "map" to "Map", "wild" to "Wild", "bag" to "Bag", "dex" to "Dex")
+        "map" to R.drawable.tab_map, "wild" to R.drawable.tab_wild, "bag" to R.drawable.tab_bag, "dex" to R.drawable.tab_dex,
+        "talk" to R.drawable.tab_talk, "more" to R.drawable.tab_more, "boxes" to R.drawable.tab_boxes,
+        "journal" to R.drawable.tab_journal, "team" to R.drawable.tab_team)
+    private val tabNames = mapOf("home" to "Home", "party" to "Party", "battle" to "Battle", "map" to "Map", "wild" to "Wild", "bag" to "Bag", "dex" to "Dex",
+        "talk" to "Talk", "more" to "More", "boxes" to "Boxes", "journal" to "Journal", "team" to "Team")
+
+    // The bar: the player's six favourite tabs, then More (every feature, and
+    // where they choose the six). Battle joins after Map during battles.
+    private val settings = ctx.getSharedPreferences("fandex-settings", Context.MODE_PRIVATE)
+    private val allTabs = listOf("home", "party", "map", "talk", "bag", "wild", "dex", "boxes", "journal", "team")
+    private val comingTabs = setOf("boxes", "journal", "team") // shown on More, not built yet
+    private val defaultTabs = listOf("home", "party", "map", "talk", "bag", "wild")
+    private fun pinned(): List<String> =
+        settings.getString("companionTabs", null)?.split(",")?.filter { it in allTabs && it !in comingTabs }?.distinct()?.take(6)
+            ?.takeIf { it.isNotEmpty() } ?: defaultTabs
+    private fun setPinned(list: List<String>) = settings.edit().putString("companionTabs", list.joinToString(",")).apply()
+    private var editingBar = false
+    // Tabs drawn in the shared scrolling list
+    private val listTabs = setOf("home", "battle", "wild", "bag", "dex", "talk", "more", "boxes", "journal", "team")
     private val tabBar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
 
     init {
@@ -205,24 +222,31 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // a red pill with its name. Battle only shows while a battle is on.
     private fun buildTabs() {
         tabBar.removeAllViews(); tabViews.clear()
-        tabBar.background = rounded(CompanionColors.BAR, 14)
+        // Glass, like the party cards
+        tabBar.background = TypeMarks.withMark(rounded(CompanionColors.BAR, 14), null, 0, dp(14).toFloat())
         tabBar.setPadding(dp(4), dp(4), dp(4), dp(4))
         tabBar.gravity = Gravity.CENTER_VERTICAL
-        val ids = if (inBattle) listOf("home", "party", "battle", "map", "bag", "dex") else listOf("home", "party", "map", "wild", "bag", "dex")
+        val ids = pinned().toMutableList()
+        if (inBattle) { val m = ids.indexOf("map"); ids.add(if (m >= 0) m + 1 else minOf(2, ids.size), "battle") }
+        ids += "more"
+        // A tab opened from More (not on the bar) lights up More.
+        val lit = if (tab in ids) tab else "more"
         for (id in ids) {
-            val on = id == tab
+            val on = id == lit
             val cell = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                 setPadding(dp(6), dp(6), dp(6), dp(6))
-                if (on) background = GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(Color.rgb(0x3B, 0x18, 0x20)); setStroke(dp(1), CompanionColors.RED) }
+                if (on) background = TypeMarks.withMark(GradientDrawable().apply {
+                    cornerRadius = dp(11).toFloat(); setColor(Color.argb(200, 0x5A, 0x1C, 0x2A)); setStroke(dp(1), Color.rgb(0xE8, 0x46, 0x5F))
+                }, null, 0, dp(11).toFloat())
                 contentDescription = tabNames[id]
-                setOnClickListener { showTab(id) }
+                setOnClickListener { if (id == "more") editingBar = false; showTab(id) }
             }
             cell.addView(ImageView(context).apply {
                 setImageResource(tabIcons[id]!!)
-                setColorFilter(if (on) Color.rgb(0xFF, 0x6B, 0x7F) else Color.rgb(0x8A, 0x84, 0x96))
+                setColorFilter(if (on) Color.rgb(0xFF, 0x82, 0x94) else Color.rgb(0x8A, 0x84, 0x96))
             }, LinearLayout.LayoutParams(dp(20), dp(20)))
-            if (on) cell.addView(text(tabNames[id]!!, 12f, Color.WHITE, bold = true).apply { setPadding(dp(5), 0, 0, 0); maxLines = 1 })
+            if (on) cell.addView(text(tabNames[if (id == "more" && tab != "more") tab else id] ?: "", 12f, Color.WHITE, bold = true).apply { setPadding(dp(5), 0, 0, 0); maxLines = 1 })
             tabBar.addView(cell, LinearLayout.LayoutParams(if (on) -2 else 0, -2, if (on) 0f else 1f).apply { marginStart = dp(1); marginEnd = dp(1) })
         }
     }
@@ -268,6 +292,13 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                         val pts = loadPoints(region?.optString("points"))
                         ui.post { state = j; mapView.set(j.optJSONObject("map"), grid); regionView.set(region, pic); regionView.points = pts; render() }
                     }
+                }
+                // New dialogue lines
+                val tl = runCatching { File(dir, "talk.jsonl").length() }.getOrDefault(0L)
+                if (tl != talkLen) {
+                    val grew = tl > talkLen && talkLen > 0
+                    talkLen = tl
+                    ui.post { if (grew) speakNew(); if (tab == "talk") render() }
                 }
                 Thread.sleep(250)
             }
@@ -352,7 +383,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         roomSwitch.text = if (showRoom) "Region map" else "This area"
         roomSwitch.bringToFront()
         partyScroll.visibility = if (s != null && tab == "party") View.VISIBLE else View.GONE
-        otherScroll.visibility = if (s != null && tab in listOf("home", "battle", "wild", "bag", "dex")) View.VISIBLE else View.GONE
+        otherScroll.visibility = if (s != null && tab in listTabs) View.VISIBLE else View.GONE
         val battleMoves = s != null && tab == "battle" && s.optJSONObject("battle") != null && battleView == "moves"
         battleBar.visibility = if (battleMoves) View.VISIBLE else View.GONE
         // In a battle the screen title isn't needed: more room for the moves.
@@ -377,7 +408,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             if (battleNow && tab != "battle") { tabBeforeBattle = tab; showTab("battle"); return }
             if (!battleNow) { val back = tabBeforeBattle ?: "home"; tabBeforeBattle = null; showTab(if (tab == "battle") back else tab); return }
         }
-        if (tab in listOf("home", "battle", "wild", "bag", "dex")) { renderOther(s); return }
+        if (tab in listTabs) { renderOther(s); return }
         val map = s.optJSONObject("map")
         val trainer = s.optJSONObject("trainer")
         if (tab == "map") {
@@ -430,7 +461,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
 
     private fun box(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(CompanionColors.CARD, 14, CompanionColors.LINE)
+        background = TypeMarks.withMark(rounded(CompanionColors.CARD, 14, CompanionColors.LINE), null, 0, dp(14).toFloat())
         setPadding(dp(10), dp(8), dp(10), dp(8))
     }
 
@@ -446,13 +477,19 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             "battle" -> s.optJSONObject("battle")?.toString() ?: ""
             "wild" -> (s.optJSONArray("wild")?.toString() ?: "") + s.optJSONObject("map")?.optString("name")
             "bag" -> s.optJSONArray("bag")?.toString() ?: ""
-            else -> s.optJSONObject("dex")?.toString() ?: ""
+            "talk" -> "$talkLen:${settings.getBoolean("talkSpeak", false)}"
+            "more" -> pinned().joinToString(",") + editingBar
+            "dex" -> s.optJSONObject("dex")?.toString() ?: ""
+            else -> tab
         }
         when (tab) {
             "home" -> { place.text = s.optJSONObject("trainer")?.optString("name")?.ifEmpty { null }?.let { "Welcome back, $it" } ?: "Home"; sub.text = "Tap a card to open it" }
             "battle" -> { place.text = if (s.optJSONObject("battle")?.optBoolean("wild") == true) "Wild battle" else if (s.has("battle") && !s.isNull("battle")) "Trainer battle" else "Battle"; sub.text = if (s.isNull("battle") || !s.has("battle")) "" else "Your moves against each foe" }
             "wild" -> { place.text = "Wild Pokémon"; sub.text = s.optJSONObject("map")?.optString("name") ?: "" }
             "bag" -> { place.text = "Bag"; sub.text = "" }
+            "talk" -> { place.text = "What they said"; sub.text = "Everything the game showed · newest at the bottom" }
+            "more" -> { place.text = "Everything"; sub.text = if (editingBar) "Tap to put a tab on your bar or take it off (six at most)" else "Tap to open · Edit bar to choose your six" }
+            "boxes", "journal", "team" -> { place.text = tabNames[tab] ?: ""; sub.text = "Coming soon" }
             "dex" -> { val d = s.optJSONObject("dex"); place.text = "Pokédex"; sub.text = if (d != null) "${d.optInt("owned")} caught · ${d.optInt("seen")} seen" else "" }
         }
         val key = tab + data + (if (tab == "bag" || tab == "home" || tab == "battle") iconsReady() else 0) + bagPocket
@@ -465,10 +502,139 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             "wild" -> buildWild(s.optJSONArray("wild"))
             "bag" -> buildBag(s.optJSONArray("bag"))
             "dex" -> buildDex(s.optJSONObject("dex"))
+            "talk" -> buildTalk()
+            "more" -> buildMore()
+            else -> otherList.addView(text("This feature is coming in a later version of FanDex.", 13f, CompanionColors.SOFT))
         }
     }
 
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
+
+    // ---- Talk: the dialogue log ----
+    @Volatile private var talkLen = 0L
+    private var talkSeen = -1 // lines the player has already seen (new ones get a teal outline)
+    private var talkSpoken = -1
+    private var tts: android.speech.tts.TextToSpeech? = null
+
+    private data class Line(val text: String, val who: String?, val place: String, val sys: Boolean)
+
+    private fun talkLines(): List<Line> = runCatching {
+        val f = File(dir, "talk.jsonl")
+        if (!f.isFile) return@runCatching emptyList()
+        var lines = f.readLines()
+        // Keep the file small: the newest 800 lines once it passes 1500.
+        if (lines.size > 1500) { lines = lines.takeLast(800); f.writeText(lines.joinToString("\n", postfix = "\n")) }
+        lines.takeLast(300).mapNotNull { l ->
+            runCatching {
+                val j = JSONObject(l)
+                Line(j.optString("t"), j.optString("w").takeIf { it.isNotEmpty() && it != "null" }, j.optString("p"), j.optString("k") == "sys")
+            }.getOrNull()
+        }
+    }.getOrDefault(emptyList())
+
+    private fun buildTalk() {
+        val lines = talkLines()
+        val speak = settings.getBoolean("talkSpeak", false)
+        otherList.addView(text(if (speak) "🔈  Reading aloud: on" else "🔈  Read aloud: off", 12f, if (speak) CompanionColors.TEAL_LIGHT else CompanionColors.TEXT2, bold = true).apply {
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = TypeMarks.withMark(rounded(CompanionColors.CARD, 14, CompanionColors.LINE), null, 0, dp(14).toFloat())
+            setOnClickListener {
+                val on = !settings.getBoolean("talkSpeak", false)
+                settings.edit().putBoolean("talkSpeak", on).apply()
+                if (on) { talkSpoken = talkLines().size; ensureTts() } else tts?.stop()
+                render()
+            }
+        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END; bottomMargin = dp(6) })
+        if (lines.isEmpty()) {
+            otherList.addView(text("Nothing yet. What characters say in the game shows up here, so you can read back anything you skipped past.", 13f, CompanionColors.SOFT))
+            return
+        }
+        if (talkSeen < 0 || talkSeen > lines.size) talkSeen = lines.size
+        var lastPlace: String? = null
+        lines.forEachIndexed { i, l ->
+            if (l.place.isNotEmpty() && l.place != lastPlace) {
+                lastPlace = l.place
+                otherList.addView(text(l.place, 11f, CompanionColors.SOFT, bold = true).apply { setPadding(dp(2), dp(8), 0, dp(4)) })
+            }
+            val fresh = i >= talkSeen
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), dp(8), dp(11), dp(9))
+                val fill = if (l.sys) Color.argb(200, 0x15, 0x2B, 0x26) else CompanionColors.CARD
+                background = TypeMarks.withMark(rounded(fill, 14, if (fresh) CompanionColors.TEAL else CompanionColors.LINE), null, 0, dp(14).toFloat())
+                setOnClickListener {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("FanDex", (l.who?.let { "$it: " } ?: "") + l.text))
+                    android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            l.who?.let { card.addView(text(it, 11f, CompanionColors.TEAL_LIGHT, bold = true).apply { setPadding(0, 0, 0, dp(2)) }) }
+            card.addView(text(l.text, 13f, if (l.sys) Color.rgb(0xB4, 0xE6, 0xD2) else CompanionColors.TEXT))
+            otherList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        otherList.addView(text("Scroll up for earlier · tap a line to copy it", 11f, CompanionColors.SOFT).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(6)) }, LinearLayout.LayoutParams(-1, -2))
+        talkSeen = lines.size
+        otherScroll.post { otherScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun ensureTts() {
+        if (tts == null) tts = android.speech.tts.TextToSpeech(context.applicationContext) { }
+    }
+
+    // Read the new lines aloud (when switched on).
+    private fun speakNew() {
+        if (!settings.getBoolean("talkSpeak", false)) return
+        val lines = talkLines()
+        if (talkSpoken < 0 || talkSpoken > lines.size) talkSpoken = lines.size - 1
+        ensureTts()
+        for (l in lines.drop(talkSpoken)) tts?.speak((l.who?.let { "$it says: " } ?: "") + l.text, android.speech.tts.TextToSpeech.QUEUE_ADD, null, null)
+        talkSpoken = lines.size
+    }
+
+    // ---- More: every feature, and the bar's six ----
+    private fun buildMore() {
+        val bar = pinned()
+        otherList.addView(text(if (editingBar) "Done" else "Edit bar", 12f, Color.WHITE, bold = true).apply {
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = TypeMarks.withMark(GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat(); setColor(Color.argb(200, 0x5A, 0x1C, 0x2A)); setStroke(dp(1), Color.rgb(0xE8, 0x46, 0x5F))
+            }, null, 0, dp(14).toFloat())
+            setOnClickListener { editingBar = !editingBar; buildTabs(); render() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END; bottomMargin = dp(8) })
+        var row: LinearLayout? = null
+        allTabs.forEachIndexed { i, id ->
+            if (i % 3 == 0) {
+                row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                otherList.addView(row, LinearLayout.LayoutParams(-1, dp(92)).apply { bottomMargin = dp(6) })
+            }
+            val on = id in bar
+            val coming = id in comingTabs
+            val t = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                background = TypeMarks.withMark(rounded(CompanionColors.CARD, 14, if (on) CompanionColors.TEAL else CompanionColors.LINE), null, 0, dp(14).toFloat())
+                alpha = if (coming) 0.6f else 1f
+                setOnClickListener {
+                    when {
+                        coming -> android.widget.Toast.makeText(context, "${tabNames[id]} is coming in a later version", android.widget.Toast.LENGTH_SHORT).show()
+                        editingBar && on && bar.size <= 1 -> {}
+                        editingBar && on -> { setPinned(bar - id); buildTabs(); render() }
+                        editingBar && bar.size >= 6 -> android.widget.Toast.makeText(context, "Your bar holds six. Take one off first.", android.widget.Toast.LENGTH_SHORT).show()
+                        editingBar -> { setPinned(bar + id); buildTabs(); render() }
+                        else -> showTab(id)
+                    }
+                }
+            }
+            val top = FrameLayout(context)
+            top.addView(ImageView(context).apply { setImageResource(tabIcons[id]!!); setColorFilter(Color.rgb(0xC8, 0xC2, 0xD4)) }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+            t.addView(top, LinearLayout.LayoutParams(-1, dp(32)))
+            t.addView(text(tabNames[id] ?: id, 12f, CompanionColors.TEXT, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+            t.addView(text(when { coming -> "coming"; on -> "★ on your bar"; editingBar -> "tap to add"; else -> "" }, 9f, if (on) CompanionColors.TEAL_LIGHT else CompanionColors.SOFT).apply { gravity = Gravity.CENTER })
+            row!!.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        }
+        // Fill the last row so tiles keep their size
+        val left = (3 - allTabs.size % 3) % 3
+        repeat(left) { row!!.addView(View(context), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
+    }
 
     // ---- Touch battle: Moves | Info ----
     private var battleView = "moves"
@@ -558,7 +724,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         // Bag, Pokémon and Run in one bar, pinned under the list so it's always in view
         val bar = battleBar.apply {
             removeAllViews()
-            background = rounded(CompanionColors.BAR, 12, CompanionColors.LINE)
+            background = TypeMarks.withMark(rounded(CompanionColors.BAR, 12, CompanionColors.LINE), null, 0, dp(12).toFloat())
             setPadding(dp(3), dp(3), dp(3), dp(3))
         }
         for ((act, label, icon) in listOf(Triple("bag", "Bag", R.drawable.tab_bag), Triple("party", "Pokémon", R.drawable.tab_party), Triple("run", "Run", R.drawable.act_run))) {
@@ -764,7 +930,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val home = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         fun tile(title: String?, color: Int, go: String, fill: (LinearLayout) -> Unit) = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(color, 14, CompanionColors.LINE)
+            background = TypeMarks.withMark(rounded(color, 14, CompanionColors.LINE), null, 0, dp(14).toFloat())
             setPadding(dp(9), dp(7), dp(9), dp(7))
             if (title != null) addView(text(title.uppercase(), 10f, CompanionColors.SOFT, bold = true).apply { letterSpacing = 0.1f; setPadding(0, 0, 0, dp(3)) })
             fill(this)
