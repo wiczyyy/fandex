@@ -658,7 +658,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // errorlog.txt in their save folder, while the engine log only shows the
     // title of the message box. Add the newest part of it to reports.
     private fun gameErrorLog(): String = runCatching {
-        val f = (listOf(game.dir) + GameFolders.writeDirs(Setup.savesDir(this, game)))
+        val f = (listOf(File(game.dir.toString())) + GameFolders.writeDirs(Setup.savesDir(this, game)))
             .map { File(it, "errorlog.txt") }.filter { it.isFile }.maxByOrNull { it.lastModified() } ?: return@runCatching ""
         val text = f.readText().takeLast(4000)
         "\n== The game's own error log (errorlog.txt, newest part) ==\n$text\n"
