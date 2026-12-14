@@ -207,6 +207,13 @@ var sync=function(){var d=cur()=="dark";b.setAttribute("aria-label",d?"Switch to
 b.onclick=function(){var n=cur()=="dark"?"light":"dark";document.documentElement.dataset.theme=n;try{localStorage.setItem("fandex-theme",n)}catch(e){}sync()};
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",sync);sync()})();
 </script>
-<!-- Cloudflare Web Analytics: counts visits, no cookies --><script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "f5b32a57f341434dad1433de0924091b"}'></script>
+<!-- Visit counting, no cookies (Cloudflare Web Analytics + FanDex bot).
+     Open playfandex.com/?me=1 once on your own devices so your visits aren't
+     counted; ?me=0 counts them again. -->
+<script>(()=>{try{const q=new URLSearchParams(location.search);if(q.has("me"))localStorage.setItem("fandex-me",q.get("me")==="0"?"":"1");if(localStorage.getItem("fandex-me"))return}catch(e){}
+const s=document.createElement("script");s.defer=true;s.src="https://static.cloudflareinsights.com/beacon.min.js";s.setAttribute("data-cf-beacon",'{"token": "f5b32a57f341434dad1433de0924091b"}');document.head.appendChild(s);
+try{const u=new URL("https://fandex-bot.novacandywicz.workers.dev/hit");let r="";try{r=document.referrer?new URL(document.referrer).hostname:""}catch(e){}
+u.searchParams.set("p",location.pathname);u.searchParams.set("g",new URLSearchParams(location.search).get("get")||"");u.searchParams.set("r",r);
+if(!(navigator.sendBeacon&&navigator.sendBeacon(u.href)))fetch(u.href,{method:"POST",mode:"no-cors",keepalive:true}).catch(()=>{})}catch(e){}})()</script>
 </body>
 </html>

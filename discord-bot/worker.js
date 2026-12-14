@@ -190,6 +190,29 @@ async function counts(env) {
   return out;
 }
 
+// ---------- visit counting (states, cities, games played) ----------
+// The website sends one tiny message per page view. Only rough place (from
+// Cloudflare, never the address), page, game, where they came from and the
+// kind of device is kept. Counts are read back by tools/stats/collect.mjs.
+
+function hit(request, env) {
+  if (!env.HITS) return;
+  const ua = request.headers.get("User-Agent") || "";
+  if (/bot|crawl|spider|preview|headless/i.test(ua)) return;
+  const u = new URL(request.url);
+  const cf = request.cf || {};
+  const cut = (v, n) => String(v || "").slice(0, n);
+  const device = /iPad|Tablet/i.test(ua) ? "tablet" : /Mobi|Android|iPhone/i.test(ua) ? "mobile" : "desktop";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Other";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad|iOS/.test(ua) ? "iPhone/iPad" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "Other";
+  env.HITS.writeDataPoint({
+    blobs: [cut(u.searchParams.get("p"), 60), cut(u.searchParams.get("g"), 60), cut(u.searchParams.get("r"), 80),
+      cut(cf.country, 4), cut(cf.region, 60), cut(cf.city, 60), device, browser, os],
+    doubles: [1],
+    indexes: [cut(u.searchParams.get("p"), 32) || "/"],
+  });
+}
+
 // ---------- entry points ----------
 
 export default {
@@ -203,6 +226,10 @@ export default {
       }
     }
     if (request.method === "GET" && url.pathname === "/stats") return json(await counts(env));
+    if (url.pathname === "/hit") {
+      try { hit(request, env); } catch (e) { /* never break the website */ }
+      return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*" } });
+    }
     if (request.method !== "POST") return new Response("FanDex bot is running.");
 
     const body = await request.text();

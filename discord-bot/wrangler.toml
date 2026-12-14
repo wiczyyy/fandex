@@ -17,3 +17,8 @@ REPO = "wiczyyy/fandex"
 # Once a day at 7:17 pm New York time (00:17 UTC): post app updates.
 [triggers]
 crons = ["17 0 * * *"]
+
+# Website visit counts by state, city and game (see /hit in worker.js).
+[[analytics_engine_datasets]]
+binding = "HITS"
+dataset = "fandex_hits"
