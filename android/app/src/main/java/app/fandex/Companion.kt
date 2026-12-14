@@ -1128,7 +1128,7 @@ class RegionView(ctx: Context) : View(ctx) {
     private var tx = 0f; private var ty = 0f
     private var cx = -1f; private var cy = -1f
     private var square = 16f
-    private var zoomed = true
+    private var zoomed = false
     var interactive = true
     val ready get() = pic != null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1141,18 +1141,39 @@ class RegionView(ctx: Context) : View(ctx) {
         // No spot known yet: the whole map, no marker.
         noMark = region.optBoolean("nomark")
         if (noMark) zoomed = false
-        tx = region.optDouble("x").toFloat(); ty = region.optDouble("y").toFloat()
+        val nx = region.optDouble("x").toFloat(); val ny = region.optDouble("y").toFloat()
+        // A new spot: follow the marker again (forget any dragging).
+        if (kotlin.math.abs(nx - tx) > 0.01f || kotlin.math.abs(ny - ty) > 0.01f) { panX = 0f; panY = 0f }
+        tx = nx; ty = ny
         if (cx < 0 || kotlin.math.abs(cx - tx) > 6 || kotlin.math.abs(cy - ty) > 6) { cx = tx; cy = ty }
         invalidate()
     }
 
     private var noMark = false
-    fun copyFrom(o: RegionView) { pic = o.pic; square = o.square; tx = o.tx; ty = o.ty; cx = o.tx; cy = o.ty; noMark = o.noMark; zoomed = !o.noMark }
+    fun copyFrom(o: RegionView) { pic = o.pic; square = o.square; tx = o.tx; ty = o.ty; cx = o.tx; cy = o.ty; noMark = o.noMark; zoomed = false }
+
+    // Dragging moves the map around (it fills the width, so a tall map runs
+    // past the top and bottom).
+    private var panX = 0f; private var panY = 0f
+    private var downX = 0f; private var downY = 0f; private var startPanX = 0f; private var startPanY = 0f
+    private var dragged = false
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!interactive) return false
-        if (e.action == MotionEvent.ACTION_UP) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x; downY = e.y; startPanX = panX; startPanY = panY; dragged = false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragged && kotlin.math.hypot(e.x - downX, e.y - downY) > 10 * d) dragged = true
+                if (dragged) { panX = startPanX + (e.x - downX); panY = startPanY + (e.y - downY); invalidate() }
+                return true
+            }
+        }
+        if (e.action == MotionEvent.ACTION_UP && !dragged) {
             // A tap on a town, route or other place shows its name; anywhere else zooms.
             val sq = square * lastScale
             val gx = kotlin.math.floor((e.x - lastOx) / sq).toInt(); val gy = kotlin.math.floor((e.y - lastOy) / sq).toInt()
@@ -1178,14 +1199,19 @@ class RegionView(ctx: Context) : View(ctx) {
         // Glide toward the latest spot
         cx += (tx - cx) * 0.18f; cy += (ty - cy) * 0.18f
         if (kotlin.math.abs(tx - cx) > 0.01f || kotlin.math.abs(ty - cy) > 0.01f) postInvalidateOnAnimation()
-        val fit = minOf(width.toFloat() / b.width, height.toFloat() / b.height)
+        // Fill the width (side to side); a tall map runs past the top and
+        // bottom and centres on the marker. Double-tap zooms in further.
+        val fit = width.toFloat() / b.width
         val scale = if (zoomed) fit * 2.2f else fit
         val px = (cx + 0.5f) * square * scale; val py = (cy + 0.5f) * square * scale
         val iw = b.width * scale; val ih = b.height * scale
-        var ox = if (zoomed) (width / 2f - px).coerceIn(minOf(0f, width - iw), 0f) else (width - iw) / 2f
-        var oy = if (zoomed) (height / 2f - py).coerceIn(minOf(0f, height - ih), 0f) else (height - ih) / 2f
+        val fx = if (noMark) iw / 2f else px; val fy = if (noMark) ih / 2f else py
+        var ox = (width / 2f - fx + panX).coerceIn(minOf(0f, width - iw), 0f)
+        var oy = (height / 2f - fy + panY).coerceIn(minOf(0f, height - ih), 0f)
         if (iw < width) ox = (width - iw) / 2f
         if (ih < height) oy = (height - ih) / 2f
+        // Keep the drag within the map's edges.
+        panX = ox - (width / 2f - fx); panY = oy - (height / 2f - fy)
         c.save()
         c.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         paint.isFilterBitmap = false
