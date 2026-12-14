@@ -201,15 +201,36 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             if (runCatching { com.swordfish.libretrodroid.LibretroDroid.takeShutdownRequest() }.getOrDefault(false)) {
                 android.util.Log.i("FanDex", "The game quit; closing it")
                 val err = gameError()
+                if (retryOldRuby(err)) return
                 if (err != null) {
                     Reporter.ask(this@GameActivity, game.title, "${game.title} ran into an error and closed:\n$err",
                         CrashReport.menuReport(this@GameActivity, game.title, scriptsNote()), trigger = "error") { finish() }
                 } else finish()
                 return
             }
+            // The engine stops on a syntax error without asking to close:
+            // look for one in the first minute.
+            if (System.currentTimeMillis() - watchStart < 60_000 && retryOldRuby(gameError())) return
             checkStuck()
             window.decorView.postDelayed(this, 500)
         }
+    }
+
+    private val watchStart = System.currentTimeMillis()
+
+    // Old games (Ruby 1.8 era, like GS Vitro) use syntax today's Ruby refuses
+    // ("when 0:"). The engine can translate it: switch that on for this game
+    // and start it again, once.
+    private fun retryOldRuby(err: String?): Boolean {
+        val oldKey = "oldRuby.${game.id}"
+        if (err == null || "SyntaxError" !in err || prefs.getBoolean(oldKey, false)) return false
+        // Only this run's log (not one left from the last game).
+        if (File(filesDir, "engine-log.txt").lastModified() < watchStart) return false
+        android.util.Log.i("FanDex", "Old Ruby syntax: restarting with the engine's compatibility mode")
+        prefs.edit().putBoolean(oldKey, true).commit()
+        Toast.makeText(this, "Older game: starting it again in compatibility mode", Toast.LENGTH_LONG).show()
+        recreateGame()
+        return true
     }
 
     // The game's own error message, if it stopped because of one.
@@ -273,6 +294,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 // Performance mode used to turn the driver workaround off too, but on some
                 // screens (AYN Thor) that leaves old text behind in menus.
                 Variable("mkxp-z_subImageFix", "default"),
+                // Games that need it get the engine's old-Ruby syntax translation.
+                Variable("mkxp-z_syntaxTransform", if (prefs.getBoolean("oldRuby.${game.id}", false)) "2" else "inherit"),
             ),
             glesVersion = if (am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000) SessionConfig.GlesVersion.GLES_3 else SessionConfig.GlesVersion.GLES_2,
             refreshRate = refresh,
