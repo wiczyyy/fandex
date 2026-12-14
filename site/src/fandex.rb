@@ -227,8 +227,24 @@ module Graphics
       end
       fd_t1 = Time.now.to_f
       r = fandex_original_update(*args)
+      # The engine's own drawing (a new map's tiles are put together here).
+      fd_dt = Time.now.to_f - fd_t1
+      FanDex::Prof.add("screen drawing", fd_dt) if fd_dt > 0.05 && defined?(FanDex::Prof)
       FanDex.time_frame(fd_t0, fd_t1)
       r
+    end
+
+    # Fades between maps wait inside the engine; name them in slow-frame notes.
+    if method_defined?(:transition)
+      alias_method :fandex_original_transition, :transition
+      def transition(*a, &b)
+        t = Time.now.to_f
+        begin
+          fandex_original_transition(*a, &b)
+        ensure
+          FanDex::Prof.add("screen fade", Time.now.to_f - t) if defined?(FanDex::Prof)
+        end
+      end
     end
   end
 end
