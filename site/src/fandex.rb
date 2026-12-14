@@ -3271,6 +3271,7 @@ module FanDex
           path = plain if t { FanDex::Paths.fix("#{plain}.png") }.then { |f| f && t { File.file?(f) } }
         end
         path ||= t { pbCheckPokemonIconFiles([sp, false, false, 0, false], false) }
+        path ||= code_icon(sp)
         if (@wild_icon_logs = (@wild_icon_logs || 0) + 1) <= 3
           FanDex.log("Wild picture for #{sp.inspect}: #{path.inspect}")
         end
@@ -3280,7 +3281,24 @@ module FanDex
       end
 
       def icon(pk, egg)
-        icon_for(t { ::GameData::Species.icon_filename_from_pokemon(pk) } || t { pbPokemonIconFile(pk) })
+        icon_for(t { ::GameData::Species.icon_filename_from_pokemon(pk) } || t { pbPokemonIconFile(pk) } ||
+                 code_icon(t { pk.species }, pk, egg))
+      end
+
+      # Reborn-team games keep species as codes (:TORCHIC) and their icons as
+      # Graphics/Icons/torchic.png (torchicf, torchic_1, torchicegg...); their
+      # own icon lookup only knows numbers, so it finds nothing for us.
+      def code_icon(sp, pk = nil, egg = false)
+        return nil unless sp.is_a?(Symbol)
+        base = "Graphics/Icons/#{sp.to_s.downcase}"
+        form = (t { pk.form } || 0).to_i
+        female = pk && (t { pk.isFemale? } || t { pk.female? })
+        names = []
+        names << "#{base}_#{form}" if form > 0
+        names << "#{base}f" if female
+        names << base
+        names = names.map { |n| "#{n}egg" } + names if egg
+        names.find { |n| t { f = FanDex::Paths.fix("#{n}.png"); f && File.file?(f) } } || names.last
       end
 
       # Looked up once per picture: checking files costs the game time.
