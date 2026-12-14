@@ -595,7 +595,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     // Upright with the on-screen buttons shown, the quick buttons live in the
     // middle of the button panel; the floating bar comes back otherwise.
-    private fun toolsInPad() = padTools.isNotEmpty() && pad != null && upright()
+    // (While typing the button panel is hidden, so the bar must come back:
+    // it holds the keyboard button that closes the keyboard.)
+    private fun toolsInPad() = padTools.isNotEmpty() && pad != null && pad?.visibility == View.VISIBLE && keyboard == null && upright()
 
     private fun syncToolbar() {
         toolbar?.visibility = if (toolsInPad()) View.GONE else View.VISIBLE
