@@ -2044,6 +2044,29 @@ rescue StandardError, ScriptError => e
   FanDex.log("RubyGems stand-in failed: #{e.class}")
 end
 
+# Reborn's own engine adds System.file_exist? (it checks a file is there).
+# This engine doesn't have it, so Reborn stopped while building its Pokédex
+# cache and then showed a black screen. Answer it the same way the game's
+# other file checks are answered here (with the right upper/lower case).
+if defined?(::System)
+  begin
+    unless ::System.respond_to?(:file_exist?)
+      ::System.define_singleton_method(:file_exist?) do |path|
+        begin
+          p = path.to_s
+          p = FanDex::Paths.fix(p) if defined?(FanDex::Paths)
+          ::File.exist?(p)
+        rescue StandardError
+          false
+        end
+      end
+      FanDex.log("System.file_exist? added for this game")
+    end
+  rescue StandardError, ScriptError => e
+    FanDex.log("System.file_exist? stand-in failed: #{e.class}")
+  end
+end
+
 # Discord "Playing ..." status libraries are Windows/PC add-ons the engine
 # can't load (Reborn's Online/DiscordRichPresence stopped the game with
 # "dlopen not implemented - discord.so"). When an optional Discord script asks
