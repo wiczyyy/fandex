@@ -3039,7 +3039,36 @@ module FanDex
         end
         { "id" => id, "name" => map_name(id), "w" => $game_map.width, "h" => $game_map.height,
           "x" => $game_player.x, "y" => $game_player.y, "dir" => $game_player.direction,
-          "events" => events, "grid" => "map-#{id}.txt", "region" => region_state(id) }
+          "events" => events, "grid" => "map-#{id}.txt", "region" => region_anywhere(id) }
+      end
+
+      # The region map everywhere: a place the game doesn't put on its Town
+      # Map (inside a building, a cave floor) shows the spot of the map it
+      # belongs to in the game's map list (the town around the building), or
+      # else the last outdoor spot, like a real Town Map would.
+      def region_anywhere(id)
+        here = region_state(id)
+        if here
+          @last_region = here
+          return here
+        end
+        @region_parent ||= {}
+        pid = @region_parent.fetch(id) do
+          @infos ||= t { load_data("Data/MapInfos.rxdata") } || {}
+          found = nil
+          cur = id
+          6.times do
+            cur = t { @infos[cur].parent_id }.to_i
+            break if cur <= 0
+            if region_state(cur, false)
+              found = cur
+              break
+            end
+          end
+          @region_parent[id] = found
+        end
+        r = pid ? region_state(pid, false) : @last_region
+        r ? r.merge("inside" => true) : nil
       end
 
       def map_name(id)
@@ -3118,7 +3147,7 @@ module FanDex
 
       # The region's Town Map picture and where the player is on it, in map
       # squares (fractions while walking, so the marker can glide).
-      def region_state(id)
+      def region_state(id, follow = true)
         pos = t { ::GameData::MapMetadata.get(id).town_map_position } ||
               t { pbGetMetadata(id, ::MetadataMapPosition) } ||
               t { $cache.mapdata[id].MapPosition } # Reborn-team games
@@ -3128,7 +3157,7 @@ module FanDex
         y = pos[2].to_f
         size = t { ::GameData::MapMetadata.get(id).town_map_size } || t { pbGetMetadata(id, ::MetadataMapSize) } ||
                t { $cache.mapdata[id].MapSize }
-        if size.is_a?(Array) && size[0].to_i > 0
+        if follow && size.is_a?(Array) && size[0].to_i > 0
           sw = size[0].to_i
           sh = (size[1].to_s.length.to_f / sw).ceil
           x += $game_player.x.to_f * sw / [$game_map.width, 1].max if sw > 1

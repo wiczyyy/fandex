@@ -105,6 +105,18 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private var lastParty = ""
     private var state: JSONObject? = null
     private var tab = "home"
+    // The region map shows everywhere; this switches the Map tab (and Home's
+    // small map) to the squares of the room or area you're in, and back.
+    private var showRoom = false
+    private val roomSwitch by lazy {
+        TextView(context).apply {
+            textSize = 12f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+            setTextColor(CompanionColors.TEXT)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.argb(200, 20, 18, 26)); setStroke(dp(1), CompanionColors.LINE) }
+            setOnClickListener { showRoom = !showRoom; render() }
+        }
+    }
     private var bagPocket = 0
     private val strip = TextView(ctx)
     private val stripRight = TextView(ctx)
@@ -169,6 +181,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val body = FrameLayout(context)
         body.addView(mapView, LayoutParams(-1, -1))
         body.addView(regionView, LayoutParams(-1, -1))
+        body.addView(roomSwitch, LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(6), 0) })
         body.addView(partyScroll, LayoutParams(-1, -1))
         body.addView(otherScroll, LayoutParams(-1, -1))
         body.addView(empty, LayoutParams(-1, -1))
@@ -324,9 +337,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val s = state
         empty.visibility = if (s == null) View.VISIBLE else View.GONE
         // The region's own Town Map when the game has one; the drawn map otherwise.
-        val hasRegion = regionView.ready
+        val hasRegion = regionView.ready && !showRoom
         mapView.visibility = if (s != null && tab == "map" && !hasRegion) View.VISIBLE else View.GONE
         regionView.visibility = if (s != null && tab == "map" && hasRegion) View.VISIBLE else View.GONE
+        roomSwitch.visibility = if (s != null && tab == "map" && regionView.ready) View.VISIBLE else View.GONE
+        roomSwitch.text = if (showRoom) "Region map" else "This area"
+        roomSwitch.bringToFront()
         partyScroll.visibility = if (s != null && tab == "party") View.VISIBLE else View.GONE
         otherScroll.visibility = if (s != null && tab in listOf("home", "battle", "wild", "bag", "dex")) View.VISIBLE else View.GONE
         val battleMoves = s != null && tab == "battle" && s.optJSONObject("battle") != null && battleView == "moves"
@@ -359,7 +375,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         if (tab == "map") {
             place.text = map?.optString("name")?.ifEmpty { null } ?: "Unknown place"
             val rn = map?.optJSONObject("region")?.optString("name")?.takeIf { it.isNotEmpty() && it != "null" }
-            sub.text = if (map == null) "" else if (regionView.ready) listOfNotNull(rn, "tap a place · double-tap to zoom").joinToString(" · ") else "X ${map.optInt("x")} · Y ${map.optInt("y")} · tap the map to zoom"
+            sub.text = if (map == null) "" else if (regionView.ready && !showRoom) listOfNotNull(rn, "tap a place · double-tap to zoom").joinToString(" · ") else "X ${map.optInt("x")} · Y ${map.optInt("y")} · tap the map to zoom"
         } else {
             val party = s.optJSONArray("party") ?: JSONArray()
             place.text = trainer?.optString("name")?.ifEmpty { null }?.let { "$it's party" } ?: "Party"
@@ -418,7 +434,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun renderOther(s: JSONObject) {
         loadTypes()
         val data = when (tab) {
-            "home" -> listOf(s.optJSONArray("party"), s.optJSONObject("map")?.optString("name"), s.optJSONObject("dex"), s.optJSONArray("wild")).joinToString("|")
+            "home" -> listOf(s.optJSONArray("party"), s.optJSONObject("map")?.optString("name"), s.optJSONObject("dex"), s.optJSONArray("wild"), showRoom, regionView.ready).joinToString("|")
             "battle" -> s.optJSONObject("battle")?.toString() ?: ""
             "wild" -> (s.optJSONArray("wild")?.toString() ?: "") + s.optJSONObject("map")?.optString("name")
             "bag" -> s.optJSONArray("bag")?.toString() ?: ""
@@ -776,7 +792,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         home.addView(strip, LinearLayout.LayoutParams(-1, -2))
         // The map, as big as the space allows
         val mapTile = tile(null, Color.rgb(0x1D, 0x3A, 0x5C), "map") { t ->
-            val mini: View = if (regionView.ready) RegionView(context).apply { interactive = false; copyFrom(regionView) }
+            val mini: View = if (regionView.ready && !showRoom) RegionView(context).apply { interactive = false; copyFrom(regionView) }
                 else MapView(context).apply { interactive = false; set(s.optJSONObject("map"), grid) }
             t.addView(mini, LinearLayout.LayoutParams(-1, 0, 1f))
         }
