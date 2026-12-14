@@ -1641,6 +1641,13 @@ module FanDex
               t = Time.now
               begin
                 send(:"fandex_prof_#{m}", *a, **k, &b)
+              rescue ::Errno::ENOENT
+                # The very top folder ("/" or "//") can't be listed in the
+                # app. Games that look around their save folder for other
+                # games' saves (Rejuvenation's New Game+) then crash; there's
+                # nothing there to find, so answer with an empty folder.
+                raise unless m != "glob" && a[0].to_s.squeeze("/").sub(%r{/\z}, "").empty?
+                m == "each_child" && b ? nil : []
               ensure
                 FanDex::Prof.add("folder listing", Time.now - t)
               end
