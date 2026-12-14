@@ -2053,9 +2053,12 @@ if defined?(::System)
     unless ::System.respond_to?(:file_exist?)
       ::System.define_singleton_method(:file_exist?) do |path|
         begin
-          p = path.to_s
-          p = FanDex::Paths.fix(p) if defined?(FanDex::Paths)
-          ::File.exist?(p)
+          # Like Reborn's engine, also look in the "patch" folder its
+          # updates go to.
+          [path.to_s, "patch/#{path}"].any? do |p|
+            p = FanDex::Paths.fix(p) if defined?(FanDex::Paths)
+            ::File.exist?(p)
+          end
         rescue StandardError
           false
         end
@@ -2064,6 +2067,16 @@ if defined?(::System)
     end
   rescue StandardError, ScriptError => e
     FanDex.log("System.file_exist? stand-in failed: #{e.class}")
+  end
+end
+
+# Reborn's own engine has TilemapUtils.updateAutoTiles, which it calls every
+# frame on the map to move animated tiles like water. This engine's map
+# drawing animates them by itself, so here it does nothing. Without it Reborn
+# showed a black screen once a new game started.
+unless defined?(::TilemapUtils)
+  module ::TilemapUtils
+    def self.updateAutoTiles(*) nil end
   end
 end
 
