@@ -393,7 +393,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val battleMoves = s != null && tab == "battle" && s.optJSONObject("battle") != null && battleView == "moves"
         battleBar.visibility = if (battleMoves) View.VISIBLE else View.GONE
         // In a battle the screen title isn't needed: more room for the moves.
-        headBox.visibility = if (s != null && (tab == "home" || tab == "battle" && s.optJSONObject("battle") != null)) View.GONE else View.VISIBLE
+        headBox.visibility = if (s != null && (tab == "home" || tab == "party" && open >= 0 || tab == "battle" && s.optJSONObject("battle") != null)) View.GONE else View.VISIBLE
         if (s == null) { place.text = ""; sub.text = ""; return }
         val tr = s.optJSONObject("trainer")
         strip.text = s.optJSONObject("map")?.optString("name")?.ifEmpty { null } ?: "FanDex"
@@ -1080,6 +1080,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun buildParty(party: JSONArray) {
         partyList.removeAllViews()
         if (open >= party.length()) open = -1
+        // One Pokémon open: drop the "party" heading so its whole card fits.
+        if (tab == "party") headBox.visibility = if (open >= 0) View.GONE else View.VISIBLE
         if (party.length() == 0) { partyList.addView(text("No Pokémon in the party yet.", 13f, CompanionColors.SOFT)); return }
         if (open >= 0) {
             partyList.addView(text("‹  All of the party", 12f, CompanionColors.TEAL_LIGHT, bold = true).apply {
