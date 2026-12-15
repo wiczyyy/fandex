@@ -306,6 +306,37 @@ module FanDex
     nil
   end
 
+  def self.heartbeat
+    @heartbeat || Time.now.to_f
+  end
+
+  # Loop finder for freezes: the engine's Ruby can't run a second thread, so
+  # for the first 20 seconds of the first battle (where games have frozen,
+  # #77) every few thousand script lines check whether a frame was drawn in
+  # the last 5 seconds. If not, the lines the game is stuck in are logged.
+  def self.watch_loop
+    return if @loop_watched || PLATFORM != "android" || !defined?(::TracePoint)
+    @loop_watched = true
+    started = Time.now.to_f
+    n = 0
+    tp = nil
+    tp = ::TracePoint.new(:line) do |e|
+      n += 1
+      next unless n % 4000 == 0
+      now = Time.now.to_f
+      if now - heartbeat > 5
+        where = (caller(0) || []).reject { |l| l.include?("fandex") || l.include?("FanDex") }[0, 12]
+        log("Frozen: endless loop with no frame for #{(now - heartbeat).round} s, at #{e.path}:#{e.lineno} < #{where.join(' < ')[0, 1200]}")
+        tp.disable
+      elsif now - started > 20
+        tp.disable
+      end
+    end
+    tp.enable
+  rescue StandardError, NotImplementedError
+    nil
+  end
+
   def self.time_frame(t0, t1)
     # Real time: the engine's own clock only counts frames, so it can't see
     # a frame that took long.
@@ -3719,6 +3750,7 @@ module FanDex
             alias_method :fandex_companion_start, :pbStartBattle
             def pbStartBattle(*a, &b)
               FanDex::Companion.battle = self
+              FanDex.watch_loop
               fandex_companion_start(*a, &b)
             ensure
               FanDex::Companion.battle = nil
