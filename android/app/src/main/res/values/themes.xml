@@ -38,7 +38,7 @@
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">#FFFFFF</item>
     </style>
-    <style name="FanDexDialogMain" parent="@android:style/Widget.Material.Button.ButtonBar.AlertDialog">
+    <style name="FanDexDialogMain" parent="@android:style/Widget.Material.Button.Borderless">
         <item name="android:background">@drawable/dialog_btn_main</item>
         <item name="android:textColor">#FFFFFF</item>
         <item name="android:textAllCaps">false</item>
