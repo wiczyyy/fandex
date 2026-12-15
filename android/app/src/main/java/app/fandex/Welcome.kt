@@ -74,7 +74,7 @@ object Welcome {
             val steps = listOf(
                 "Find a game" to "Open Browse. Every game shows where to download it from its maker, and whether it's tested in FanDex.",
                 "Add it" to "Back in My games, tap the red folder (a game folder) or the zip button (.zip, .rar or .7z). Downloads are picked up automatically.",
-                "Play" to "Tap Play. The companion shows your party, map and what characters said. The ☰ button opens the menu: button look, reports and more."
+                "Play" to "Tap Play. The companion shows your party, map and what characters said. The ☰ button opens the menu: button look, reports and more. Your saves are backed up each time you play (game options › Save backups)."
             )
             steps.forEachIndexed { i, (h, t) ->
                 val row = LinearLayout(act).apply {

@@ -109,7 +109,7 @@ object SaveTransfer {
 
     // ---- Screens ----
 
-    private class Kit(val act: Activity) {
+    class Kit(val act: Activity) {
         val d = act.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         fun round(fill: Int, r: Int, stroke: Int? = null) = GradientDrawable().apply {
@@ -255,4 +255,79 @@ object SaveTransfer {
         })
         k.show()
     }
+}
+
+// The "Save backups" screen: the last few copies FanDex made of a game's
+// saves, each with Put back. The save from right now is copied first.
+object SaveBackupScreen {
+    private fun label(name: String): String {
+        val fmt = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+        val d = runCatching { fmt.parse(name) }.getOrNull() ?: return name
+        val time = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(d)
+        val cal = java.util.Calendar.getInstance()
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+        val today = day.format(cal.time)
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        val yesterday = day.format(cal.time)
+        return when (day.format(d)) {
+            today -> "Today, $time"
+            yesterday -> "Yesterday, $time"
+            else -> java.text.SimpleDateFormat("EEE MMM d", java.util.Locale.US).format(d) + ", $time"
+        }
+    }
+
+    fun show(act: Activity, game: Game) {
+        SaveBackup.run(act, game) // so the newest copy is the save right now
+        val k = SaveTransfer.Kit(act)
+        fun list() {
+            k.card.removeAllViews()
+            k.card.addView(k.title("Save backups"))
+            k.card.addView(k.body("${game.title} · copied each time you play").apply { setPadding(0, k.dp(4), 0, k.dp(14)) })
+            val all = SaveBackup.list(act, game)
+            if (all.isEmpty()) k.card.addView(k.body("No copies yet. FanDex makes one each time you open the game, once it has a save."))
+            all.forEachIndexed { i, b ->
+                val row = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    background = k.round(Color.rgb(0x1D, 0x1A, 0x24), 14, Color.argb(26, 255, 255, 255))
+                    setPadding(k.dp(14), k.dp(10), k.dp(10), k.dp(10))
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = k.dp(8) }
+                }
+                val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+                words.addView(TextView(act).apply { text = label(b.name); textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+                if (i == 0) words.addView(TextView(act).apply { text = "This is your save right now"; textSize = 12.5f; setTextColor(k.teal) })
+                row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+                if (i > 0) row.addView(k.button("Put back", false) { confirm(b) }.apply {
+                    textSize = 13f; setPadding(k.dp(16), k.dp(8), k.dp(16), k.dp(8))
+                })
+                k.card.addView(row)
+            }
+            k.card.addView(k.body("FanDex keeps the last 5 copies.", 12.5f, true).apply { setPadding(0, k.dp(8), 0, 0) })
+            k.card.addView(TextView(act).apply {
+                text = "Close"; textSize = 13f; setTextColor(k.soft); gravity = Gravity.CENTER; setPadding(0, k.dp(12), 0, k.dp(4))
+                setOnClickListener { k.dialog.dismiss() }
+            })
+        }
+        confirmRef = { b ->
+            k.card.removeAllViews()
+            k.card.addView(k.title("Put back this save?"))
+            k.card.addView(k.body("${game.title} · from ${label(b.name)}").apply { setPadding(0, k.dp(4), 0, k.dp(14)) })
+            k.card.addView(k.body("Your game goes back to how it was then. Your save from right now is copied first, so you can switch back any time.", 14.5f).apply { setTextColor(Color.rgb(0xE8, 0xE4, 0xEF)) })
+            k.card.addView(k.gap(18))
+            val done = k.body("", 14f, true).apply { visibility = View.GONE; setPadding(0, k.dp(14), 0, 0) }
+            k.card.addView(k.button("Put back", true) {
+                val ok = SaveBackup.restore(act, game, b)
+                done.visibility = View.VISIBLE
+                if (ok) { done.setTextColor(k.teal); done.text = "✓ Your older save is back — tap Play to carry on" }
+                else { done.setTextColor(Color.rgb(0xE0, 0x6A, 0x7A)); done.text = "Couldn't put it back. Nothing was changed." }
+            })
+            k.card.addView(k.gap(10))
+            k.card.addView(k.button("Back to the list", false) { list() })
+            k.card.addView(done)
+        }
+        list()
+        k.show()
+    }
+
+    private var confirmRef: ((java.io.File) -> Unit)? = null
+    private fun confirm(b: java.io.File) { confirmRef?.invoke(b) }
 }
