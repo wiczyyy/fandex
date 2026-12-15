@@ -2459,6 +2459,12 @@ module FanDex
 
   def self.windows_key_numbers?
     return @vk_game unless @vk_game.nil?
+    r = windows_key_numbers_now?
+    log("Keyboard: Windows key numbers #{r ? "on" : "off"} (KEY_RETURN #{(::Input::KEY_RETURN rescue "none").inspect})") unless @vk_game.nil?
+    r
+  end
+
+  def self.windows_key_numbers_now?
     return (@vk_game = true) if defined?(::Rejuv)
     # The Reborn team's scripts name Enter as Input::KEY_RETURN = 0x0D (the
     # Windows number); that alone marks one of their games.

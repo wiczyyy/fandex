@@ -594,9 +594,40 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         otherScroll.post { otherScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
+    // Lines that arrive while the voice is still starting are spoken once it's ready.
+    private var ttsReady = false
+    private val ttsWaiting = mutableListOf<Pair<String, String>>()
+    private fun say(text: String, id: String) {
+        if (ttsReady) tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_ADD, null, id) else ttsWaiting += text to id
+    }
+
     private fun ensureTts() {
         if (tts != null) return
-        tts = android.speech.tts.TextToSpeech(context.applicationContext) { }.apply {
+        tts = android.speech.tts.TextToSpeech(context.applicationContext) { status ->
+            ui.post {
+                val engine = tts
+                val ok = status == android.speech.tts.TextToSpeech.SUCCESS && engine != null && engine.engines.isNotEmpty()
+                if (!ok) {
+                    // Some handhelds ship without a voice: say so once, and
+                    // open the place to get one.
+                    runCatching { engine?.shutdown() }
+                    tts = null; ttsReady = false; ttsWaiting.clear()
+                    settings.edit().putBoolean("talkSpeak", false).apply()
+                    android.widget.Toast.makeText(context, "This device has no text-to-speech voice. Install \"Speech Services by Google\", then turn Read aloud on again.", android.widget.Toast.LENGTH_LONG).show()
+                    runCatching {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("market://details?id=com.google.android.tts")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure {
+                        runCatching { context.startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                    otherKey = ""; render()
+                    return@post
+                }
+                ttsReady = true
+                for ((t, id) in ttsWaiting) engine.speak(t, android.speech.tts.TextToSpeech.QUEUE_ADD, null, id)
+                ttsWaiting.clear()
+            }
+        }.apply {
             setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(id: String?) { ui.post { duck?.invoke(true) } }
                 override fun onDone(id: String?) { ui.postDelayed({ if (tts?.isSpeaking != true) duck?.invoke(false) }, 250) }
@@ -612,7 +643,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val lines = talkLines()
         if (talkSpoken < 0 || talkSpoken > lines.size) talkSpoken = lines.size - 1
         ensureTts()
-        for ((k, l) in lines.drop(talkSpoken).withIndex()) tts?.speak((l.who?.let { "$it says: " } ?: "") + l.text, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "talk-$talkSpoken-$k")
+        for ((k, l) in lines.drop(talkSpoken).withIndex()) say((l.who?.let { "$it says: " } ?: "") + l.text, "talk-$talkSpoken-$k")
         talkSpoken = lines.size
     }
 
