@@ -609,7 +609,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         tts = android.speech.tts.TextToSpeech(context.applicationContext, { status ->
             ui.post {
                 val engine = tts
-                val ok = status == android.speech.tts.TextToSpeech.SUCCESS && engine != null && engine.engines.isNotEmpty()
+                val ok = status == android.speech.tts.TextToSpeech.SUCCESS && engine != null
                 if (!ok) {
                     // Some handhelds ship without a voice: say so once, and
                     // open the place to get one.
