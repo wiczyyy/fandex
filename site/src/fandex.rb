@@ -3607,7 +3607,7 @@ module FanDex
         list.each_with_index { |x, i| target ||= x if i.odd? && x && !t { x.fainted? } && t { x.hp }.to_i > 0 }
         list.each_with_index do |x, i|
           next if x.nil? || t { x.fainted? } || t { x.hp }.to_i <= 0
-          types = (t { x.pbTypes(true) } || []).compact.map { |y| name_of("Type", y) }.compact.uniq
+          types = battler_types(x).map { |y| name_of("Type", y) }.compact.uniq
           info = { "name" => str(t { x.name }), "level" => t { x.level }, "hp" => t { x.hp }, "max" => t { x.totalhp },
                    "types" => types, "status" => status_name(t { x.status }) }
           if i.odd?
@@ -3624,7 +3624,7 @@ module FanDex
               next nil if id.nil? || id == 0
               cat = t { m.category }
               cat = %w[physical special status][cat] if cat.is_a?(Integer)
-              power = t { m.power } || t { m.baseDamage } || t { m.base_damage }
+              power = t { m.power } || t { m.baseDamage } || t { m.base_damage } || t { m.basedamage }
               { "name" => name_of("Move", id), "type" => name_of("Type", t { m.type }),
                 "power" => power, "cat" => cat.to_s.downcase, "pp" => t { m.pp }, "max" => t { m.total_pp } || t { m.totalpp },
                 "dmg" => (t { damage_range(x, target, t { m.type }, power, cat.to_s.downcase) } if target) }
@@ -3845,18 +3845,24 @@ module FanDex
         dfn = dfn.to_f * stage_mult(foe, phys ? :DEFENSE : :SPECIAL_DEFENSE, phys ? 2 : 5)
         lvl = t { user.level }.to_i
         base = ((((2 * lvl / 5 + 2) * power * a / dfn).floor / 50).floor + 2).to_f
-        stab = (t { user.pbHasType?(mtype) } ? 1.5 : 1.0)
+        stab = (t { user.pbHasType?(mtype) } || battler_types(user).include?(mtype)) ? 1.5 : 1.0
         mult = 1.0
         normal = defined?(::GameData::Type) ? :NORMAL : 0
         one = eff(normal, normal).to_f
         one = 1.0 if one <= 0
-        (t { foe.pbTypes(true) } || []).compact.uniq.each { |ty| mult *= eff(mtype, ty).to_f / one }
+        battler_types(foe).each { |ty| mult *= eff(mtype, ty).to_f / one }
         burn = phys && status_name(t { user.status }).to_s.include?("burn") ? 0.5 : 1.0
         hi = (base * stab * mult * burn).floor
         lo = (base * 0.85 * stab * mult * burn).floor
         hi = 1 if hi < 1 && mult > 0
         lo = 1 if lo < 1 && mult > 0
         [lo, hi]
+      end
+
+      # A battler's types: newer games have pbTypes, older ones type1/type2.
+      def battler_types(x)
+        list = t { x.pbTypes(true) } || t { x.pbTypes } || [t { x.type1 }, t { x.type2 }]
+        list.compact.uniq
       end
 
       def stage_mult(battler, sym, old_index)
