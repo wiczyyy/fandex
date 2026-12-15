@@ -603,7 +603,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
 
     private fun ensureTts() {
         if (tts != null) return
-        tts = android.speech.tts.TextToSpeech(context.applicationContext) { status ->
+        // A voice installed while FanDex is open may not be the device's
+        // default yet: use Google's by name when it's there.
+        val google = runCatching { context.packageManager.getPackageInfo("com.google.android.tts", 0); "com.google.android.tts" }.getOrNull()
+        tts = android.speech.tts.TextToSpeech(context.applicationContext, { status ->
             ui.post {
                 val engine = tts
                 val ok = status == android.speech.tts.TextToSpeech.SUCCESS && engine != null && engine.engines.isNotEmpty()
@@ -613,7 +616,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                     runCatching { engine?.shutdown() }
                     tts = null; ttsReady = false; ttsWaiting.clear()
                     settings.edit().putBoolean("talkSpeak", false).apply()
-                    android.widget.Toast.makeText(context, "This device has no text-to-speech voice. Install \"Speech Services by Google\", then turn Read aloud on again.", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(context, "This device has no text-to-speech voice. Install \"Speech Services by Google\", then come back and turn Read aloud on again. No need to restart.", android.widget.Toast.LENGTH_LONG).show()
                     runCatching {
                         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                             android.net.Uri.parse("market://details?id=com.google.android.tts")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -627,7 +630,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 for ((t, id) in ttsWaiting) engine.speak(t, android.speech.tts.TextToSpeech.QUEUE_ADD, null, id)
                 ttsWaiting.clear()
             }
-        }.apply {
+        }, google).apply {
             setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(id: String?) { ui.post { duck?.invoke(true) } }
                 override fun onDone(id: String?) { ui.postDelayed({ if (tts?.isSpeaking != true) duck?.invoke(false) }, 250) }
