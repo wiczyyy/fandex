@@ -263,7 +263,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val now = System.currentTimeMillis()
         val f = runCatching { com.swordfish.libretrodroid.LibretroDroid.frameCount() }.getOrDefault(-1L)
         // Menus and other windows pause the game on purpose, so they don't count.
-        if (f != stuckFrames || !hasWindowFocus() || f <= 0) { stuckFrames = f; stuckSince = now; stuckHinted = false; return }
+        if (f != stuckFrames || !hasWindowFocus() || f <= 0) {
+            if (f != stuckFrames && stuckMarked) { stuckMarked = false; CrashReport.clearStuck(this) }
+            stuckFrames = f; stuckSince = now; stuckHinted = false; return
+        }
         // A short note first: many games pause while loading a map or a save.
         if (!stuckHinted && now - stuckSince >= 15_000L) {
             stuckHinted = true
@@ -271,6 +274,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
         if (now - stuckSince < stuckLimit) return
         stuckAsked = true
+        stuckMarked = true
+        CrashReport.markStuck(this, game.title)
         android.util.Log.w("FanDex", "The game drew nothing for ${(now - stuckSince) / 1000} s")
         AlertDialog.Builder(this)
             .setTitle("${game.title} isn't responding")
@@ -281,9 +286,17 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     stuckLimit += 90_000L; stuckSince = System.currentTimeMillis(); stuckAsked = false
                 }
             }
-            .setNegativeButton("Quit") { _, _ -> finish() }
+            .setNegativeButton("Quit") { _, _ -> quitStuck() }
             .setCancelable(false)
             .show()
+    }
+
+    // A frozen game can't shut down normally (closing waits for the engine,
+    // which is stuck), so FanDex closes itself fully a moment later.
+    private var stuckMarked = false
+    private fun quitStuck() {
+        Thread({ Thread.sleep(1200); android.os.Process.killProcess(android.os.Process.myPid()) }, "fandex-quit").start()
+        runCatching { finish() }
     }
 
     private fun startGame(refresh: Float) {

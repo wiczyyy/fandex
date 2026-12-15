@@ -29,6 +29,12 @@ object CrashReport {
     fun gameStarted(ctx: Context, title: String) = runCatching { runningFile(ctx).writeText(title) }
     fun gameEnded(ctx: Context) = runCatching { runningFile(ctx).delete() }
 
+    // A game that stopped drawing (the "isn't responding" pop-up): kept so the
+    // next start offers a report even if the app had to be swiped away.
+    private fun stuckFile(ctx: Context) = File(ctx.filesDir, "stuck.txt")
+    fun markStuck(ctx: Context, title: String) = runCatching { stuckFile(ctx).writeText(title) }
+    fun clearStuck(ctx: Context) = runCatching { stuckFile(ctx).delete() }
+
     fun note(ctx: Context, text: String) = runCatching { crashFile(ctx).appendText(text + "\n") }
 
     private val keep = listOf("libretro", "Libretro", "mkxp", "AndroidRuntime", "DEBUG", "linker", "dlopen", "Abort", "abort", "signal", "FanDex", "fandex.rb", "Ruby", "EGL", "GLES", "Adreno")
@@ -96,10 +102,13 @@ object CrashReport {
     // Called when the library screen opens.
     fun showIfAny(ctx: Context) {
         val crash = crashFile(ctx).takeIf { it.isFile }?.readText()
-        val game = runningFile(ctx).takeIf { it.isFile }?.readText()
+        val stuck = stuckFile(ctx).takeIf { it.isFile }?.readText()
+        val game = runningFile(ctx).takeIf { it.isFile }?.readText() ?: stuck
+        stuckFile(ctx).delete()
         if (crash == null && game == null) return
-        // Closed on purpose (swiped away from recent apps, etc.): not a crash.
-        if (crash == null && Build.VERSION.SDK_INT >= 30) {
+        // Closed on purpose (swiped away from recent apps, etc.): not a crash,
+        // unless the game had frozen first.
+        if (crash == null && stuck == null && Build.VERSION.SDK_INT >= 30) {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
             val r = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull()?.reason }.getOrNull()
             if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || r == android.app.ApplicationExitInfo.REASON_EXIT_SELF) {
@@ -122,7 +131,7 @@ object CrashReport {
         runningFile(ctx).delete()
         val name = game ?: "FanDex"
         if (ctx is android.app.Activity) {
-            Reporter.ask(ctx, name, "$name closed unexpectedly.", report, trigger = "crash")
+            Reporter.ask(ctx, name, if (stuck != null) "$name froze last time." else "$name closed unexpectedly.", report, trigger = if (stuck != null) "stuck" else "crash")
             return
         }
         val view = TextView(ctx).apply {
