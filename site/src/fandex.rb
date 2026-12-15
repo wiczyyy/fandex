@@ -317,6 +317,7 @@ module FanDex
   def self.watch_loop
     return if @loop_watched || PLATFORM != "android" || !defined?(::TracePoint)
     @loop_watched = true
+    log("Loop finder on for 20 s (#{(caller(1) || [])[1].to_s[0, 80]})")
     started = Time.now.to_f
     n = 0
     tp = nil
@@ -3759,8 +3760,35 @@ module FanDex
           end
         end
         @battle_hooked = true unless klasses.empty?
+        hook_battle_requests
       rescue StandardError
         @battle_hooked = true
+      end
+
+      # Switch the loop finder on as soon as a battle is asked for: Pokemon Z
+      # froze between "The wild Bidoof attacks!" and the battle scene (#81).
+      def hook_battle_requests
+        return if @requests_hooked
+        @requests_hooked = true
+        %i[pbWildBattle pbDoubleWildBattle pbTrainerBattle pbDoubleTrainerBattle pbBattleAnimation pbPrepareBattle].each do |nm|
+          [::Object, ::Kernel.singleton_class].each do |owner|
+            next unless owner.private_method_defined?(nm) || owner.method_defined?(nm)
+            al = :"fandex_req_#{nm}"
+            next if owner.private_method_defined?(al) || owner.method_defined?(al)
+            was_private = owner.private_method_defined?(nm)
+            owner.class_eval do
+              alias_method al, nm
+              define_method(nm) do |*a, &b|
+                FanDex.watch_loop
+                send(al, *a, &b)
+              end
+              ruby2_keywords(nm) if respond_to?(:ruby2_keywords, true)
+              private nm if was_private
+            end
+          end
+        end
+      rescue StandardError
+        nil
       end
 
       def battle_state
