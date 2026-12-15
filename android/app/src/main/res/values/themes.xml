@@ -4,10 +4,53 @@
         <item name="colorPrimary">#C8243A</item>
         <item name="colorPrimaryDark">#8F1A2A</item>
         <item name="colorAccent">#C8243A</item>
+        <item name="android:alertDialogTheme">@style/FanDexDialog</item>
     </style>
     <style name="Theme.FanDex.Game" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:alertDialogTheme">@style/FanDexDialog</item>
+    </style>
+
+    <!-- The new look for every pop-up made with AlertDialog: dark rounded card,
+         red main button, grey other buttons, teal for the picked choice. -->
+    <style name="FanDexDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_card</item>
+        <item name="android:colorBackground">#16131C</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+        <item name="android:colorAccent">#3FC8A8</item>
+        <item name="android:colorControlActivated">#3FC8A8</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#D9D4E2</item>
+        <item name="android:textColorAlertDialogListItem">#EEEAF3</item>
+        <item name="android:textColorHint">#7FA59FB3</item>
+        <item name="android:windowTitleStyle">@style/FanDexDialogTitle</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/FanDexDialogMain</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/FanDexDialogSoft</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/FanDexDialogSoft</item>
+    </style>
+    <style name="FanDexDialogTitle" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:textAppearance">@style/FanDexDialogTitleText</item>
+    </style>
+    <style name="FanDexDialogTitleText" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:textSize">21sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">#FFFFFF</item>
+    </style>
+    <style name="FanDexDialogMain" parent="@android:style/Widget.Material.Button.ButtonBar.AlertDialog">
+        <item name="android:background">@drawable/dialog_btn_main</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:paddingLeft">22dp</item>
+        <item name="android:paddingRight">22dp</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+    <style name="FanDexDialogSoft" parent="FanDexDialogMain">
+        <item name="android:background">@drawable/dialog_btn_soft</item>
     </style>
 </resources>

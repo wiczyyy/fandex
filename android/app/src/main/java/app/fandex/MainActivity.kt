@@ -952,7 +952,7 @@ class MainActivity : AppCompatActivity() {
         val wide = g.screen == "wide"
         AlertDialog.Builder(this)
             .setTitle(g.title)
-            .setItems(arrayOf(
+            .setItems(arrayOf<CharSequence>(
                 if (wide) "Screen: switch to original shape" else "Screen: switch to widescreen (beta)",
                 "Rename",
                 "Change picture…",
@@ -961,7 +961,9 @@ class MainActivity : AppCompatActivity() {
                 "Get saves from another device",
                 "Save backups…",
                 if (g.own) "Not my own game (show catalog badges)" else if (g.catalogId == null) "This is my own game" else "See it in the catalog",
-                "Remove from My games",
+                android.text.SpannableString("Remove from My games").apply {
+                    setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#E05A6E")), 0, length, 0)
+                },
             )) { _, which ->
                 when (which) {
                     0 -> { g.screen = if (wide) "fit" else "wide"; Library.update(this, g); refresh() }

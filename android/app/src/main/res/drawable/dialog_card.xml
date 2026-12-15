@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The new-look card behind FanDex's pop-ups (same as Cheats-era redesign). -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="16dp" android:insetRight="16dp" android:insetTop="16dp" android:insetBottom="16dp">
+    <shape android:shape="rectangle">
+        <corners android:radius="18dp" />
+        <solid android:color="#F016131C" />
+        <stroke android:width="1dp" android:color="#29FFFFFF" />
+        <padding android:left="6dp" android:right="6dp" android:top="6dp" android:bottom="10dp" />
+    </shape>
+</inset>
