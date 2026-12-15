@@ -3922,6 +3922,23 @@ module FanDex
       end
 
       # -- Bag ------------------------------------------------------------------
+      # Some games keep pocket names from a Spanish copy of Essentials.
+      POCKETS_EN = {
+        "objetos" => "Items", "objeto" => "Items", "medicinas" => "Medicine", "medicina" => "Medicine",
+        "pokeballs" => "Pok\u00e9 Balls", "poke balls" => "Pok\u00e9 Balls", "balls" => "Pok\u00e9 Balls",
+        "mt y mo" => "TMs & HMs", "mts y mos" => "TMs & HMs", "mt/mo" => "TMs & HMs", "mt" => "TMs", "mts" => "TMs",
+        "maquinas" => "TMs", "discos" => "TMs", "bayas" => "Berries", "correo" => "Mail", "cartas" => "Mail",
+        "objeto batalla" => "Battle Items", "objetos batalla" => "Battle Items", "objetos de batalla" => "Battle Items",
+        "obj. batalla" => "Battle Items", "objetos clave" => "Key Items", "objeto clave" => "Key Items",
+        "obj. clave" => "Key Items", "tesoros" => "Treasures", "ingredientes" => "Ingredients",
+        "piedras" => "Stones", "piedras evolutivas" => "Evolution Stones", "otros" => "Other", "varios" => "Other"
+      }
+      def english_pocket(name)
+        key = name.to_s.downcase.strip
+        { "\u00e1" => "a", "\u00e9" => "e", "\u00ed" => "i", "\u00f3" => "o", "\u00fa" => "u" }.each { |a, b| key = key.gsub(a, b) }
+        POCKETS_EN[key] || name
+      end
+
       def bag_state
         bag = t { $bag } || t { $PokemonBag }
         return [] unless bag
@@ -3940,6 +3957,14 @@ module FanDex
           end.compact
           next if list.empty?
           label = names.is_a?(Array) ? names[i] || names[i - 1] : nil
+          label = english_pocket(str(label)) if label
+          # A pocket holding only Pok\u00e9 Balls is the Poké Ball pocket, whatever
+          # name the game left on it.
+          balls = items.all? do |it|
+            id = it.is_a?(Array) ? it[0] : it
+            t { ::GameData::Item.get(id).is_poke_ball? } || t { pbIsPokeBall?(id) }
+          end
+          label = "Pok\u00e9 Balls" if balls
           out << { "name" => str(label || "Pocket #{i}"), "items" => list }
         end
         @bag = [sig, out]
