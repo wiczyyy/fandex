@@ -368,6 +368,7 @@ module FanDex
         where = (caller(0) || []).reject { |l| l.include?("fandex") || l.include?("FanDex") }[0, 12]
         log("Frozen: endless loop with no frame for #{(now - heartbeat).round} s, at #{e.path}:#{e.lineno} < #{where.join(' < ')[0, 1200]}")
         tp.disable
+        stuck_code(["#{e.path}:#{e.lineno}"] + where)
       elsif now - started > 20
         tp.disable
       end
@@ -375,6 +376,31 @@ module FanDex
     tp.enable
   rescue StandardError, NotImplementedError
     nil
+  end
+
+  # The game's own lines around where it is stuck, put first in the scripts
+  # note that reports carry, so the cause can be read without the game.
+  def self.stuck_code(frames)
+    return unless $RGSS_SCRIPTS.is_a?(Array)
+    out = ["== Where the game was stuck (its own code) =="]
+    seen = {}
+    frames.each do |f|
+      m = /\A(\d+):([^:]+):(\d+)/.match(f.to_s) or next
+      i, line = m[1].to_i, m[3].to_i
+      next if seen[[i, line]]
+      seen[[i, line]] = true
+      sc = $RGSS_SCRIPTS[i]
+      next unless sc.is_a?(Array) && sc[3].is_a?(String)
+      lines = sc[3].dup.force_encoding("UTF-8").scrub("?").split(/\r\n|\n|\r/)
+      out << "#{m[1]} #{m[2]} around line #{line}:"
+      ([line - 25, 1].max..[line + 12, lines.size].min).each { |n| out << "#{n == line ? '>' : ' '} #{n}: #{lines[n - 1].to_s.rstrip[0, 160]}" }
+      break if seen.size >= 6
+    end
+    old = (File.read("fandex-companion/scripts-note.txt") rescue "")
+    File.open("fandex-companion/scripts-note.txt", "wb") { |fh| fh.write((out.join("\n") + "\n" + old)[0, 30000]) }
+    log("Stuck code saved for the report (#{seen.size} places)")
+  rescue StandardError => e
+    log("Stuck code not saved: #{e.class}")
   end
 
   def self.time_frame(t0, t1)

@@ -94,7 +94,7 @@ object CrashReport {
             append("Loading screen still up: ${loadingShown}\n")
             append("\nEngine:\n${engineLog(ctx).ifBlank { "(no engine messages yet)" }}\n")
             append("\nLog:\n${log.ifBlank { "(the app couldn't read its log)" }}\n")
-            if (notes.isNotBlank()) append("\nGame scripts (screen and map lines):\n").append(notes.take(15000)).append("\n")
+            if (notes.isNotBlank()) append("\nGame scripts (screen and map lines):\n").append(notes.take(30000)).append("\n")
         }
         return report
     }
