@@ -2460,7 +2460,13 @@ module FanDex
   def self.windows_key_numbers?
     return @vk_game unless @vk_game.nil?
     return (@vk_game = true) if defined?(::Rejuv)
+    # The Reborn team's scripts name Enter as Input::KEY_RETURN = 0x0D (the
+    # Windows number); that alone marks one of their games.
+    return (@vk_game = true) if defined?(::Input::KEY_RETURN) && ::Input::KEY_RETURN == 0x0D
     title = (defined?(::GAMETITLE) ? ::GAMETITLE.to_s : "") rescue ""
+    # Desolation doesn't set GAMETITLE: also ask the engine for the title in
+    # the game's Game.ini.
+    title = (::System.game_title.to_s rescue "") if title.empty? && defined?(::System) && ::System.respond_to?(:game_title)
     return false if title.empty?   # the game's scripts haven't said yet; ask again later
     @vk_game = (title =~ /reborn|rejuvenation|desolation/i) ? true : false
   rescue StandardError
