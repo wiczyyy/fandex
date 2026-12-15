@@ -281,10 +281,37 @@ module FanDex
     nil
   end
 
+  # Freeze watcher: if no frame is drawn for 6 seconds, write down where the
+  # game's scripts are stuck (for reports of games that freeze).
+  def self.watch_freezes
+    return if @watcher
+    @watcher = :off
+    return unless PLATFORM == "android"
+    @heartbeat = Time.now.to_f
+    main = Thread.current
+    @watcher = Thread.new do
+      logged_for = nil
+      loop do
+        sleep 1
+        hb = @heartbeat
+        gap = Time.now.to_f - hb
+        if gap > 6 && logged_for != hb
+          logged_for = hb
+          bt = (main.backtrace || [])[0, 12]
+          log(format("Frozen: no frame for %.0f s. Game is in: %s", gap, bt.join(" < ")[0, 1200]))
+        end
+      end
+    end
+  rescue StandardError, ThreadError, NotImplementedError
+    nil
+  end
+
   def self.time_frame(t0, t1)
     # Real time: the engine's own clock only counts frames, so it can't see
     # a frame that took long.
     now = Time.now.to_f
+    @heartbeat = now
+    watch_freezes unless @watcher
     @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now }
     f = @tf
     gap = now - f[:last]
