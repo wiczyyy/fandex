@@ -3998,19 +3998,27 @@ module FanDex
         @tries = (@tries || 0) + 1
         return unless @tries % 30 == 1
         return unless Companion.on?
-        owner = [::Object, ::Kernel].find { |m| m.private_method_defined?(:pbMessageDisplay) || m.method_defined?(:pbMessageDisplay) }
-        return unless owner
+        # Newer Essentials: a plain method (def pbMessageDisplay). Older
+        # Essentials (GS Vitro and other games of that age): Kernel.pbMessageDisplay.
+        owners = [::Object, ::Kernel].select { |m| m.private_method_defined?(:pbMessageDisplay) || m.method_defined?(:pbMessageDisplay) }
+        owners << ::Kernel.singleton_class if ::Kernel.singleton_class.method_defined?(:pbMessageDisplay) ||
+                                               ::Kernel.singleton_class.private_method_defined?(:pbMessageDisplay)
+        owners.uniq!
+        return if owners.empty?
         @hooked = true
-        owner.module_eval do
-          alias_method :fandex_talk_display, :pbMessageDisplay
-          define_method(:pbMessageDisplay) do |*a, &b|
-            FanDex::Talk.add(a[1])
-            fandex_talk_display(*a, &b)
+        owners.each do |owner|
+          was_private = owner.private_method_defined?(:pbMessageDisplay)
+          owner.module_eval do
+            alias_method :fandex_talk_display, :pbMessageDisplay
+            define_method(:pbMessageDisplay) do |*a, &b|
+              FanDex::Talk.add(a[1])
+              fandex_talk_display(*a, &b)
+            end
+            ruby2_keywords(:pbMessageDisplay) if respond_to?(:ruby2_keywords, true)
+            private :pbMessageDisplay if was_private
           end
-          ruby2_keywords(:pbMessageDisplay) if respond_to?(:ruby2_keywords, true)
-          private :pbMessageDisplay
         end
-        FanDex.log("Dialogue log on")
+        FanDex.log("Dialogue log on (#{owners.map { |o| o.inspect[0, 30] }.join(', ')})")
       rescue StandardError => e
         @hooked = true
         FanDex.log("Dialogue log not added: #{e.class}")
