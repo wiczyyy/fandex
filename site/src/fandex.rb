@@ -3496,21 +3496,28 @@ module FanDex
       TYPES_EN = {}
       {
         "Normal" => %w[normal], "Fire" => %w[fuego feu fuoco feuer fogo],
-        "Water" => %w[agua eau acqua wasser], "Grass" => %w[planta plante erba pflanza grama],
-        "Electric" => %w[electrico electrik elettro elektro eletrico], "Ice" => %w[hielo glace ghiaccio eis gelo],
+        "Water" => %w[agua eau acqua wasser], "Grass" => %w[planta plante erba pflanze grama],
+        "Electric" => %W[el\u00e9ctrico electrico \u00e9lectrik electrik elettro elektro el\u00e9trico eletrico],
+        "Ice" => %w[hielo glace ghiaccio eis gelo],
         "Fighting" => %w[lucha combat lotta kampf lutador], "Poison" => %w[veneno poison veleno gift],
         "Ground" => %w[tierra sol terra boden], "Flying" => %w[volador vol volante flug voador],
-        "Psychic" => %w[psiquico psy psico psycho psiquico], "Bug" => %w[bicho insecte coleottero kafer inseto],
+        "Psychic" => %W[ps\u00edquico psiquico psy psico psycho],
+        "Bug" => %W[bicho insecte coleottero k\u00e4fer kafer inseto],
         "Rock" => %w[roca roche roccia gestein pedra], "Ghost" => %w[fantasma spectre spettro geist],
-        "Dragon" => %w[dragon drago drache dragao], "Dark" => %w[siniestro tenebres buio unlicht sombrio],
-        "Steel" => %w[acero acier acciaio stahl aco], "Fairy" => %w[hada fee folletto feen fada],
-        "???" => %w[???]
-      }.each { |en, words| words.each { |w| TYPES_EN[w] = en } }
+        "Dragon" => %W[drag\u00f3n dragon drago drache drag\u00e3o dragao],
+        "Dark" => %W[siniestro t\u00e9n\u00e8bres tenebres buio unlicht sombrio],
+        "Steel" => %W[acero acier acciaio stahl a\u00e7o aco], "Fairy" => %W[hada f\u00e9e fee folletto feen fada]
+      }.each do |en, words|
+        words.each { |w| [w, w.capitalize, w.upcase].each { |v| TYPES_EN[v] = en } }
+      end
+      TYPES_EN.freeze
+
+      # Only a plain lookup while the game runs: some old games (Pokemon Z)
+      # change String methods like gsub and downcase, and calling them from
+      # here froze the start of a battle (#77-81). The spellings above are
+      # worked out once, before the game's scripts load.
       def english_type(name)
-        key = name.to_s.downcase.strip
-        { "\u00e1" => "a", "\u00e9" => "e", "\u00ed" => "i", "\u00f3" => "o", "\u00fa" => "u",
-          "\u00e8" => "e", "\u00e4" => "a", "\u00e3" => "a", "\u00e7" => "c" }.each { |a, b| key = key.gsub(a, b) }
-        TYPES_EN[key] || name
+        name.is_a?(::String) ? (TYPES_EN[name] || name) : name
       end
 
       def name_lookup(kind, x)
