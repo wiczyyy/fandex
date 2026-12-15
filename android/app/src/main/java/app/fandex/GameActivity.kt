@@ -221,6 +221,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // Old games (Ruby 1.8 era, like GS Vitro) use syntax today's Ruby refuses
     // ("when 0:"). The engine can translate it: switch that on for this game
     // and start it again, once.
+    // While the companion reads a line aloud, the game plays at a third of its volume.
+    private fun duckSound(on: Boolean) {
+        val gain = prefs.getFloat("gain", -1f)
+        runCatching { session.setAudioGain(if (on) (if (gain > 0f) gain else 1f) * 0.33f else gain) }
+    }
+
     private fun retryOldRuby(err: String?): Boolean {
         val oldKey = "oldRuby.${game.id}"
         if (err == null || "SyntaxError" !in err || prefs.getBoolean(oldKey, false)) return false
@@ -653,7 +659,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     CompanionColors.configure(this@GameActivity, File(game.dir))
                     val holder = FrameLayout(context).apply { setBackgroundColor(CompanionColors.SCREEN) }
                     val m = (8 * context.resources.displayMetrics.density).toInt()
-                    holder.addView(CompanionPanel(context, File(game.dir), Setup.savesDir(this@GameActivity, game)).also { it.touch = ::touchKey },
+                    holder.addView(CompanionPanel(context, File(game.dir), Setup.savesDir(this@GameActivity, game)).also { it.touch = ::touchKey; it.duck = ::duckSound },
                         FrameLayout.LayoutParams(-1, -1).apply { setMargins(m, m, m, m) })
                     setContentView(holder)
                 }
@@ -682,7 +688,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             companion = null
         } else {
             CompanionColors.configure(this, File(game.dir))
-            val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game)).also { it.touch = ::touchKey }
+            val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game)).also { it.touch = ::touchKey; it.duck = ::duckSound }
             val dm = resources.displayMetrics
             val portrait = dm.heightPixels > dm.widthPixels
             if (portrait) {

@@ -578,7 +578,15 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     }
 
     private fun ensureTts() {
-        if (tts == null) tts = android.speech.tts.TextToSpeech(context.applicationContext) { }
+        if (tts != null) return
+        tts = android.speech.tts.TextToSpeech(context.applicationContext) { }.apply {
+            setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) { ui.post { duck?.invoke(true) } }
+                override fun onDone(id: String?) { ui.postDelayed({ if (tts?.isSpeaking != true) duck?.invoke(false) }, 250) }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) { ui.post { duck?.invoke(false) } }
+            })
+        }
     }
 
     // Read the new lines aloud (when switched on).
@@ -587,7 +595,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val lines = talkLines()
         if (talkSpoken < 0 || talkSpoken > lines.size) talkSpoken = lines.size - 1
         ensureTts()
-        for (l in lines.drop(talkSpoken)) tts?.speak((l.who?.let { "$it says: " } ?: "") + l.text, android.speech.tts.TextToSpeech.QUEUE_ADD, null, null)
+        for ((k, l) in lines.drop(talkSpoken).withIndex()) tts?.speak((l.who?.let { "$it says: " } ?: "") + l.text, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "talk-$talkSpoken-$k")
         talkSpoken = lines.size
     }
 
@@ -662,6 +670,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // Touch battle goes to the game as a key press (F13 + a letter), set by the
     // game screen; the note file is only a fallback.
     var touch: ((Int) -> Unit)? = null
+    // Turns the game's sound down while a line is read aloud, and back up after.
+    var duck: ((Boolean) -> Unit)? = null
 
     private fun sendBattle(act: String, index: Int = 0) {
         performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
