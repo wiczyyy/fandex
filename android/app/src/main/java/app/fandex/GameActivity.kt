@@ -295,8 +295,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // which is stuck), so FanDex closes itself fully a moment later.
     private var stuckMarked = false
     private fun quitStuck() {
-        Thread({ Thread.sleep(1200); android.os.Process.killProcess(android.os.Process.myPid()) }, "fandex-quit").start()
-        runCatching { finish() }
+        // Don't wait for the engine at all: it keeps running flat out (and the
+        // music keeps looping) while it's stuck, and waiting froze the phone.
+        // Leave the report note, take FanDex off the screen and stop it now.
+        CrashReport.markStuck(this, game.title)
+        runCatching { session.setAudioGain(0f) }
+        runCatching { finishAndRemoveTask() }
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     private fun startGame(refresh: Float) {

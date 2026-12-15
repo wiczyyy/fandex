@@ -310,6 +310,45 @@ module FanDex
     @heartbeat || Time.now.to_f
   end
 
+  # Move data read once: older Essentials read a move's numbers straight from
+  # Data/moves.dat, byte by byte, every time PBMove.new or PBMoveData.new runs.
+  # Randomizers (Pokemon Z's RandomMain) make thousands of them when a battle
+  # starts, which took minutes here and looked like a freeze (#82). The first
+  # read of each move is kept, and later ones copy its values.
+  MOVE_MEMO = {}
+  def self.memo_move_classes
+    return if @move_memo_done
+    @move_memo_done = true
+    [:PBMoveData, :PBMove].each do |cname|
+      next unless ::Object.const_defined?(cname)
+      k = ::Object.const_get(cname)
+      next unless k.is_a?(::Class) && k.private_method_defined?(:initialize)
+      next if k.private_method_defined?(:fandex_memo_init)
+      memo = (MOVE_MEMO[cname] ||= {})
+      k.class_eval do
+        alias_method :fandex_memo_init, :initialize
+        define_method(:initialize) do |*a, &b|
+          id = a[0]
+          if a.size == 1 && b.nil? && (id.is_a?(::Integer) || id.is_a?(::Symbol)) && (saved = memo[id])
+            saved.each { |iv, v| instance_variable_set(iv, (v.is_a?(::String) || v.is_a?(::Array) || v.is_a?(::Hash)) ? v.dup : v) }
+          else
+            fandex_memo_init(*a, &b)
+            if a.size == 1 && b.nil? && (id.is_a?(::Integer) || id.is_a?(::Symbol)) && memo.size < 5000
+              vals = {}
+              instance_variables.each { |iv| vals[iv] = instance_variable_get(iv) }
+              ok = vals.values.all? { |v| v.nil? || v.is_a?(::Numeric) || v.is_a?(::String) || v.is_a?(::Symbol) || v == true || v == false }
+              memo[id] = vals if ok
+            end
+          end
+        end
+        private :initialize
+      end
+      log("Move data: #{cname} read once and remembered")
+    end
+  rescue StandardError
+    nil
+  end
+
   # Loop finder for freezes: the engine's Ruby can't run a second thread, so
   # for the first 20 seconds of the first battle (where games have frozen,
   # #77) every few thousand script lines check whether a frame was drawn in
@@ -3768,6 +3807,7 @@ module FanDex
         end
         @battle_hooked = true unless klasses.empty?
         hook_battle_requests
+        FanDex.memo_move_classes
       rescue StandardError
         @battle_hooked = true
       end
