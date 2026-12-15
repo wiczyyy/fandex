@@ -125,12 +125,18 @@ object Setup {
         // Modern games: ship this engine's Ruby, or keep their scripts as loose
         // .rb files (Data/Scripts, as Infinite Fusion does). These win over an
         // old RGSS runtime file, which some modern games still ship.
-        val modernSigns = names.any { Regex("ruby\\d+.*\\.dll$").containsMatchIn(it) } || File(gameDir, "Data/Scripts").isDirectory
+        val looseRb = listOf("Data/Scripts", "Scripts").any { d ->
+            File(gameDir, d).walkTopDown().maxDepth(2).any { it.isFile && it.name.endsWith(".rb", true) }
+        }
+        val modernSigns = names.any { Regex("ruby\\d+.*\\.dll$").containsMatchIn(it) } || looseRb
         // Safety net: the last start of this game stopped on a syntax error
         // while old-Ruby mode was on.
         val lastRun = runCatching { File(filesDir, "engine-log.txt").readText() }.getOrDefault("")
         val failedInOldMode = lastRun.contains(gameDir.name) && lastRun.contains("Compatibility mode") &&
-            (lastRun.contains("syntax error") || lastRun.contains("SyntaxError"))
+            (lastRun.contains("syntax error") || lastRun.contains("SyntaxError") ||
+                // Old-Ruby mode can also crash the engine outright on a modern
+                // game's scripts (Desolation on a Retroid Pocket Duo Lite).
+                lastRun.contains("Sandbox trap"))
         val modern = modernSigns || failedInOldMode
         val old = !modern && names.any { Regex("^rgss\\d.*\\.dll$").matches(it) }
         val want = when { modern -> 0; old -> 2; else -> null }
