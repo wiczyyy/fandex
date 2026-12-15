@@ -123,7 +123,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             setOnClickListener {
                 val on = !settings.getBoolean("talkSpeak", false)
                 settings.edit().putBoolean("talkSpeak", on).apply()
-                if (on) { talkSpoken = talkLines().size; ensureTts() } else tts?.stop()
+                if (on) { talkSpokenAt = File(dir, "talk.jsonl").length(); ensureTts() } else tts?.stop()
                 paintTalkSwitch()
             }
         }
@@ -655,13 +655,32 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     }
 
     // Read the new lines aloud (when switched on).
+    // Reads what the game added to talk.jsonl since last time, by position in
+    // the file: counting lines stopped working once a long game passed the
+    // 300 lines the Talk tab shows (Desolation).
+    private var talkSpokenAt = -1L
     private fun speakNew() {
         if (!settings.getBoolean("talkSpeak", false)) return
-        val lines = talkLines()
-        if (talkSpoken < 0 || talkSpoken > lines.size) talkSpoken = lines.size - 1
+        val f = File(dir, "talk.jsonl")
+        val len = f.length()
+        if (talkSpokenAt < 0 || len < talkSpokenAt) { talkSpokenAt = len; return }
+        if (len == talkSpokenAt) return
+        val fresh = runCatching {
+            java.io.RandomAccessFile(f, "r").use { r ->
+                r.seek(talkSpokenAt)
+                val b = ByteArray((len - talkSpokenAt).toInt().coerceAtMost(64 * 1024))
+                r.readFully(b); String(b, Charsets.UTF_8)
+            }
+        }.getOrDefault("")
+        talkSpokenAt = len
         ensureTts()
-        for ((k, l) in lines.drop(talkSpoken).withIndex()) say((l.who?.let { "$it says: " } ?: "") + l.text, "talk-$talkSpoken-$k")
-        talkSpoken = lines.size
+        fresh.split('\n').filter { it.isNotBlank() }.forEachIndexed { k, l ->
+            runCatching {
+                val j = JSONObject(l)
+                val who = j.optString("w").takeIf { it.isNotEmpty() && it != "null" }
+                say((who?.let { "$it says: " } ?: "") + j.optString("t"), "talk-$len-$k")
+            }
+        }
     }
 
     // ---- More: every feature, and the bar's six ----
