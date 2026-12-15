@@ -52,6 +52,9 @@ class MainActivity : AppCompatActivity() {
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) addFolder(uri)
     }
+    private val pickSaves = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) SaveTransfer.fromFile(uri)
+    }
     private val pickZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) addZip(uri)
     }
@@ -954,6 +957,8 @@ class MainActivity : AppCompatActivity() {
                 "Rename",
                 "Change picture…",
                 "Add to home screen",
+                "Send saves to another device",
+                "Get saves from another device",
                 if (g.own) "Not my own game (show catalog badges)" else if (g.catalogId == null) "This is my own game" else "See it in the catalog",
                 "Remove from My games",
             )) { _, which ->
@@ -962,12 +967,14 @@ class MainActivity : AppCompatActivity() {
                     1 -> rename(g)
                     2 -> { iconFor = g; pickIcon.launch("image/*") }
                     3 -> addShortcut(g)
-                    4 -> when {
+                    4 -> SaveTransfer.send(this, g)
+                    5 -> SaveTransfer.get(this, g) { pickSaves.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                    6 -> when {
                         g.own -> { g.own = false; Library.update(this, g); refresh() }
                         g.catalogId == null -> { g.own = true; Library.update(this, g); refresh() }
                         else -> catalogGame(g)?.let { showGamePage(it) }
                     }
-                    5 -> AlertDialog.Builder(this)
+                    7 -> AlertDialog.Builder(this)
                         .setMessage(if (g.copied) "Remove ${g.title}? FanDex's copy of the game is deleted. Your saves are kept."
                             else "Remove ${g.title} from My games? The game's folder on your device isn't touched.")
                         .setPositiveButton("Remove") { _, _ -> Library.remove(this, g); refresh() }
