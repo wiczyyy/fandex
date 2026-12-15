@@ -128,6 +128,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private var bagPocket = 0
     private val strip = TextView(ctx)
     private val stripRight = TextView(ctx)
+    // A small battery next to the time: outline, level and percent.
+    private val battIcon = BatteryIcon(ctx)
+    private val battText = TextView(ctx)
     private var open = -1
     private val icons = HashMap<String, Bitmap?>()
 
@@ -197,6 +200,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         strip.apply { textSize = 12f; setTextColor(CompanionColors.TEXT2); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         stripRight.apply { textSize = 12f; setTextColor(CompanionColors.TEXT2) }
         top.addView(strip, LinearLayout.LayoutParams(0, -2, 1f)); top.addView(stripRight)
+        battText.apply { textSize = 12f; setTextColor(CompanionColors.TEXT2) }
+        top.addView(battIcon, LinearLayout.LayoutParams(dp(19), dp(10)).apply { leftMargin = dp(10); rightMargin = dp(4) })
+        top.addView(battText)
         col.addView(top)
         col.addView(View(context).apply { setBackgroundColor(CompanionColors.LINE) }, LinearLayout.LayoutParams(-1, dp(1)))
         val head = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(8), dp(4), dp(6)) }
@@ -393,9 +399,19 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         strip.text = s.optJSONObject("map")?.optString("name")?.ifEmpty { null } ?: "FanDex"
         val money = if (tr != null && tr.has("money") && !tr.isNull("money")) "₽" + "%,d".format(tr.optLong("money")) + " · " else ""
         stripRight.text = money + android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
+        runCatching {
+            val bi = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            val lvl = bi?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = bi?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val st = bi?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val pct = if (lvl >= 0 && scale > 0) lvl * 100 / scale else -1
+            battIcon.set(pct, st == android.os.BatteryManager.BATTERY_STATUS_CHARGING || st == android.os.BatteryManager.BATTERY_STATUS_FULL)
+            battText.text = if (pct >= 0) "$pct%" else ""
+            battIcon.visibility = if (pct >= 0) View.VISIBLE else View.GONE
+        }
         // Same retro font as the rest of the companion when one is chosen.
         val f = CompanionColors.font
-        for (v in listOf(strip, stripRight)) {
+        for (v in listOf(strip, stripRight, battText)) {
             v.typeface = f ?: if (v === strip) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             v.textSize = 12f * (if (f != null) CompanionColors.fontScale else 1f)
         }
@@ -1451,5 +1467,32 @@ class RegionView(ctx: Context) : View(ctx) {
             c.drawText(label, bx + 10 * d, by + bh / 2 + paint.textSize * 0.35f, paint)
         }
         c.restore()
+    }
+}
+
+
+// The companion's little battery: an outline with a nub, filled to the level.
+// Low (15% or less) is red, charging is green, otherwise the soft text colour.
+class BatteryIcon(ctx: Context) : View(ctx) {
+    private var pct = 100
+    private var charging = false
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    fun set(level: Int, charge: Boolean) {
+        if (level == pct && charge == charging) return
+        pct = level; charging = charge; invalidate()
+    }
+    override fun onDraw(c: android.graphics.Canvas) {
+        val d = resources.displayMetrics.density
+        val w = width.toFloat(); val h = height.toFloat()
+        val nub = 2f * d
+        val body = android.graphics.RectF(d * 0.6f, d * 0.6f, w - nub - d * 0.6f, h - d * 0.6f)
+        val col = when { charging -> Color.rgb(0x5C, 0xD6, 0x8A); pct in 0..15 -> CompanionColors.RED; else -> CompanionColors.TEXT2 }
+        p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 1.2f * d; p.color = col
+        c.drawRoundRect(body, 2.2f * d, 2.2f * d, p)
+        p.style = android.graphics.Paint.Style.FILL
+        c.drawRoundRect(android.graphics.RectF(body.right + 0.6f * d, h * 0.32f, w, h * 0.68f), d, d, p)
+        val inner = android.graphics.RectF(body.left + 1.8f * d, body.top + 1.8f * d, body.right - 1.8f * d, body.bottom - 1.8f * d)
+        inner.right = inner.left + (inner.width() * pct.coerceIn(0, 100) / 100f)
+        if (inner.width() > 0.5f) c.drawRoundRect(inner, d, d, p)
     }
 }
