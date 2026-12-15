@@ -207,6 +207,7 @@ module Graphics
       FanDex.hook_tiles
       FanDex.hook_map_tileset
       FanDex.hook_text_entry
+      FanDex.rehook_input
       FanDex.hook_transfer
       FanDex.hook_still_tiles
       FanDex.hook_map_log
@@ -2480,6 +2481,39 @@ module FanDex
   end
 end
 
+module FanDex
+  INPUT_WRAPPERS = {}
+
+  # Some of the Reborn team's older games (Desolation) define their own
+  # Input.triggerex? after FanDex starts, reading the keyboard through
+  # Windows calls this engine doesn't have: Enter and Esc never registered.
+  # Once the game's scripts are in, put FanDex's version back for those games.
+  def self.rehook_input
+    return if @input_rehooked
+    @input_rehook_tries = (@input_rehook_tries || 0) + 1
+    return unless @input_rehook_tries % 60 == 1
+    @input_rehooked = true if @input_rehook_tries > 1800
+    return unless defined?(::Input) && windows_key_numbers?
+    sc = ::Input.singleton_class
+    INPUT_WRAPPERS.each do |name, wrapper|
+      cur = sc.instance_method(name) rescue next
+      next if cur == wrapper
+      plain = "fandex_#{name}"
+      next unless sc.method_defined?(plain)
+      sc.send(:define_method, name) do |code, *rest|
+        code = FanDex::KEYS.fetch(code, code) if code.is_a?(Symbol)
+        code = FanDex.vk_to_scancode(code) if code.is_a?(Integer)
+        send(plain, code, *rest)
+      end
+      INPUT_WRAPPERS[name] = sc.instance_method(name)
+      log("Keyboard: the game's own Input.#{name} replaced with FanDex's")
+    end
+  rescue StandardError => e
+    @input_rehooked = true
+    log("Keyboard re-hook skipped: #{e.class}")
+  end
+end
+
 if defined?(::Input)
   class << ::Input
     %w[triggerex? pressex? repeatex? releaseex?].each do |name|
@@ -2495,6 +2529,7 @@ if defined?(::Input)
         code = FanDex.vk_to_scancode(code) if code.is_a?(Integer) && FanDex.windows_key_numbers?
         send(plain, code, *rest)
       end
+      FanDex::INPUT_WRAPPERS[name] = instance_method(name)
     end
 
     if method_defined?(:gets)
