@@ -3602,6 +3602,9 @@ module FanDex
         list = t { b.battlers } || []
         foes = []
         mine = nil
+        # The first foe still standing: the move buttons estimate damage on it.
+        target = nil
+        list.each_with_index { |x, i| target ||= x if i.odd? && x && !t { x.fainted? } && t { x.hp }.to_i > 0 }
         list.each_with_index do |x, i|
           next if x.nil? || t { x.fainted? } || t { x.hp }.to_i <= 0
           types = (t { x.pbTypes(true) } || []).compact.map { |y| name_of("Type", y) }.compact.uniq
@@ -3621,9 +3624,10 @@ module FanDex
               next nil if id.nil? || id == 0
               cat = t { m.category }
               cat = %w[physical special status][cat] if cat.is_a?(Integer)
+              power = t { m.power } || t { m.baseDamage } || t { m.base_damage }
               { "name" => name_of("Move", id), "type" => name_of("Type", t { m.type }),
-                "power" => t { m.power } || t { m.baseDamage } || t { m.base_damage },
-                "cat" => cat.to_s.downcase, "pp" => t { m.pp }, "max" => t { m.total_pp } || t { m.totalpp } }
+                "power" => power, "cat" => cat.to_s.downcase, "pp" => t { m.pp }, "max" => t { m.total_pp } || t { m.totalpp },
+                "dmg" => (t { damage_range(x, target, t { m.type }, power, cat.to_s.downcase) } if target) }
             end.compact
             mine = info
           end
@@ -3824,6 +3828,41 @@ module FanDex
 
       def use_button
         @use_button
+      end
+
+      # A rough damage range, lowest and highest roll in HP, with the main
+      # formula: level, power, the two stats (with their stage changes),
+      # same-type bonus, type match-up and burn. Crits, abilities, items and
+      # weather aren't counted.
+      def damage_range(user, foe, mtype, power, cat)
+        power = power.to_i
+        return nil if power <= 1 || cat == "status" || mtype.nil?
+        phys = cat == "physical"
+        a = phys ? (t { user.attack } || t { user.atk }) : (t { user.spatk } || t { user.spAtk })
+        dfn = phys ? (t { foe.defense } || t { foe.df }) : (t { foe.spdef } || t { foe.spDef })
+        return nil unless a.to_i > 0 && dfn.to_i > 0
+        a = a.to_f * stage_mult(user, phys ? :ATTACK : :SPECIAL_ATTACK, phys ? 1 : 4)
+        dfn = dfn.to_f * stage_mult(foe, phys ? :DEFENSE : :SPECIAL_DEFENSE, phys ? 2 : 5)
+        lvl = t { user.level }.to_i
+        base = ((((2 * lvl / 5 + 2) * power * a / dfn).floor / 50).floor + 2).to_f
+        stab = (t { user.pbHasType?(mtype) } ? 1.5 : 1.0)
+        mult = 1.0
+        normal = defined?(::GameData::Type) ? :NORMAL : 0
+        one = eff(normal, normal).to_f
+        one = 1.0 if one <= 0
+        (t { foe.pbTypes(true) } || []).compact.uniq.each { |ty| mult *= eff(mtype, ty).to_f / one }
+        burn = phys && status_name(t { user.status }).to_s.include?("burn") ? 0.5 : 1.0
+        hi = (base * stab * mult * burn).floor
+        lo = (base * 0.85 * stab * mult * burn).floor
+        hi = 1 if hi < 1 && mult > 0
+        lo = 1 if lo < 1 && mult > 0
+        [lo, hi]
+      end
+
+      def stage_mult(battler, sym, old_index)
+        st = t { battler.stages[sym] } || t { battler.stages[old_index] } || 0
+        st = st.to_i
+        st >= 0 ? (2 + st) / 2.0 : 2.0 / (2 - st)
       end
 
       def status_name(st)

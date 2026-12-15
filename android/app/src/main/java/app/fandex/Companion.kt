@@ -182,6 +182,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun pinned(): List<String> =
         settings.getString("companionTabs", null)?.split(",")?.filter { it in allTabs && it !in comingTabs }?.distinct()?.take(6)
             ?.takeIf { it.isNotEmpty() } ?: defaultTabs
+    private fun dmgPreview() = settings.getBoolean("dmgPreview", true)
     private fun setPinned(list: List<String>) = settings.edit().putString("companionTabs", list.joinToString(",")).apply()
     private var editingBar = false
     // Tabs drawn in the shared scrolling list
@@ -490,7 +491,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         loadTypes()
         val data = when (tab) {
             "home" -> listOf(s.optJSONArray("party"), s.optJSONObject("map")?.optString("name"), s.optJSONObject("dex"), s.optJSONArray("wild"), showRoom, regionView.ready).joinToString("|")
-            "battle" -> s.optJSONObject("battle")?.toString() ?: ""
+            "battle" -> (s.optJSONObject("battle")?.toString() ?: "") + dmgPreview()
             "wild" -> (s.optJSONArray("wild")?.toString() ?: "") + s.optJSONObject("map")?.optString("name")
             "bag" -> s.optJSONArray("bag")?.toString() ?: ""
             "talk" -> "$talkLen:${settings.getBoolean("talkSpeak", false)}"
@@ -742,7 +743,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 val mv = moves.optJSONObject(i + k)
                 val lp = LinearLayout.LayoutParams(0, -1, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
                 if (mv == null) { row.addView(emptySlot(), lp); continue }
-                row.addView(moveButton(mv, i + k, ft), lp)
+                row.addView(moveButton(mv, i + k, ft, first), lp)
             }
             otherList.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(6); height = 0 }.also { row.minimumHeight = dp(64) })
             i += 2
@@ -767,7 +768,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         }
     }
 
-    private fun moveButton(mv: JSONObject, index: Int, foeTypes: List<String>): View {
+    private fun moveButton(mv: JSONObject, index: Int, foeTypes: List<String>, foe: JSONObject? = null): View {
         val type = mv.optString("type")
         val c = CompanionColors.type(type)
         val box = FrameLayout(context).apply {
@@ -784,12 +785,32 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val cat = when (mv.optString("cat")) { "physical" -> "Physical"; "special" -> "Special"; "status" -> "Status"; else -> "" }
         val power = mv.optInt("power", 0)
         val line1 = listOfNotNull(type.takeIf { it.isNotEmpty() && it != "null" }, cat.takeIf { it.isNotEmpty() }, if (power > 1) "$power" else null).joinToString(" · ")
-        col.addView(text(line1, 11f, Color.argb(200, 0xF1, 0xEF, 0xF5)).apply { setPadding(0, dp(2), 0, 0) })
+        val showDmg = dmgPreview() && mv.optJSONArray("dmg")?.length() == 2 && (foe?.optInt("max") ?: 0) > 0
+        col.addView(text(line1, 11f, Color.argb(200, 0xF1, 0xEF, 0xF5)).apply {
+            setPadding(0, dp(2), if (showDmg) dp(58) else 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
         if (!mv.isNull("pp")) {
             val pp = mv.optInt("pp"); val mx = maxOf(1, mv.optInt("max"))
             col.addView(text("$pp/$mx PP", 11f, if (pp == 0) Color.rgb(0xFF, 0x6B, 0x7F) else if (pp * 4 <= mx) Color.rgb(0xE8, 0xB3, 0x3A) else Color.argb(200, 0xF1, 0xEF, 0xF5), bold = pp * 4 <= mx))
         }
         box.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
+        // Damage estimate on the first foe: share of its full HP, and whether
+        // the best roll could knock it out from where it is now.
+        val dmg = mv.optJSONArray("dmg")
+        val foeMax = foe?.optInt("max") ?: 0
+        if (showDmg && dmg != null) {
+            val lo = dmg.optInt(0); val hi = dmg.optInt(1)
+            val hp = foe!!.optInt("hp")
+            fun pct(v: Int) = minOf(100, (v * 100 + foeMax - 1) / foeMax)
+            val est = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+            when {
+                hp > 0 && lo >= hp -> est.addView(text("KO", 10f, CompanionColors.TEAL, bold = true).apply { gravity = Gravity.END })
+                hp > 0 && hi >= hp -> est.addView(text("Could KO", 10f, CompanionColors.TEAL, bold = true).apply { gravity = Gravity.END })
+            }
+            val range = if (pct(lo) == pct(hi)) "${pct(hi)}%" else "${pct(lo)}–${pct(hi)}%"
+            est.addView(text(range, 15f, Color.WHITE, bold = true).apply { gravity = Gravity.END })
+            box.addView(est, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
+        }
         if (mv.optString("cat") != "status") hit(type, foeTypes)?.let { m ->
             val (label, color) = multLabel(m)
             box.addView(chip(label, color, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE),
