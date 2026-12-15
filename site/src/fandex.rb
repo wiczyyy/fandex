@@ -2488,7 +2488,39 @@ module FanDex
   # Input.triggerex? after FanDex starts, reading the keyboard through
   # Windows calls this engine doesn't have: Enter and Esc never registered.
   # Once the game's scripts are in, put FanDex's version back for those games.
+  # Diagnostics while the keyboard is open: which key checks the game makes,
+  # and whether the engine sees Enter/Esc at all (for reports).
+  def self.key_trace(name, code, result)
+    return unless PLATFORM == "android" && typing_on?
+    @key_seen ||= {}
+    k = "#{name}(#{code.inspect})"
+    return if @key_seen.size > 60
+    if !@key_seen[k] || (result && !@key_seen[k + "!"])
+      @key_seen[k] = true
+      @key_seen[k + "!"] = true if result
+      log("Key check while typing: #{k} -> #{result.inspect}")
+    end
+  rescue StandardError
+    nil
+  end
+
+  def self.engine_enter_check
+    return unless PLATFORM == "android" && defined?(::Input) && ::Input.respond_to?(:fandex_pressex?)
+    return unless typing_on?
+    [[40, "Enter"], [41, "Esc"], [42, "Backspace"]].each do |c, n|
+      down = ::Input.fandex_pressex?(c) rescue false
+      next unless down
+      @engine_keys ||= {}
+      next if @engine_keys[n]
+      @engine_keys[n] = true
+      log("Engine sees #{n} pressed (KEY_RETURN #{(::Input::KEY_RETURN rescue "none").inspect}, joiplay #{$joiplay.inspect})")
+    end
+  rescue StandardError
+    nil
+  end
+
   def self.rehook_input
+    engine_enter_check
     return if @input_rehooked
     @input_rehook_tries = (@input_rehook_tries || 0) + 1
     return unless @input_rehook_tries % 60 == 1
@@ -2526,8 +2558,11 @@ if defined?(::Input)
         # controller buttons from FanDex, so a key would count twice; leave
         # their key names as the engine answers them.
         code = FanDex::KEYS.fetch(code, code) if code.is_a?(Symbol) && !defined?(::Input::DEFAULT_INPUT_MAPPINGS)
+        raw = code
         code = FanDex.vk_to_scancode(code) if code.is_a?(Integer) && FanDex.windows_key_numbers?
-        send(plain, code, *rest)
+        r = send(plain, code, *rest)
+        FanDex.key_trace(name, raw, r) if r || raw == 13 || raw == 27 || raw == 8 || raw.is_a?(Symbol)
+        r
       end
       FanDex::INPUT_WRAPPERS[name] = instance_method(name)
     end
