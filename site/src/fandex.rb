@@ -4157,25 +4157,66 @@ module FanDex
         return unless Companion.on?
         # Newer Essentials: a plain method (def pbMessageDisplay). Older
         # Essentials (GS Vitro and other games of that age): Kernel.pbMessageDisplay.
-        owners = [::Object, ::Kernel].select { |m| m.private_method_defined?(:pbMessageDisplay) || m.method_defined?(:pbMessageDisplay) }
-        owners << ::Kernel.singleton_class if ::Kernel.singleton_class.method_defined?(:pbMessageDisplay) ||
-                                               ::Kernel.singleton_class.private_method_defined?(:pbMessageDisplay)
-        owners.uniq!
-        return if owners.empty?
+        # Some games only have pbMessage, or rename things; the last resort is
+        # the event command that shows text (works in any RPG Maker XP game).
+        name, arg = nil, 0
+        owners = []
+        [[:pbMessageDisplay, 1], [:pbMessage, 0]].each do |nm, ai|
+          found = [::Object, ::Kernel, ::Kernel.singleton_class].select { |m| m.private_method_defined?(nm) || m.method_defined?(nm) }
+          next if found.empty?
+          name, arg, owners = nm, ai, found
+          break
+        end
+        if owners.empty?
+          interp = [:Game_Interpreter, :Interpreter].map { |c| ::Object.const_defined?(c) ? ::Object.const_get(c) : nil }
+                     .compact.find { |c| c.method_defined?(:command_101) || c.private_method_defined?(:command_101) }
+          if interp && @tries > 300
+            @hooked = true
+            interp.class_eval do
+              alias_method :fandex_talk_101, :command_101
+              define_method(:command_101) do |*a, &b|
+                begin
+                  if @list && @list[@index]
+                    lines = [@list[@index].parameters[0].to_s]
+                    i = @index + 1
+                    while @list[i] && @list[i].code == 401
+                      lines << @list[i].parameters[0].to_s
+                      i += 1
+                    end
+                    FanDex::Talk.add(lines.join(" "))
+                  end
+                rescue StandardError
+                  nil
+                end
+                fandex_talk_101(*a, &b)
+              end
+            end
+            FanDex.log("Dialogue log on (event text, #{interp})")
+            return
+          end
+          if @tries == 1 || @tries == 301
+            cands = (::Kernel.singleton_class.instance_methods(false) + ::Object.private_instance_methods(false))
+                      .map(&:to_s).grep(/mess|msg|text/i).first(20)
+            FanDex.log("Dialogue log: no message method yet (seen: #{cands.join(' ')})")
+          end
+          return
+        end
         @hooked = true
         owners.each do |owner|
-          was_private = owner.private_method_defined?(:pbMessageDisplay)
+          was_private = owner.private_method_defined?(name)
+          ai = arg
+          nm = name
           owner.module_eval do
-            alias_method :fandex_talk_display, :pbMessageDisplay
-            define_method(:pbMessageDisplay) do |*a, &b|
-              FanDex::Talk.add(a[1])
-              fandex_talk_display(*a, &b)
+            alias_method :"fandex_talk_#{nm}", nm
+            define_method(nm) do |*a, &b|
+              FanDex::Talk.add(a[ai])
+              send(:"fandex_talk_#{nm}", *a, &b)
             end
-            ruby2_keywords(:pbMessageDisplay) if respond_to?(:ruby2_keywords, true)
-            private :pbMessageDisplay if was_private
+            ruby2_keywords(nm) if respond_to?(:ruby2_keywords, true)
+            private nm if was_private
           end
         end
-        FanDex.log("Dialogue log on (#{owners.map { |o| o.inspect[0, 30] }.join(', ')})")
+        FanDex.log("Dialogue log on (#{name}: #{owners.map { |o| o.inspect[0, 30] }.join(', ')})")
       rescue StandardError => e
         @hooked = true
         FanDex.log("Dialogue log not added: #{e.class}")
