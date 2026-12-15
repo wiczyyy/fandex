@@ -224,7 +224,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // While the companion reads a line aloud, the game plays at a third of its volume.
     private fun duckSound(on: Boolean) {
         val gain = prefs.getFloat("gain", -1f)
-        runCatching { session.setAudioGain(if (on) (if (gain > 0f) gain else 1f) * 0.33f else gain) }
+        // Below 1 the engine turns the game down (eased, so no click).
+        runCatching { session.setAudioGain(if (on) (if (gain > 0f) minOf(gain, 1f) else 1f) * 0.25f else gain) }
     }
 
     private fun retryOldRuby(err: String?): Boolean {

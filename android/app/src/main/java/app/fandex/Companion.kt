@@ -116,6 +116,18 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // The region map shows everywhere; this switches the Map tab (and Home's
     // small map) to the squares of the room or area you're in, and back.
     private var showRoom = false
+    private val talkSwitch by lazy {
+        text("", 12f, CompanionColors.TEXT2, bold = true).apply {
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            visibility = View.GONE
+            setOnClickListener {
+                val on = !settings.getBoolean("talkSpeak", false)
+                settings.edit().putBoolean("talkSpeak", on).apply()
+                if (on) { talkSpoken = talkLines().size; ensureTts() } else tts?.stop()
+                paintTalkSwitch()
+            }
+        }
+    }
     private val roomSwitch by lazy {
         TextView(context).apply {
             textSize = 12f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
@@ -206,8 +218,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         top.addView(battText)
         col.addView(top)
         col.addView(View(context).apply { setBackgroundColor(CompanionColors.LINE) }, LinearLayout.LayoutParams(-1, dp(1)))
-        val head = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(8), dp(4), dp(6)) }
-        head.addView(place); head.addView(sub)
+        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), dp(4), dp(6)) }
+        val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(place); words.addView(sub)
+        head.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        // Talk: the Read aloud switch stays up here, always in reach.
+        head.addView(talkSwitch, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         headBox = head
         col.addView(head)
         val body = FrameLayout(context)
@@ -387,6 +403,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         mapView.visibility = if (s != null && tab == "map" && !hasRegion) View.VISIBLE else View.GONE
         regionView.visibility = if (s != null && tab == "map" && hasRegion) View.VISIBLE else View.GONE
         roomSwitch.visibility = if (s != null && tab == "map" && regionView.ready) View.VISIBLE else View.GONE
+        talkSwitch.visibility = if (s != null && tab == "talk") View.VISIBLE else View.GONE
         roomSwitch.text = if (showRoom) "Region map" else "This area"
         roomSwitch.bringToFront()
         partyScroll.visibility = if (s != null && tab == "party") View.VISIBLE else View.GONE
@@ -532,6 +549,13 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private var talkSeen = -1 // lines the player has already seen (new ones get a teal outline)
     private var talkSpoken = -1
     private var tts: android.speech.tts.TextToSpeech? = null
+    private fun paintTalkSwitch() {
+        val speak = settings.getBoolean("talkSpeak", false)
+        talkSwitch.text = if (speak) "🔈  Reading aloud" else "🔈  Read aloud: off"
+        talkSwitch.setTextColor(if (speak) CompanionColors.TEAL_LIGHT else CompanionColors.TEXT2)
+        talkSwitch.background = TypeMarks.withMark(rounded(if (speak) Color.argb(60, 0x3F, 0xC8, 0xA8) else CompanionColors.CARD, 14,
+            if (speak) CompanionColors.TEAL else CompanionColors.LINE), null, 0, dp(14).toFloat())
+    }
 
     private data class Line(val text: String, val who: String?, val place: String, val sys: Boolean)
 
@@ -551,17 +575,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
 
     private fun buildTalk() {
         val lines = talkLines()
-        val speak = settings.getBoolean("talkSpeak", false)
-        otherList.addView(text(if (speak) "🔈  Reading aloud: on" else "🔈  Read aloud: off", 12f, if (speak) CompanionColors.TEAL_LIGHT else CompanionColors.TEXT2, bold = true).apply {
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            background = TypeMarks.withMark(rounded(CompanionColors.CARD, 14, CompanionColors.LINE), null, 0, dp(14).toFloat())
-            setOnClickListener {
-                val on = !settings.getBoolean("talkSpeak", false)
-                settings.edit().putBoolean("talkSpeak", on).apply()
-                if (on) { talkSpoken = talkLines().size; ensureTts() } else tts?.stop()
-                render()
-            }
-        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END; bottomMargin = dp(6) })
+        paintTalkSwitch()
         if (lines.isEmpty()) {
             otherList.addView(text("Nothing yet. What characters say in the game shows up here, so you can read back anything you skipped past.", 13f, CompanionColors.SOFT))
             return
