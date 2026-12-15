@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -393,6 +394,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         android.view.Choreographer.getInstance().removeFrameCallback(pacer)
         http?.stop()
         super.onDestroy()
+        if (restartAfterClose) {
+            val again = Intent(applicationContext, GameActivity::class.java).putExtras(intent)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val app = applicationContext
+            // The engine shuts down on its own thread; give it a moment.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ app.startActivity(again) }, 900)
+        }
     }
 
     // ---- Menu ----
@@ -1350,9 +1358,14 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         infoText?.text = "$time  ·  🔋 $pct%" + if (speed != 1f) "  ·  ${speedLabel(speed)}" else ""
     }
 
+    // Restart: close this game completely first, then open it again. Opening the
+    // new one straight away ran two copies of the engine side by side for a
+    // moment, and the new one often froze.
+    private var restartAfterClose = false
+
     private fun recreateGame() {
-        // Save first? The game saves itself; restarting just reloads it with the new shape.
-        startActivity(intent)
+        restartAfterClose = true
+        Toast.makeText(this, "Restarting ${game.title}…", Toast.LENGTH_SHORT).show()
         finish()
     }
 
