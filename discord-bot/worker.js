@@ -226,6 +226,7 @@ export default {
       }
     }
     if (request.method === "GET" && url.pathname === "/stats") return json(await counts(env));
+    if (url.pathname === "/saves" || url.pathname.startsWith("/saves/")) return savesRoute(request, env, url);
     if (url.pathname === "/hit") {
       try { hit(request, env); } catch (e) { /* never break the website */ }
       return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*" } });
@@ -258,3 +259,70 @@ export default {
     })());
   },
 };
+
+
+// ---- Moving saves between devices ----------------------------------------
+// The app uploads a game's saves as one zip and gets a 6-digit code; the other
+// device downloads it with that code. Each upload lives in its own small
+// Durable Object, which deletes itself 24 hours later.
+const SAVES_MAX = 24 * 1024 * 1024;      // 24 MB is far above any save folder
+const SAVES_TTL = 24 * 60 * 60 * 1000;
+const CHUNK = 1024 * 1024;               // stored in 1 MB pieces
+
+async function savesRoute(request, env, url) {
+  const cors = { "Access-Control-Allow-Origin": "*" };
+  if (!env.SAVES) return new Response("Not set up", { status: 503, headers: cors });
+  if (request.method === "POST" && url.pathname === "/saves") {
+    const len = Number(request.headers.get("content-length") || 0);
+    if (len > SAVES_MAX) return new Response("Too big", { status: 413, headers: cors });
+    const body = await request.arrayBuffer();
+    if (body.byteLength === 0 || body.byteLength > SAVES_MAX) return new Response("Empty or too big", { status: 413, headers: cors });
+    const game = (request.headers.get("x-game") || "").slice(0, 80);
+    for (let tries = 0; tries < 8; tries++) {
+      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+      const stub = env.SAVES.get(env.SAVES.idFromName(code));
+      const r = await stub.fetch("https://saves/put", { method: "POST", body, headers: { "x-game": game } });
+      if (r.status === 200) return json({ code, expires: Date.now() + SAVES_TTL });
+    }
+    return new Response("Busy, try again", { status: 503, headers: cors });
+  }
+  const m = url.pathname.match(/^\/saves\/(\d{6})$/);
+  if (request.method === "GET" && m) {
+    const stub = env.SAVES.get(env.SAVES.idFromName(m[1]));
+    const r = await stub.fetch("https://saves/get");
+    return new Response(r.body, { status: r.status, headers: { ...cors, "content-type": "application/zip", "x-game": r.headers.get("x-game") || "" } });
+  }
+  return new Response("Not found", { status: 404, headers: cors });
+}
+
+export class SaveDrop {
+  constructor(state) { this.state = state; }
+  async fetch(request) {
+    const url = new URL(request.url);
+    const st = this.state.storage;
+    if (url.pathname === "/put") {
+      const used = await st.get("parts");
+      if (used) return new Response("Taken", { status: 409 });
+      const buf = new Uint8Array(await request.arrayBuffer());
+      const parts = Math.ceil(buf.byteLength / CHUNK);
+      for (let i = 0; i < parts; i++) await st.put("p" + i, buf.slice(i * CHUNK, (i + 1) * CHUNK));
+      await st.put("parts", parts);
+      await st.put("game", request.headers.get("x-game") || "");
+      await st.setAlarm(Date.now() + SAVES_TTL);
+      return new Response("ok");
+    }
+    if (url.pathname === "/get") {
+      const parts = await st.get("parts");
+      if (!parts) return new Response("No saves with that code (it may have expired)", { status: 404 });
+      const pieces = [];
+      let total = 0;
+      for (let i = 0; i < parts; i++) { const p = await st.get("p" + i); pieces.push(p); total += p.byteLength; }
+      const out = new Uint8Array(total);
+      let at = 0;
+      for (const p of pieces) { out.set(p, at); at += p.byteLength; }
+      return new Response(out, { headers: { "x-game": (await st.get("game")) || "" } });
+    }
+    return new Response("?", { status: 404 });
+  }
+  async alarm() { await this.state.storage.deleteAll(); }
+}

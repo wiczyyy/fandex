@@ -22,3 +22,12 @@ crons = ["17 0 * * *"]
 [[analytics_engine_datasets]]
 binding = "HITS"
 dataset = "fandex_hits"
+
+# Moving saves between devices: one tiny store per 6-digit code, gone after 24 hours.
+[[durable_objects.bindings]]
+name = "SAVES"
+class_name = "SaveDrop"
+
+[[migrations]]
+tag = "v1-saves"
+new_sqlite_classes = ["SaveDrop"]
