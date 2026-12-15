@@ -3418,12 +3418,40 @@ module FanDex
       # read their data files again on every lookup.
       def name_of(kind, x)
         return nil if x.nil?
-        return str(x.name) if x.respond_to?(:name) && !x.is_a?(Integer) && !x.is_a?(Symbol)
+        if x.respond_to?(:name) && !x.is_a?(Integer) && !x.is_a?(Symbol)
+          n = str(x.name)
+          return kind == "Type" ? english_type(n) : n
+        end
         @names ||= {}
         k = [kind, x]
         return @names[k] if @names.key?(k)
         @names.clear if @names.size > 5000
-        @names[k] = name_lookup(kind, x)
+        n = name_lookup(kind, x)
+        n = english_type(n) if kind == "Type" && n
+        @names[k] = n
+      end
+
+      # Type names from Spanish, French, Italian, German and Portuguese copies of
+      # Essentials, in English, so the companion's colours, cards and matchups
+      # know them ("Fuego" -> "Fire").
+      TYPES_EN = {}
+      {
+        "Normal" => %w[normal], "Fire" => %w[fuego feu fuoco feuer fogo],
+        "Water" => %w[agua eau acqua wasser], "Grass" => %w[planta plante erba pflanza grama],
+        "Electric" => %w[electrico electrik elettro elektro eletrico], "Ice" => %w[hielo glace ghiaccio eis gelo],
+        "Fighting" => %w[lucha combat lotta kampf lutador], "Poison" => %w[veneno poison veleno gift],
+        "Ground" => %w[tierra sol terra boden], "Flying" => %w[volador vol volante flug voador],
+        "Psychic" => %w[psiquico psy psico psycho psiquico], "Bug" => %w[bicho insecte coleottero kafer inseto],
+        "Rock" => %w[roca roche roccia gestein pedra], "Ghost" => %w[fantasma spectre spettro geist],
+        "Dragon" => %w[dragon drago drache dragao], "Dark" => %w[siniestro tenebres buio unlicht sombrio],
+        "Steel" => %w[acero acier acciaio stahl aco], "Fairy" => %w[hada fee folletto feen fada],
+        "???" => %w[???]
+      }.each { |en, words| words.each { |w| TYPES_EN[w] = en } }
+      def english_type(name)
+        key = name.to_s.downcase.strip
+        { "\u00e1" => "a", "\u00e9" => "e", "\u00ed" => "i", "\u00f3" => "o", "\u00fa" => "u",
+          "\u00e8" => "e", "\u00e4" => "a", "\u00e3" => "a", "\u00e7" => "c" }.each { |a, b| key = key.gsub(a, b) }
+        TYPES_EN[key] || name
       end
 
       def name_lookup(kind, x)
