@@ -226,7 +226,10 @@ export default {
       }
     }
     if (request.method === "GET" && url.pathname === "/stats") return json(await counts(env));
-    if (url.pathname === "/saves" || url.pathname.startsWith("/saves/")) return savesRoute(request, env, url);
+    if (url.pathname === "/saves" || url.pathname.startsWith("/saves/")) {
+      try { return await savesRoute(request, env, url); }
+      catch (e) { return new Response("Saves error: " + (e && e.message), { status: 500, headers: { "Access-Control-Allow-Origin": "*" } }); }
+    }
     if (url.pathname === "/hit") {
       try { hit(request, env); } catch (e) { /* never break the website */ }
       return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*" } });
@@ -282,7 +285,7 @@ async function savesRoute(request, env, url) {
       const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
       const stub = env.SAVES.get(env.SAVES.idFromName(code));
       const r = await stub.fetch("https://saves/put", { method: "POST", body, headers: { "x-game": game } });
-      if (r.status === 200) return json({ code, expires: Date.now() + SAVES_TTL });
+      if (r.status === 200) return new Response(JSON.stringify({ code, expires: Date.now() + SAVES_TTL }), { headers: { ...cors, "content-type": "application/json" } });
     }
     return new Response("Busy, try again", { status: 503, headers: cors });
   }
