@@ -2471,11 +2471,14 @@ module FanDex
     # Windows number); that alone marks one of their games.
     return (@vk_game = true) if defined?(::Input::KEY_RETURN) && ::Input::KEY_RETURN == 0x0D
     title = (defined?(::GAMETITLE) ? ::GAMETITLE.to_s : "") rescue ""
-    # Desolation doesn't set GAMETITLE: also ask the engine for the title in
+    # Some games don't set GAMETITLE: also ask the engine for the title in
     # the game's Game.ini.
     title = (::System.game_title.to_s rescue "") if title.empty? && defined?(::System) && ::System.respond_to?(:game_title)
     return false if title.empty?   # the game's scripts haven't said yet; ask again later
-    @vk_game = (title =~ /reborn|rejuvenation|desolation/i) ? true : false
+    # Desolation asks for keys by the engine's own numbers (Backspace 42,
+    # Enter 40); translating them broke Enter there (#73).
+    return (@vk_game = false) if title =~ /desolation/i
+    @vk_game = (title =~ /reborn|rejuvenation/i) ? true : false
   rescue StandardError
     false
   end
