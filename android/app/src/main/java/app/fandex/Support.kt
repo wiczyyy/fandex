@@ -67,6 +67,11 @@ object Support {
         button("GitHub", round(Color.argb(22, 255, 255, 255), 12, Color.argb(36, 255, 255, 255)), GITHUB)
         card.addView(grid)
         card.addView(TextView(act).apply {
+            text = "How FanDex works  →"; textSize = 13.5f; setTextColor(Color.rgb(0x7E, 0xE6, 0xD2)); typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(2))
+            setOnClickListener { dlg.dismiss(); Welcome.show(act) }
+        })
+        card.addView(TextView(act).apply {
             text = "FanDex is a fan project, not affiliated with Nintendo, Game Freak or The Pokémon Company."
             textSize = 11f; setTextColor(soft); gravity = Gravity.CENTER; setPadding(dp(4), dp(10), dp(4), 0)
         })

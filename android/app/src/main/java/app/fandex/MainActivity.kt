@@ -225,6 +225,7 @@ class MainActivity : AppCompatActivity() {
         refresh()
         CrashReport.showIfAny(this)
         Reporter.pendingSpeedCheck(this)
+        Welcome.refresh()
         offerRestoreOrBackUp()
         checkPendingDownload()
         checkForAppUpdate()
@@ -389,7 +390,7 @@ class MainActivity : AppCompatActivity() {
                         }.onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
                         restoreAsked = false
                     }
-                    .setNegativeButton("I'm new", null).show()
+                    .setNegativeButton("I'm new") { _, _ -> Welcome.show(this) }.show()
             }
             return
         }
