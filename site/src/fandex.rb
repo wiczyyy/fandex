@@ -2466,18 +2466,19 @@ module FanDex
   end
 
   def self.windows_key_numbers_now?
-    return (@vk_game = true) if defined?(::Rejuv)
-    # The Reborn team's scripts name Enter as Input::KEY_RETURN = 0x0D (the
-    # Windows number); that alone marks one of their games.
-    return (@vk_game = true) if defined?(::Input::KEY_RETURN) && ::Input::KEY_RETURN == 0x0D
     title = (defined?(::GAMETITLE) ? ::GAMETITLE.to_s : "") rescue ""
     # Some games don't set GAMETITLE: also ask the engine for the title in
     # the game's Game.ini.
     title = (::System.game_title.to_s rescue "") if title.empty? && defined?(::System) && ::System.respond_to?(:game_title)
-    return false if title.empty?   # the game's scripts haven't said yet; ask again later
     # Desolation asks for keys by the engine's own numbers (Backspace 42,
-    # Enter 40); translating them broke Enter there (#73).
+    # Enter 40); translating them broke Enter there (#73). It shares code with
+    # Rejuvenation (it even defines Rejuv), so its name is checked first (#75).
     return (@vk_game = false) if title =~ /desolation/i
+    return (@vk_game = true) if defined?(::Rejuv)
+    # The Reborn team's scripts name Enter as Input::KEY_RETURN = 0x0D (the
+    # Windows number); that alone marks one of their games.
+    return (@vk_game = true) if defined?(::Input::KEY_RETURN) && ::Input::KEY_RETURN == 0x0D
+    return false if title.empty?   # the game's scripts haven't said yet; ask again later
     @vk_game = (title =~ /reborn|rejuvenation/i) ? true : false
   rescue StandardError
     false
