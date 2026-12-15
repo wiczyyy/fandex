@@ -3688,7 +3688,8 @@ module FanDex
           next if x.nil? || t { x.fainted? } || t { x.hp }.to_i <= 0
           types = battler_types(x).map { |y| name_of("Type", y) }.compact.uniq
           info = { "name" => str(t { x.name }), "level" => t { x.level }, "hp" => t { x.hp }, "max" => t { x.totalhp },
-                   "types" => types, "status" => status_name(t { x.status }) }
+                   "types" => types, "status" => status_name(t { x.status }),
+                   "spd" => (t { x.pbSpeed } || t { x.speed }) }
           if i.odd?
             pk = t { x.pokemon }
             if pk
@@ -3706,7 +3707,8 @@ module FanDex
               power = t { m.power } || t { m.baseDamage } || t { m.base_damage } || t { m.basedamage }
               { "name" => name_of("Move", id), "type" => name_of("Type", t { m.type }),
                 "power" => power, "cat" => cat.to_s.downcase, "pp" => t { m.pp }, "max" => t { m.total_pp } || t { m.totalpp },
-                "dmg" => (t { damage_range(x, target, t { m.type }, power, cat.to_s.downcase) } if target) }
+                "dmg" => (t { damage_range(x, target, t { m.type }, power, cat.to_s.downcase) } if target),
+                "prio" => (t { m.priority } || 0) }
             end.compact
             mine = info
           end

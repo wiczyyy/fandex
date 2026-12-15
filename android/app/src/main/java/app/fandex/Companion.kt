@@ -795,7 +795,14 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             side.addView(head)
             val fr = foe.optInt("hp").toFloat() / maxOf(1, foe.optInt("max"))
             side.addView(HpBarView(context, fr, hpColor(fr)), LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(4) })
-            side.addView(text("Tap for info  ›", 11f, CompanionColors.TEXT2).apply { setPadding(0, dp(4), 0, 0) })
+            // Who probably moves first: both Speeds are known, but priority
+            // moves, abilities, items and ties can change it, hence "probably".
+            val mySpd = b.optJSONObject("mine")?.optInt("spd", 0) ?: 0
+            val foeSpd = foe.optInt("spd", 0)
+            val order = if (f == 0 && dmgPreview() && mySpd > 0 && foeSpd > 0 && mySpd != foeSpd)
+                (if (mySpd > foeSpd) "You'll probably move first" else "They'll probably move first") else null
+            side.addView(text(if (order != null) "$order  ·  info ›" else "Tap for info  ›", 11f,
+                if (order != null && mySpd > foeSpd) CompanionColors.TEAL_LIGHT else CompanionColors.TEXT2).apply { setPadding(0, dp(4), 0, 0) })
             card.addView(side, LinearLayout.LayoutParams(0, -2, 1f))
             otherList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
@@ -855,6 +862,13 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val showDmg = dmgPreview() && mv.optJSONArray("dmg")?.length() == 2 && (foe?.optInt("max") ?: 0) > 0
         col.addView(text(line1, 11f, Color.argb(200, 0xF1, 0xEF, 0xF5)).apply {
             setPadding(0, dp(2), if (showDmg) dp(58) else 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            // Priority moves (Quick Attack and friends) always go first.
+            if (dmgPreview() && mv.optInt("prio", 0) > 0) {
+                val sp = android.text.SpannableString("Goes first · $line1")
+                sp.setSpan(android.text.style.ForegroundColorSpan(CompanionColors.TEAL_LIGHT), 0, 10, 0)
+                sp.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, 10, 0)
+                text = sp
+            }
         })
         if (!mv.isNull("pp")) {
             val pp = mv.optInt("pp"); val mx = maxOf(1, mv.optInt("max"))
@@ -873,6 +887,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             when {
                 hp > 0 && lo >= hp -> est.addView(text("KO", 10f, CompanionColors.TEAL, bold = true).apply { gravity = Gravity.END })
                 hp > 0 && hi >= hp -> est.addView(text("Could KO", 10f, CompanionColors.TEAL, bold = true).apply { gravity = Gravity.END })
+                // How many hits from where the foe is now.
+                hp > 0 && hi > 0 && lo > 0 -> {
+                    val few = (hp + hi - 1) / hi; val most = (hp + lo - 1) / lo
+                    val label = when { few > 9 -> "10+ hits"; few == most -> "$few hits"; else -> "$few–${minOf(most, 10)}${if (most > 10) "+" else ""} hits" }
+                    est.addView(text(label, 10f, Color.argb(225, 0xE1, 0xDE, 0xEB), bold = true).apply { gravity = Gravity.END })
+                }
             }
             val range = if (pct(lo) == pct(hi)) "${pct(hi)}%" else "${pct(lo)}–${pct(hi)}%"
             est.addView(text(range, 15f, Color.WHITE, bold = true).apply { gravity = Gravity.END })
