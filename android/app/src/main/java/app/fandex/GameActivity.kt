@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.input.InputManager
 import android.os.Bundle
+import android.text.Editable
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -102,6 +103,23 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private val prefs by lazy { getSharedPreferences("fandex-settings", MODE_PRIVATE) }
     private fun opt(name: String, def: Boolean) = prefs.getBoolean(name, def)
     private fun setOpt(name: String, v: Boolean) = prefs.edit().putBoolean(name, v).apply()
+
+    // Gameplay switches (Settings > Gameplay), kept for each game and handed to
+    // the game script in fandex-companion/gameplay.json.
+    private fun gopt(name: String) = prefs.getBoolean("$name.${game.id}", false)
+    private fun setGopt(name: String, v: Boolean) { prefs.edit().putBoolean("$name.${game.id}", v).apply(); writeGameplay() }
+    private fun writeGameplay() {
+        val json = "{\"wildOff\":${gopt("wildOff")},\"noHms\":${gopt("noHms")},\"runIndoors\":${gopt("runIndoors")}}"
+        Thread {
+            val dirs = listOf(File(game.dir, "fandex-companion")) + GameFolders.writeDirs(Setup.savesDir(this, game)).map { File(it, "fandex-companion") }
+            dirs.forEach { d -> runCatching { d.mkdirs(); File(d, "gameplay.json").writeText(json) } }
+        }.start()
+    }
+
+    // A saves file picked from Settings > Tools > Get saves.
+    private val pickSaves = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) SaveTransfer.fromFile(uri)
+    }
     private var autoFire = false
     private var info: TextView? = null
     private var infoBox: View? = null
@@ -305,6 +323,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     }
 
     private fun startGame(refresh: Float) {
+        writeGameplay()
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         runCatching { com.swordfish.libretrodroid.LibretroDroid.takeShutdownRequest() } // clear a leftover from last time
         window.decorView.postDelayed(quitWatch, 2000)
@@ -916,15 +935,93 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         action("Restart", Color.WHITE) { handOff { confirmRestart() } }
         action("Resume", Color.WHITE) { dlg.dismiss() }
         panel.addView(quick)
-        fun section(t: String) = panel.addView(label(t.uppercase(), 11f, soft, true).apply { letterSpacing = 0.06f; setPadding(dp(3), dp(12), 0, dp(6)) })
+
+        // ---- Settings: a search field, the groups, and the chosen group's tiles ----
+        val groups = listOf("Gameplay", "Tools", "Screen", "Sound", "Controls", "Companion", "Speed", "About")
+        var group = prefs.getString("settingsGroup", "Gameplay")?.takeIf { it in groups } ?: "Gameplay"
+        var query = ""
+        val search = android.widget.EditText(this).apply {
+            hint = "Search settings"; setHintTextColor(soft); setTextColor(Color.WHITE); textSize = 14f
+            setSingleLine(true)
+            background = round(Color.argb(18, 255, 255, 255), Color.argb(40, 255, 255, 255), 20)
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+            // No focus until tapped: a controller keeps working the menu, and the
+            // keyboard only opens when the field is touched.
+            isFocusable = false; isFocusableInTouchMode = false
+            setOnClickListener {
+                isFocusable = true; isFocusableInTouchMode = true; requestFocus()
+                (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+        panel.addView(search, android.widget.LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(3), dp(8), dp(3), dp(4)) })
+
+        val dmw = resources.displayMetrics
+        val wide = dmw.widthPixels > dmw.heightPixels && dmw.widthPixels / dmw.density >= 600
+        val content = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val pickers = ArrayList<Pair<String, TextView>>()
+        fun paintPickers() {
+            for ((g, v) in pickers) {
+                val sel = g == group && query.isEmpty()
+                v.setTextColor(if (sel) Color.WHITE else Color.argb(200, 255, 255, 255))
+                v.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                v.background = if (sel) round(Color.rgb(0x3B, 0x18, 0x20), red, 18) else round(Color.argb(16, 255, 255, 255), Color.argb(26, 255, 255, 255), 18)
+            }
+        }
+        var fill: () -> Unit = {}
+        fun picker(g: String) = label(g, 13f, Color.WHITE).apply {
+            maxLines = 1; gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.CENTER
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnClickListener {
+                group = g; prefs.edit().putString("settingsGroup", g).apply()
+                if (query.isNotEmpty()) search.setText("") else { paintPickers(); fill() }
+                buzz(it)
+            }
+            pickers.add(g to this)
+        }
+        if (wide) {
+            val side = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            for (g in groups) side.addView(picker(g), android.widget.LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(3), 0, dp(3)) })
+            val body = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+            body.addView(side, android.widget.LinearLayout.LayoutParams(dp(130), -2).apply { setMargins(dp(3), dp(6), dp(6), 0) })
+            body.addView(content, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            panel.addView(body)
+        } else {
+            val chips = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+            for (g in groups) chips.addView(picker(g), android.widget.LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(3), 0, dp(3), 0) })
+            panel.addView(android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false; addView(chips)
+            }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(6), 0, dp(2)) })
+            panel.addView(content)
+        }
+
+        // Which tiles show: the chosen group's, or (while searching) every tile
+        // whose name or note matches, under its group's name.
+        var curGroup = ""
+        var secStarted = false
+        var shown = 0
+        fun section(t: String) { curGroup = t; secStarted = false }
         // Two tiles per row, equal widths (text is cut short rather than
         // pushing the panel wider than the screen).
         var block: android.widget.LinearLayout? = null
         var rowNow: android.widget.LinearLayout? = null
         fun newGrid() {
             block = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            panel.addView(block)
+            content.addView(block)
             rowNow = null
+        }
+        fun visible(name: String, note: String?): Boolean {
+            val ok = if (query.isEmpty()) curGroup == group
+                     else name.contains(query, true) || (note?.contains(query, true) == true) || curGroup.contains(query, true)
+            if (!ok) return false
+            if (!secStarted) {
+                secStarted = true
+                if (query.isNotEmpty() || !wide) content.addView(label(curGroup.uppercase(), 11f, soft, true).apply { letterSpacing = 0.06f; setPadding(dp(3), dp(12), 0, dp(6)) })
+                else content.addView(View(this), android.widget.LinearLayout.LayoutParams(1, dp(6)))
+                newGrid()
+            }
+            shown++
+            return true
         }
         fun cell(v: View) {
             var r = rowNow
@@ -937,6 +1034,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
         // A toggle tile: a light on the left and the name; red glow when on.
         fun toggle(name: String, note: String?, isOn: () -> Boolean, flip: (Boolean) -> Unit) {
+            if (!visible(name, note)) return
             val dot = View(this)
             val text = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
             text.addView(label(name, 13f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
@@ -966,63 +1064,113 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             cell(tile)
         }
         // A row that opens a choice or another window.
-        fun row(name: String, value: String, f: () -> Unit) {
+        fun row(name: String, value: String, note: String?, f: () -> Unit) {
+            if (!visible(name, note)) return
+            val words = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            words.addView(label(name, 13f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            if (note != null) words.addView(label(note, 10f, soft).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             val r = android.widget.LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48)
                 background = android.graphics.drawable.InsetDrawable(round(Color.argb(16, 255, 255, 255), Color.argb(26, 255, 255, 255), 11), dp(2))
                 setPadding(dp(14), dp(10), dp(14), dp(10))
-                addView(label(name, 13f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-                addView(label(value, 13f, Color.rgb(0xFF, 0x8A, 0x9A), true))
+                addView(words, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label(value, 13f, Color.rgb(0xFF, 0x8A, 0x9A), true).apply { setPadding(dp(8), 0, 0, 0) })
                 setOnClickListener { f() }
             }
             cell(r)
         }
         val later = "Applies next start"
         fun nextStart() = Toast.makeText(this, "This applies the next time you start the game.", Toast.LENGTH_SHORT).show()
+        // Back in the game after a tools window closes without restarting it.
+        val resume: () -> Unit = { if (started && !isFinishing) session.start() }
 
-        section("Screen"); newGrid()
-        toggle("Portrait", "Turns right away", { opt("portrait", false) }) { v ->
-            setOpt("portrait", v)
-            requestedOrientation = if (v) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            session.viewportAlignment = if (v) com.swordfish.libretrodroid.ViewportAlignment.TOP else com.swordfish.libretrodroid.ViewportAlignment.CENTER
+        fill = {
+            content.removeAllViews(); block = null; rowNow = null; shown = 0
+
+            section("Gameplay")
+            toggle("Wild Pokémon", "Off stops random wild battles", { !gopt("wildOff") }) { v -> setGopt("wildOff", !v) }
+            toggle("No HMs needed", "Field moves work without the move", { gopt("noHms") }) { v -> setGopt("noHms", v) }
+            toggle("Run indoors", "Running shoes inside buildings too", { gopt("runIndoors") }) { v -> setGopt("runIndoors", v) }
+            toggle("Damage estimates", "On battle moves · a guide", { prefs.getBoolean("dmgPreview", true) }) { v ->
+                prefs.edit().putBoolean("dmgPreview", v).apply()
+            }
+            row("Fast-forward speed", speedLabel(speed), "How fast » runs the game") { handOff { pickSpeed() } }
+            row("Cheats", "›", "Heal, items, level up, money") { handOff { showCheats() } }
+
+            section("Tools")
+            row("Open the PC", "›", "Your boxes, from anywhere") {
+                dlg.dismiss()
+                ui.postDelayed({
+                    session.sendKeyboardEvent(true, 294, 0)
+                    session.sendKeyboardEvent(true, '6'.code, 0)
+                    ui.postDelayed({
+                        session.sendKeyboardEvent(false, '6'.code, 0)
+                        session.sendKeyboardEvent(false, 294, 0)
+                    }, 250)
+                }, 400)
+            }
+            row("Send saves", "›", "A code or a file for another device") { handOff { SaveTransfer.send(this, game, closed = resume) } }
+            row("Get saves", "›", "Restarts the game after") {
+                handOff {
+                    SaveTransfer.get(this, game, { pickSaves.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                        after = { recreateGame() }, closed = resume)
+                }
+            }
+            row("Save backups", "›", "Restarts the game after putting one back") {
+                handOff { SaveBackupScreen.show(this, game, after = { recreateGame() }, closed = resume) }
+            }
+
+            section("Screen")
+            toggle("Portrait", "Turns right away", { opt("portrait", false) }) { v ->
+                setOpt("portrait", v)
+                requestedOrientation = if (v) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                session.viewportAlignment = if (v) com.swordfish.libretrodroid.ViewportAlignment.TOP else com.swordfish.libretrodroid.ViewportAlignment.CENTER
+            }
+            toggle("Widescreen", "Restarts the game", { game.screen == "wide" }) { v ->
+                game.screen = if (v) "wide" else "fit"
+                Library.update(this, game)
+                handedOff = true; dlg.dismiss(); recreateGame()
+            }
+            toggle("Stretch", "Fills the screen, changes the shape", { opt("stretch", false) }) { v -> setOpt("stretch", v); applyStretch() }
+            toggle("Blurred sides", later, { opt("blurbg", false) }) { v -> setOpt("blurbg", v); nextStart() }
+            toggle("Time and battery", "Shown over the game", { opt("info", false) }) { v -> setOpt("info", v); updateInfo() }
+
+            section("Sound")
+            toggle("Mute", "No sound", { muted }) { v -> muted = v; session.audioEnabled = !v }
+            row("Volume", prefs.getFloat("gain", -1f).let { if (it < 0) "Auto" else "${(it * 100).toInt()}%" }, "Boost quiet games") { handOff { pickVolume() } }
+
+            section("Controls")
+            toggle("On-screen buttons", "Touch controls on the screen", { pad != null }) { v -> forcePad = v; updatePad(); paintToolbar() }
+            row("Button size", "›", "Size and look of the buttons") { handOff { showButtonLook() } }
+            toggle("Vibration", "Buzz on button presses", { opt("vibrate", true) }) { v -> setOpt("vibrate", v) }
+            toggle("Floating stick", "Drag anywhere on the left", { opt("floating", false) }) { v -> setOpt("floating", v); rebuildPad() }
+            toggle("Diagonals", "For the floating stick", { opt("diagonal", false) }) { v -> setOpt("diagonal", v); rebuildPad() }
+            toggle("Auto-fire button", "Presses A again and again", { opt("autofireBtn", false) }) { v -> setOpt("autofireBtn", v); rebuildPad() }
+
+            section("Companion")
+            row("Companion look", "›", "Colours and style") { handOff { showCompanionLook() } }
+
+            section("Speed")
+            toggle("Performance", "Skips frames when behind", { opt("perf", false) }) { v -> setPerformance(v) }
+            toggle("Map optimization", later, { opt("mapOpt", true) }) { v -> setOpt("mapOpt", v); nextStart() }
+            toggle("Animated tiles", later, { opt("animTiles", true) }) { v -> setOpt("animTiles", v); nextStart() }
+
+            section("About")
+            row("Support FanDex", "›", "Help keep FanDex going") { handOff { Support.show(this) { if (started && !isFinishing) session.start() } } }
+            toggle("Speed reports", "Help tune slow phones", { prefs.getString("speedShare", "ask") == "yes" }) { v ->
+                prefs.edit().putString("speedShare", if (v) "yes" else "no").apply()
+            }
+
+            if (shown == 0) content.addView(label("Nothing matches \"$query\"", 13f, soft).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(10)) },
+                android.widget.LinearLayout.LayoutParams(-1, -2))
         }
-        toggle("Widescreen", "Restarts the game", { game.screen == "wide" }) { v ->
-            game.screen = if (v) "wide" else "fit"
-            Library.update(this, game)
-            handedOff = true; dlg.dismiss(); recreateGame()
-        }
-        toggle("Stretch", null, { opt("stretch", false) }) { v -> setOpt("stretch", v); applyStretch() }
-        toggle("Blurred sides", later, { opt("blurbg", false) }) { v -> setOpt("blurbg", v); nextStart() }
-        toggle("Time and battery", null, { opt("info", false) }) { v -> setOpt("info", v); updateInfo() }
-
-        section("Speed"); newGrid()
-        toggle("Performance", "Skips frames when behind", { opt("perf", false) }) { v -> setPerformance(v) }
-        toggle("Map optimization", later, { opt("mapOpt", true) }) { v -> setOpt("mapOpt", v); nextStart() }
-        toggle("Animated tiles", later, { opt("animTiles", true) }) { v -> setOpt("animTiles", v); nextStart() }
-        row("Speed", speedLabel(speed)) { handOff { pickSpeed() } }
-
-        section("Controls"); newGrid()
-        toggle("On-screen buttons", null, { pad != null }) { v -> forcePad = v; updatePad(); paintToolbar() }
-        toggle("Vibration", null, { opt("vibrate", true) }) { v -> setOpt("vibrate", v) }
-        toggle("Floating stick", null, { opt("floating", false) }) { v -> setOpt("floating", v); rebuildPad() }
-        toggle("Diagonals", "Floating stick", { opt("diagonal", false) }) { v -> setOpt("diagonal", v); rebuildPad() }
-        toggle("Auto-fire button", null, { opt("autofireBtn", false) }) { v -> setOpt("autofireBtn", v); rebuildPad() }
-
-        section("Sound"); newGrid()
-        toggle("Mute", null, { muted }) { v -> muted = v; session.audioEnabled = !v }
-        row("Volume", prefs.getFloat("gain", -1f).let { if (it < 0) "Auto" else "${(it * 100).toInt()}%" }) { handOff { pickVolume() } }
-
-        section("More"); newGrid()
-        row("Button size", "›") { handOff { showButtonLook() } }
-        row("Companion look", "›") { handOff { showCompanionLook() } }
-        row("Cheats", "›") { handOff { showCheats() } }
-        toggle("Damage estimates", "On battle moves · a guide", { prefs.getBoolean("dmgPreview", true) }) { v ->
-            prefs.edit().putBoolean("dmgPreview", v).apply()
-        }
-        row("Support FanDex", "›") { handOff { Support.show(this) { if (started && !isFinishing) session.start() } } }
-        toggle("Speed reports", "Help tune slow phones", { prefs.getString("speedShare", "ask") == "yes" }) { v ->
-            prefs.edit().putString("speedShare", if (v) "yes" else "no").apply()
-        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { query = s?.toString()?.trim() ?: ""; paintPickers(); fill() }
+        })
+        paintPickers()
+        fill()
         val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
         panel.addView(label("FanDex $ver · Made by Wiczy", 11.5f, soft).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0)

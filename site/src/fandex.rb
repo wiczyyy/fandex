@@ -217,6 +217,7 @@ module Graphics
       FanDex::Talk.hook
       FanDex::MapOpt.install if FanDex::MAP_OPT
       FanDex.check_cheats
+      FanDex::Gameplay.tick
       FanDex.ensure_exists(true)
       FanDex.fix_caller(true)
       FanDex.companion_tick if FanDex.respond_to?(:companion_tick)
@@ -1060,15 +1061,209 @@ module FanDex
     @transfer_hooked = true
   end
 
+  # Gameplay switches from the app's Settings (off by default): no random wild
+  # encounters, field moves without the HM, running indoors, and the PC from
+  # anywhere. The app writes fandex-companion/gameplay.json; each hook is put
+  # in once the game's scripts define what it wraps.
+  module Gameplay
+    KEYS = [:wildOff, :noHms, :runIndoors].freeze
+    @opts = {}
+    @done = {}
+
+    class << self
+      def on?(k)
+        @opts[k] ? true : false
+      end
+
+      def read_settings
+        t = (FanDex.shared_read("fandex-companion/gameplay.json") rescue nil)
+        return if t.nil?
+        t = t.to_s
+        KEYS.each do |k|
+          v = (t =~ /"#{k}"\s*:\s*true/) ? true : false
+          if v != (@opts[k] ? true : false)
+            @opts[k] = v
+            FanDex.log("Gameplay: #{k} #{v ? 'on' : 'off'}")
+          end
+        end
+      rescue StandardError
+        nil
+      end
+
+      def want_pc
+        @pc_wanted = true
+        FanDex.log("Gameplay: PC asked for")
+      end
+
+      def pc_wanted?
+        @pc_wanted ? true : false
+      end
+
+      def tick
+        @n = (@n || 0) + 1
+        read_settings if @n % 60 == 1
+        return unless @n % 30 == 2
+        return if @done.size >= 6
+        hook_encounters
+        hook_check_move
+        hook_run
+        hook_pc
+      rescue StandardError
+        nil
+      end
+
+      def party
+        t = (defined?($player) && $player) || (defined?($Trainer) && $Trainer)
+        t && t.respond_to?(:party) ? t.party.compact : []
+      rescue StandardError
+        []
+      end
+
+      def first_mon
+        party.find { |pk| !(pk.respond_to?(:egg?) ? pk.egg? : (pk.respond_to?(:isEgg?) && pk.isEgg?)) }
+      rescue StandardError
+        nil
+      end
+
+      def owners(nm)
+        [::Object, ::Kernel.singleton_class].select { |o| o.private_method_defined?(nm) || o.method_defined?(nm) }
+      end
+
+      # Wrap method nm of each owner so that the block decides the result.
+      def wrap(owner, nm, tag, &decide)
+        al = :"fandex_gp_#{nm.to_s.sub('?', '_q')}"
+        return false if owner.private_method_defined?(al) || owner.method_defined?(al)
+        was_private = owner.private_method_defined?(nm)
+        owner.class_eval do
+          alias_method al, nm
+          define_method(nm) do |*a, &b|
+            orig = send(al, *a, &b)
+            begin
+              decide.call(self, orig, a)
+            rescue StandardError
+              orig
+            end
+          end
+          ruby2_keywords(nm) if respond_to?(:ruby2_keywords, true)
+          private nm if was_private
+        end
+        FanDex.log("Gameplay: #{tag} ready (#{owner.inspect[0, 40]})")
+        true
+      end
+
+      def hook_encounters
+        unless @done[:enc]
+          os = owners(:pbEncounter)
+          os.each { |o| wrap(o, :pbEncounter, "wild Pokemon switch") { |_s, orig, _a| on?(:wildOff) ? false : orig } }
+          @done[:enc] = true unless os.empty?
+        end
+        if !@done[:enc2] && defined?(::PokemonEncounters) && ::PokemonEncounters.method_defined?(:encounter_triggered?)
+          wrap(::PokemonEncounters, :encounter_triggered?, "wild Pokemon switch (v19+)") { |_s, orig, _a| on?(:wildOff) ? false : orig }
+          @done[:enc2] = true
+        end
+      end
+
+      def hook_check_move
+        unless @done[:hm]
+          os = owners(:pbCheckMove)
+          os.each { |o| wrap(o, :pbCheckMove, "no HMs needed") { |_s, orig, _a| (orig.nil? && on?(:noHms)) ? first_mon : orig } }
+          @done[:hm] = true unless os.empty?
+        end
+        unless @done[:hm2]
+          ks = [:Player, :PokeBattle_Trainer, :Trainer].map { |c| ::Object.const_defined?(c) ? ::Object.const_get(c) : nil }
+                 .compact.select { |k| k.is_a?(::Class) && k.method_defined?(:get_pokemon_with_move) }
+          ks.each { |k| wrap(k, :get_pokemon_with_move, "no HMs needed (v20+)") { |_s, orig, _a| (orig.nil? && on?(:noHms)) ? first_mon : orig } }
+          @done[:hm2] = true unless ks.empty?
+        end
+      end
+
+      def can_run_now?
+        g = defined?($PokemonGlobal) ? $PokemonGlobal : nil
+        shoes = (g && g.respond_to?(:runningShoes) && g.runningShoes) ||
+                (defined?($player) && $player.respond_to?(:has_running_shoes) && $player.has_running_shoes)
+        return false unless shoes
+        held = (::Input.press?(::Input::A) rescue false)
+        held ||= (::Input.press?(::Input::BACK) rescue false) if defined?(::Input::BACK)
+        return false unless held
+        if g
+          return false if (g.respond_to?(:surfing) && g.surfing) || (g.respond_to?(:diving) && g.diving) ||
+                          (g.respond_to?(:bicycle) && g.bicycle)
+        end
+        return false if defined?($game_player) && $game_player.respond_to?(:move_route_forcing) && $game_player.move_route_forcing
+        if ::Object.private_method_defined?(:pbMapInterpreterRunning?) || ::Object.method_defined?(:pbMapInterpreterRunning?)
+          return false if ::Object.new.send(:pbMapInterpreterRunning?)
+        end
+        true
+      rescue StandardError
+        false
+      end
+
+      def hook_run
+        return if @done[:run] || !defined?(::Game_Player)
+        hit = false
+        [:pbCanRun?, :can_run?].each do |nm|
+          next unless ::Game_Player.method_defined?(nm) || ::Game_Player.private_method_defined?(nm)
+          wrap(::Game_Player, nm, "run indoors") { |_s, orig, _a| (!orig && on?(:runIndoors) && can_run_now?) ? true : orig }
+          hit = true
+        end
+        @done[:run] = true if hit
+      end
+
+      def safe_for_pc?
+        return false if defined?($game_temp) && $game_temp && (($game_temp.respond_to?(:message_window_showing) && $game_temp.message_window_showing) ||
+                                                            ($game_temp.respond_to?(:in_battle) && $game_temp.in_battle))
+        return false if defined?($game_player) && $game_player && $game_player.respond_to?(:moving?) && $game_player.moving?
+        if ::Object.private_method_defined?(:pbMapInterpreterRunning?) || ::Object.method_defined?(:pbMapInterpreterRunning?)
+          return false if ::Object.new.send(:pbMapInterpreterRunning?)
+        end
+        true
+      rescue StandardError
+        false
+      end
+
+      def open_pc
+        return unless @pc_wanted && safe_for_pc?
+        @pc_wanted = false
+        if ::Object.private_method_defined?(:pbPokeCenterPC) || ::Object.method_defined?(:pbPokeCenterPC)
+          begin
+            ::Object.new.send(:pbPokeCenterPC)
+            FanDex.log("Gameplay: PC opened")
+          rescue StandardError => e
+            FanDex.log("Gameplay: PC failed: #{e.class}")
+          end
+        else
+          FanDex.log("Gameplay: this game has no pbPokeCenterPC")
+        end
+      end
+
+      def hook_pc
+        return if @done[:pc] || !defined?(::Scene_Map) || !::Scene_Map.method_defined?(:update)
+        ::Scene_Map.class_eval do
+          alias_method :fandex_gp_update, :update
+          def update(*a, &b)
+            FanDex::Gameplay.open_pc if FanDex::Gameplay.pc_wanted?
+            fandex_gp_update(*a, &b)
+          end
+        end
+        @done[:pc] = true
+        FanDex.log("Gameplay: open the PC ready")
+      rescue StandardError
+        @done[:pc] = true
+      end
+    end
+  end
+
   # Cheats (from the app's menu). The app holds F13 and presses a number:
   # 1 heal party, 2 items, 3 level up, 4 walk through walls, 5 money.
   def self.check_cheats
     return unless defined?(::Input) && ::Input.respond_to?(:fandex_pressex?)
     held = ::Input.fandex_pressex?(104)
     @cheat_keys ||= {}
-    (1..5).each do |n|
+    (1..6).each do |n|
       down = held && ::Input.fandex_pressex?(29 + n)
-      run_cheat(n) if down && !@cheat_keys[n]
+      if down && !@cheat_keys[n]
+        n == 6 ? FanDex::Gameplay.want_pc : run_cheat(n)
+      end
       @cheat_keys[n] = down
     end
   rescue StandardError => e

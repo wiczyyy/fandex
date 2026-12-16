@@ -145,8 +145,9 @@ object SaveTransfer {
         }
     }
 
-    fun send(act: Activity, game: Game) {
+    fun send(act: Activity, game: Game, closed: (() -> Unit)? = null) {
         val k = Kit(act)
+        k.dialog.setOnDismissListener { closed?.invoke() }
         k.card.addView(k.title("Send saves"))
         k.card.addView(k.body("${game.title} · on this device"))
         val big = TextView(act).apply {
@@ -201,8 +202,12 @@ object SaveTransfer {
 
     fun fromFile(uri: Uri) { pending?.invoke(uri); pending = null }
 
-    fun get(act: Activity, game: Game, openFile: () -> Unit) {
+    // after: called once saves were put in (the game restarts); closed: the
+    // window was closed without that.
+    fun get(act: Activity, game: Game, openFile: () -> Unit, after: (() -> Unit)? = null, closed: (() -> Unit)? = null) {
         val k = Kit(act)
+        var succeeded = false
+        k.dialog.setOnDismissListener { if (!succeeded) closed?.invoke() }
         k.card.addView(k.title("Get saves"))
         k.card.addView(k.body("${game.title} · from another device"))
         k.card.addView(k.gap(18))
@@ -219,7 +224,14 @@ object SaveTransfer {
         val result = k.body("", 13.5f, true).apply { visibility = View.GONE; setPadding(0, k.dp(12), 0, 0) }
         fun done(n: Int) {
             result.visibility = View.VISIBLE
-            if (n > 0) { result.setTextColor(k.teal); result.text = "✓ Saves from the other device are ready — tap Play to carry on" }
+            if (n > 0) {
+                result.setTextColor(k.teal)
+                if (after != null) {
+                    succeeded = true
+                    result.text = "✓ Saves from the other device are ready — restarting the game"
+                    result.postDelayed({ runCatching { k.dialog.dismiss() }; after() }, 1500)
+                } else result.text = "✓ Saves from the other device are ready — tap Play to carry on"
+            }
             else { result.setTextColor(Color.rgb(0xE0, 0x6A, 0x7A)); result.text = "That isn't a FanDex saves file." }
         }
         var busy = false
@@ -276,9 +288,11 @@ object SaveBackupScreen {
         }
     }
 
-    fun show(act: Activity, game: Game) {
+    fun show(act: Activity, game: Game, after: (() -> Unit)? = null, closed: (() -> Unit)? = null) {
         SaveBackup.run(act, game) // so the newest copy is the save right now
         val k = SaveTransfer.Kit(act)
+        var succeeded = false
+        k.dialog.setOnDismissListener { if (!succeeded) closed?.invoke() }
         fun list() {
             k.card.removeAllViews()
             k.card.addView(k.title("Save backups"))
@@ -317,7 +331,14 @@ object SaveBackupScreen {
             k.card.addView(k.button("Put back", true) {
                 val ok = SaveBackup.restore(act, game, b)
                 done.visibility = View.VISIBLE
-                if (ok) { done.setTextColor(k.teal); done.text = "✓ Your older save is back — tap Play to carry on" }
+                if (ok) {
+                    done.setTextColor(k.teal)
+                    if (after != null) {
+                        succeeded = true
+                        done.text = "✓ Your older save is back — restarting the game"
+                        done.postDelayed({ runCatching { k.dialog.dismiss() }; after() }, 1500)
+                    } else done.text = "✓ Your older save is back — tap Play to carry on"
+                }
                 else { done.setTextColor(Color.rgb(0xE0, 0x6A, 0x7A)); done.text = "Couldn't put it back. Nothing was changed." }
             })
             k.card.addView(k.gap(10))

@@ -971,7 +971,7 @@ class MainActivity : AppCompatActivity() {
                     2 -> { iconFor = g; pickIcon.launch("image/*") }
                     3 -> addShortcut(g)
                     4 -> SaveTransfer.send(this, g)
-                    5 -> SaveTransfer.get(this, g) { pickSaves.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                    5 -> SaveTransfer.get(this, g, { pickSaves.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) })
                     6 -> SaveBackupScreen.show(this, g)
                     7 -> when {
                         g.own -> { g.own = false; Library.update(this, g); refresh() }
