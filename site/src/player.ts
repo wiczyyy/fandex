@@ -521,8 +521,10 @@ let startMode: "compat" | "plain" | "" = "";
 let madeForEngine = false;
 let firstFrame = false;
 let heardFromGame = false; // FanDex's game script has started (it logs "[FanDex] ...")
+let heardFromEngine = false; // the engine has printed anything after opening the game's storage
 let slowShown = false;
 const addLog = (line: string) => {
+  if (/=== Build|\[libretro |\[mkxp-z/.test(line)) heardFromEngine = true;
   if (line.includes("[FanDex]")) {
     heardFromGame = true;
     if (slowShown) { slowShown = false; $("loading").hidden = true; }
@@ -1126,9 +1128,34 @@ const play = async (g: MyGame) => {
       b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
     };
     addLog("engine: prepared");
+    // Browsers pause a tab's drawing while it isn't shown, and an engine that
+    // starts in a hidden tab can stay on a black screen. A long download is
+    // often left running in the background, so wait until the tab is shown.
+    if (document.hidden) {
+      addLog("engine: waiting for this tab to be shown");
+      loadText(`${g.title} is ready. It starts as soon as this tab is on screen.`);
+      await new Promise<void>((ok) => {
+        const seen = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", seen); ok(); } };
+        document.addEventListener("visibilitychange", seen);
+      });
+    }
     loadText("Opening " + g.title);
     await nostalgist.start();
-    addLog("engine: started");
+    addLog(`engine: started (tab ${document.visibilityState})`);
+    // Big games sometimes stall right after the engine opens their storage,
+    // before the engine prints anything (reports #38 and #46, and a later Infinity report); starting
+    // again in a fresh page gets past it. Do that once, by itself.
+    setTimeout(() => {
+      if (heardFromEngine || heardFromGame) return;
+      const key = "fandex-restarted-" + g.id;
+      if (sessionStorage.getItem(key)) { addLog("watch: engine silent after 25 s (already restarted once)"); return; }
+      sessionStorage.setItem(key, "1");
+      sessionStorage.setItem("fandex-autoplay", g.id);
+      addLog("watch: engine silent after 25 s; starting again");
+      loadText(`Starting ${g.title} again…`);
+      $("loading").hidden = false;
+      setTimeout(() => (location.href = "./play.html"), 400);
+    }, 25_000);
     // Some big games never get as far as their scripts in the browser (reports
     // #38, #46: nothing after the engine opened the game). Say so instead of
     // leaving a silent black screen.
