@@ -2386,6 +2386,26 @@ module FanDex
                 return FanDex::DATA_MEMO[key]
               end
               FanDex.map_step("reading #{key}") if key.include?("Map")
+              if key =~ /Map\d+\.rxdata\z/i && FanDex.instance_variable_get(:@map_steps)
+                raw = (File.open(FanDex::Paths.fix(key), "rb") { |f| f.read } rescue nil)
+                if raw
+                  seen = {}
+                  n = 0
+                  r = Marshal.load(raw, proc { |o|
+                    n += 1
+                    cl = o.class.name.to_s
+                    if !seen[cl] || n % 400 == 0
+                      seen[cl] = true
+                      FanDex.log("    read #{n}: #{cl}")
+                      ($stdout.flush rescue nil)
+                    end
+                    o
+                  })
+                  FanDex.map_step("read #{key} (#{n} objects)")
+                  return r
+                end
+                FanDex.map_step("(map file is inside the game's archive; no object trace)")
+              end
               t = Time.now
               begin
                 r = fandex_prof_load_data(*a, &b)
@@ -3446,6 +3466,23 @@ end
 # Input::E). This engine doesn't define those, so the game stopped with
 # "uninitialized constant Input::E". Answer any key name FanDex knows with the
 # key's name, which the key checks above understand.
+# Screen tints and colours saved in maps (Tone, Color: four numbers each),
+# read in game code too: Unchained's map 168 crashed the engine while its
+# events (three "Change Screen Tone" commands) were being read.
+[[:Tone, "Tone"], [:Color, "Color"]].each do |c, nm|
+  next unless Object.const_defined?(c)
+  k = Object.const_get(c)
+  next unless k.respond_to?(:_load) && !k.respond_to?(:fandex_raw_load)
+  k.singleton_class.class_eval do
+    alias_method :fandex_raw_load, :_load
+    define_method(:_load) do |s|
+      return fandex_raw_load(s) unless s.is_a?(String) && s.bytesize == 32
+      FanDex.map_step("#{nm} read in game code") rescue nil
+      new(*s.unpack("E4"))
+    end
+  end
+end
+
 # Very large map grids (Unchained's map 168: 400 x 70 x 3 = 84,000 cells)
 # crashed the engine's own grid decoding in the sandbox. Build those in
 # game code instead; smaller ones keep the fast way.
