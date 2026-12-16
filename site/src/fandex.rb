@@ -3775,6 +3775,9 @@ module FanDex
         idle = tab && NEEDS[part] && !NEEDS[part].include?(tab) && !@battle
         gap = @slow_parts[part]
         gap = [gap || 0, part == "map" || part == "party" ? 10 : 30].max if idle
+        # A Pokedex list being built a slice at a time carries on each time
+        # round while its page is open.
+        gap = nil if part == "dex" && @dex_build && !idle
         if gap && @part_at[part] && now - @part_at[part] < gap
           return @last_part && @last_part[part]
         end
@@ -5047,25 +5050,36 @@ module FanDex
         seen, owned = dex_counts(pl)
         key = [seen, owned]
         if @dex.nil? || @dex[0] != key
-          list = []
-          if defined?(::GameData::Species)
-            n = 0
-            t do
-              each = ::GameData::Species.respond_to?(:each_species) ? :each_species : :each
-              ::GameData::Species.send(each) do |sp|
-                next if t { sp.form }.to_i != 0
-                n += 1
-                mark = dex_mark(sp.species)
-                list << [n, mark == "new" ? nil : str(t { sp.name }), mark]
+          # Built a slice at a time (some games' full list took 7 s in one
+          # go and froze the game): at most 40 Pokemon each time round.
+          b = @dex_build
+          if b.nil? || b[:key] != key
+            ids = []
+            if defined?(::GameData::Species)
+              t do
+                each = ::GameData::Species.respond_to?(:each_species) ? :each_species : :each
+                ::GameData::Species.send(each) { |sp| ids << sp if t { sp.form }.to_i == 0 }
               end
+            elsif defined?(::PBSpecies)
+              ids = (1..(t { ::PBSpecies.maxValue } || 0)).to_a
             end
-          elsif defined?(::PBSpecies)
-            (1..(t { ::PBSpecies.maxValue } || 0)).each do |i|
-              mark = dex_mark(i)
-              list << [i, mark == "new" ? nil : str(t { ::PBSpecies.getName(i) }), mark]
+            b = @dex_build = { :key => key, :ids => ids, :i => 0, :list => [] }
+          end
+          stop = [b[:i] + 40, b[:ids].size].min
+          while b[:i] < stop
+            sp = b[:ids][b[:i]]
+            b[:i] += 1
+            if sp.is_a?(Integer)
+              mark = dex_mark(sp)
+              b[:list] << [sp, mark == "new" ? nil : str(t { ::PBSpecies.getName(sp) }), mark]
+            else
+              mark = dex_mark(sp.species)
+              b[:list] << [b[:i], mark == "new" ? nil : str(t { sp.name }), mark]
             end
           end
-          put("dex.json", MiniJSON.write(list))
+          return(@dex ? { "seen" => seen, "owned" => owned, "list" => "dex.json" } : nil) if b[:i] < b[:ids].size
+          put("dex.json", MiniJSON.write(b[:list]))
+          @dex_build = nil
           @dex = [key, nil]
         end
         { "seen" => seen, "owned" => owned, "list" => "dex.json" }
