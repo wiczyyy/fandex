@@ -115,14 +115,16 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private var tab = "home"
     // The region map shows everywhere; this switches the Map tab (and Home's
     // small map) to the squares of the room or area you're in, and back.
+    // Read aloud is kept per game and starts off in each new game.
+    private val speakKey by lazy { "talkSpeak." + gameDir.absolutePath.hashCode() }
     private var showRoom = false
     private val talkSwitch by lazy {
         text("", 12f, CompanionColors.TEXT2, bold = true).apply {
             setPadding(dp(12), dp(7), dp(12), dp(7))
             visibility = View.GONE
             setOnClickListener {
-                val on = !settings.getBoolean("talkSpeak", false)
-                settings.edit().putBoolean("talkSpeak", on).apply()
+                val on = !settings.getBoolean(speakKey, false)
+                settings.edit().putBoolean(speakKey, on).apply()
                 if (on) { talkSpokenAt = File(dir, "talk.jsonl").length(); ensureTts() } else tts?.stop()
                 paintTalkSwitch()
             }
@@ -523,7 +525,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             "battle" -> (s.optJSONObject("battle")?.toString() ?: "") + dmgPreview()
             "wild" -> (s.optJSONArray("wild")?.toString() ?: "") + s.optJSONObject("map")?.optString("name")
             "bag" -> s.optJSONArray("bag")?.toString() ?: ""
-            "talk" -> "$talkLen:${settings.getBoolean("talkSpeak", false)}"
+            "talk" -> "$talkLen:${settings.getBoolean(speakKey, false)}"
             "more" -> pinned().joinToString(",") + editingBar
             "dex" -> (s.optJSONObject("dex")?.toString() ?: "") + (dexOpen?.let { "|$it|" + File(dir, "where.json").lastModified() } ?: "")
             else -> tab
@@ -562,7 +564,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private var talkSpoken = -1
     private var tts: android.speech.tts.TextToSpeech? = null
     private fun paintTalkSwitch() {
-        val speak = settings.getBoolean("talkSpeak", false)
+        val speak = settings.getBoolean(speakKey, false)
         talkSwitch.text = if (speak) "🔈  Reading aloud" else "🔈  Read aloud: off"
         talkSwitch.setTextColor(if (speak) CompanionColors.TEAL_LIGHT else CompanionColors.TEXT2)
         talkSwitch.background = TypeMarks.withMark(rounded(if (speak) Color.argb(60, 0x3F, 0xC8, 0xA8) else CompanionColors.CARD, 14,
@@ -641,7 +643,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                     // open the place to get one.
                     runCatching { engine?.shutdown() }
                     tts = null; ttsReady = false; ttsWaiting.clear()
-                    settings.edit().putBoolean("talkSpeak", false).apply()
+                    settings.edit().putBoolean(speakKey, false).apply()
                     android.widget.Toast.makeText(context, "This device has no text-to-speech voice. Install \"Speech Services by Google\", then come back and turn Read aloud on again. No need to restart.", android.widget.Toast.LENGTH_LONG).show()
                     runCatching {
                         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -672,7 +674,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // 300 lines the Talk tab shows (Desolation).
     private var talkSpokenAt = -1L
     private fun speakNew() {
-        if (!settings.getBoolean("talkSpeak", false)) return
+        if (!settings.getBoolean(speakKey, false)) return
         val f = File(dir, "talk.jsonl")
         val len = f.length()
         if (talkSpokenAt < 0 || len < talkSpokenAt) { talkSpokenAt = len; return }

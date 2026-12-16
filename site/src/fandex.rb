@@ -2068,7 +2068,7 @@ module FanDex
           if a.size == 1 && a[0].is_a?(String)
             q = FanDex::Paths.fix(a[0])
             unless FanDex::Paths.raw_exist?(q)
-              %w[.png .bmp .jpg].each do |ext|
+              %w[.png .bmp .jpg .jpeg .gif].each do |ext|
                 r = FanDex::Paths.fix(q + ext)
                 if FanDex::Paths.raw_exist?(r)
                   q = r
