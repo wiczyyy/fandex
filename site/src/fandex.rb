@@ -1651,7 +1651,12 @@ module FanDex
         t = Time.now.to_f
         FanDex.log("Map #{map_id} loading (Ruby memory about #{FanDex.memory_mb} MB)") if n <= 40
         FanDex::MapTrace.start
-        r = fandex_logged_setup(map_id, *a, &b)
+        FanDex.map_steps(true)
+        r = begin
+          fandex_logged_setup(map_id, *a, &b)
+        ensure
+          FanDex.map_steps(false)
+        end
         if n <= 40
           d = Time.now.to_f - t
           FanDex.log(format("Map %s ready in %.1f s (Ruby memory about %d MB)", map_id, d, FanDex.memory_mb))
@@ -1661,6 +1666,68 @@ module FanDex
     end
   rescue StandardError
     @maplog_hooked = true
+  end
+
+  # Each step of setting up a map, logged while it happens, so a crash in the
+  # middle of one (Unchained's map 168) shows which step it was. Steps are
+  # written straight away (a crash loses anything still waiting).
+  def self.map_steps(on)
+    @map_steps = on
+    @map_step_n = 0 if on
+    return unless on
+    hook_map_steps
+  end
+
+  def self.map_step(what)
+    return unless @map_steps
+    @map_step_n = (@map_step_n || 0) + 1
+    return if @map_step_n > 80
+    FanDex.log("  map step: #{what}")
+    ($stdout.flush rescue nil)
+  end
+
+  def self.hook_map_steps
+    return if @map_steps_hooked
+    @map_steps_hooked = true
+    if defined?(::Game_Event)
+      ::Game_Event.class_eval do
+        alias_method :fandex_step_initialize, :initialize
+        define_method(:initialize) do |*a, &b|
+          ev = a[1]
+          FanDex.map_step("event #{(ev.id rescue '?')} #{(ev.name rescue '').to_s[0, 30]} (#{(ev.x rescue '?')},#{(ev.y rescue '?')})")
+          fandex_step_initialize(*a, &b)
+        end
+      end
+    end
+    if defined?(::Game_Map)
+      %w[updateTileset].each do |m|
+        next unless ::Game_Map.method_defined?(m)
+        ::Game_Map.class_eval do
+          alias_method :"fandex_step_#{m}", m
+          define_method(m) { |*a, &b| FanDex.map_step(m); send(:"fandex_step_#{m}", *a, &b) }
+        end
+      end
+    end
+    if defined?(::EventHandlers) && ::EventHandlers.respond_to?(:trigger)
+      ::EventHandlers.singleton_class.class_eval do
+        alias_method :fandex_step_trigger, :trigger
+        define_method(:trigger) do |ev, *a, &b|
+          FanDex.map_step("handlers #{ev}") if ev.to_s.include?("map")
+          fandex_step_trigger(ev, *a, &b)
+        end
+      end
+    end
+    if defined?(::Game_CommonEvent)
+      ::Game_CommonEvent.class_eval do
+        alias_method :fandex_step_initialize, :initialize
+        define_method(:initialize) do |*a, &b|
+          FanDex.map_step("common event #{a[0]}") if a[0].to_i == 1
+          fandex_step_initialize(*a, &b)
+        end
+      end
+    end
+  rescue StandardError => e
+    FanDex.log("map steps: #{e.class}")
   end
 
   # Overworld shadows (Marin's script, used by Pokemon Infinity and others):
@@ -2318,9 +2385,11 @@ module FanDex
                 FanDex.log("Data: reused #{key} already in memory") if (FanDex::DATA_MEMO[:said] ||= {})[key].nil? && (FanDex::DATA_MEMO[:said][key] = true)
                 return FanDex::DATA_MEMO[key]
               end
+              FanDex.map_step("reading #{key}") if key.include?("Map")
               t = Time.now
               begin
                 r = fandex_prof_load_data(*a, &b)
+                FanDex.map_step("read #{key}") if key.include?("Map")
                 FanDex::DATA_MEMO[key] = r if key =~ /PkmnAnimations\.(rxdata|rvdata2?|dat)\z/i
                 r
               ensure
