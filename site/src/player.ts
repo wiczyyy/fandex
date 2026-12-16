@@ -998,6 +998,25 @@ const play = async (g: MyGame) => {
       g.cfgv = 2;
       save(games);
     }
+    // "Sync to refresh rate" paces a game to the monitor, which the browser
+    // can't tell the engine: games with it on (Decay, Unchained) ran with no
+    // speed limit after New Game, at 2000+ frames a second, on a black screen.
+    // Games keep their own speed (usually 60 or 40) instead.
+    if ((g.cfgv ?? 0) < 3) {
+      try {
+        const fh = await (await opfsDir("games")).getFileHandle(g.id + ".mkxpz");
+        const changed = await fixPackageConfig(fh, (c) => {
+          if (c.syncToRefreshrate !== true) return false;
+          c.syncToRefreshrate = false;
+          return true;
+        });
+        addLog("settings: " + (changed ? "sync to refresh rate off (the game keeps its own speed)" : "refresh rate: no change needed"));
+      } catch (e) {
+        addLog("settings: could not update (" + String(e) + ")");
+      }
+      g.cfgv = 3;
+      save(games);
+    }
     // Check the game's stored package is really there before starting the engine.
     let stored = -1;
     try {

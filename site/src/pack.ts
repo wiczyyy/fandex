@@ -53,6 +53,9 @@ export const buildConfig = (original: string | null) => {
   // Vitro), so switch it on unless the game's own file chose a setting.
   if (conf.syntaxTransform === undefined) conf.syntaxTransform = 2;
   if (conf.pathCache === undefined) conf.pathCache = true;
+  // The browser can't tell the engine the monitor's refresh rate, so a game
+  // set to follow it ran with no speed limit (see player.ts).
+  if (conf.syncToRefreshrate === true) conf.syncToRefreshrate = false;
   return JSON.stringify(conf, null, 2);
 };
 
