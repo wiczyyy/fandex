@@ -3446,6 +3446,42 @@ end
 # Input::E). This engine doesn't define those, so the game stopped with
 # "uninitialized constant Input::E". Answer any key name FanDex knows with the
 # key's name, which the key checks above understand.
+# Very large map grids (Unchained's map 168: 400 x 70 x 3 = 84,000 cells)
+# crashed the engine's own grid decoding in the sandbox. Build those in
+# game code instead; smaller ones keep the fast way.
+if defined?(::Table) && ::Table.respond_to?(:_load) && !::Table.respond_to?(:fandex_big_load)
+  class << ::Table
+    alias_method :fandex_big_load, :_load
+    def _load(s)
+      return fandex_big_load(s) unless s.is_a?(String) && s.bytesize > 131_072
+      dims, x, y, z, size = s.unpack("l5")
+      return fandex_big_load(s) unless size == x * y * z && s.bytesize == 20 + size * 2
+      t = case dims
+          when 1 then ::Table.new(x)
+          when 2 then ::Table.new(x, y)
+          else ::Table.new(x, y, z)
+          end
+      vals = s.byteslice(20, size * 2).unpack("s*")
+      i = 0
+      z.times do |k|
+        y.times do |j|
+          x.times do |n|
+            v = vals[i]
+            i += 1
+            next if v == 0
+            if dims == 1 then t[n] = v
+            elsif dims == 2 then t[n, j] = v
+            else t[n, j, k] = v
+            end
+          end
+        end
+      end
+      (FanDex.log("Map grid #{x}x#{y}x#{z} built in game code") rescue nil)
+      t
+    end
+  end
+end
+
 if defined?(::Input)
   class << ::Input
     unless method_defined?(:fandex_const_missing)
