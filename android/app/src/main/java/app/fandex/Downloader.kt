@@ -20,6 +20,8 @@ object Downloader {
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 FanDex"
 
     class NotAGame(msg: String) : Exception(msg)
+    /** The page shows its link only to a real browser (see WebResolve). */
+    class NeedsBrowser(msg: String) : Exception(msg)
 
     // Can FanDex fetch this link itself?
     fun canFetch(url: String): Boolean {
@@ -79,10 +81,10 @@ object Downloader {
                 } catch (e: NotAGame) { refused = e; continue }
                 linkIn(page)?.let { fileAgent = agent; fileReferer = u; return it.replace("&amp;", "&") }
             }
-            if (page.isEmpty()) refused?.let { throw it }
+            if (page.isEmpty()) refused?.let { throw NeedsBrowser(it.message ?: "refused") }
             val title = Regex("<title>([^<]{0,80})").find(page)?.groupValues?.get(1)?.trim()
             android.util.Log.w("FanDex", "MediaFire page without a link: ${title ?: "no title"} (${page.length} bytes)")
-            throw NotAGame("MediaFire didn't give a download link")
+            throw NeedsBrowser("MediaFire didn't give a download link")
         }
         return u
     }
@@ -90,6 +92,7 @@ object Downloader {
     // How the file itself is asked for, when its page needed a particular way.
     private var fileAgent: String? = null
     private var fileReferer: String? = null
+    private var fileCookie: String? = null
 
     private fun open(url: String, agent: String = AGENT, referer: String? = null): HttpURLConnection {
         var u = url
@@ -100,6 +103,7 @@ object Downloader {
             c.readTimeout = 30_000
             c.setRequestProperty("User-Agent", agent)
             if (referer != null) c.setRequestProperty("Referer", referer)
+            fileCookie?.let { c.setRequestProperty("Cookie", it) }
             val code = c.responseCode
             if (code in 300..399) {
                 val loc = c.getHeaderField("Location") ?: return c
@@ -115,7 +119,13 @@ object Downloader {
 
     // Downloads to dir and returns the file. Checks that it really is an
     // archive (a .zip or .rar), not a web page.
-    fun fetch(url: String, dir: File, progress: (Long, Long) -> Unit, cancelled: () -> Boolean): File {
+    // A link found by WebResolve: asked for with that browser's name and cookies.
+    fun fetch(found: WebResolve.Found, dir: File, progress: (Long, Long) -> Unit, cancelled: () -> Boolean): File {
+        fileAgent = found.agent; fileReferer = found.referer; fileCookie = found.cookie
+        try { return fetch(found.url, dir, progress, cancelled, keep = true) } finally { fileCookie = null }
+    }
+
+    fun fetch(url: String, dir: File, progress: (Long, Long) -> Unit, cancelled: () -> Boolean, keep: Boolean = false): File {
         dir.mkdirs()
         var src = url.trim()
         // Short links: follow them first to see which site the file is on.
@@ -130,7 +140,7 @@ object Downloader {
             name = m.name.replace(Regex("[^A-Za-z0-9 ._()-]"), "_").take(100).ifBlank { "game.zip" }
             stream = m.stream
         } else {
-            fileAgent = null; fileReferer = null
+            if (!keep) { fileAgent = null; fileReferer = null }
             val target = direct(src)
             val c = try {
                 open(target, fileAgent ?: AGENT, fileReferer)

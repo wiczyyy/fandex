@@ -320,15 +320,25 @@ class MainActivity : AppCompatActivity() {
             runCatching { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41) }
         }
         KeepAlive.start(this, "Downloading $what")
+        val prog: (Long, Long) -> Unit = { done, total ->
+            runOnUiThread { showProgress(bar, label, "Downloading…", done, total) }
+            val pct = if (total > 0) (done * 100 / total).toInt() else -1
+            KeepAlive.progress(this@MainActivity, "Downloading $what",
+                if (total > 0) "${done / 1048576} of ${total / 1048576} MB" else "${done / 1048576} MB", pct)
+        }
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    Downloader.fetch(url, File(cacheDir, "downloads"), { done, total ->
-                        runOnUiThread { showProgress(bar, label, "Downloading…", done, total) }
-                        val pct = if (total > 0) (done * 100 / total).toInt() else -1
-                        KeepAlive.progress(this@MainActivity, "Downloading $what",
-                            if (total > 0) "${done / 1048576} of ${total / 1048576} MB" else "${done / 1048576} MB", pct)
-                    }, { cancelFetch })
+            var result = withContext(Dispatchers.IO) {
+                runCatching { Downloader.fetch(url, File(cacheDir, "downloads"), prog, { cancelFetch }) }
+            }
+            // A page that shows its link only to a real browser: open it in a
+            // hidden one, then download from the link it shows.
+            if (result.exceptionOrNull() is Downloader.NeedsBrowser && !cancelFetch) {
+                label.text = "Opening the download page…"
+                val found = kotlinx.coroutines.suspendCancellableCoroutine<WebResolve.Found?> { c ->
+                    WebResolve.find(this@MainActivity, url) { f -> if (c.isActive) c.resumeWith(Result.success(f)) }
+                }
+                if (found != null && !cancelFetch) result = withContext(Dispatchers.IO) {
+                    runCatching { Downloader.fetch(found, File(cacheDir, "downloads"), prog, { cancelFetch }) }
                 }
             }
             dlg.dismiss()
