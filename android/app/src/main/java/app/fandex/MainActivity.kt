@@ -237,6 +237,13 @@ class MainActivity : AppCompatActivity() {
     // ---- FanDex updating itself ----
 
     private var updateChecked = false
+
+    // Leaving FanDex (home screen, another app, a game) means the next time
+    // it comes back on screen counts as opening it again.
+    override fun onStop() {
+        super.onStop()
+        updateChecked = false
+    }
     private var waitingForInstallPermission: Updater.Release? = null
 
     private fun checkForAppUpdate() {
@@ -245,14 +252,14 @@ class MainActivity : AppCompatActivity() {
             if (Updater.canInstall(this)) downloadAppUpdate(r)
             return
         }
+        // Checked each time FanDex opens or comes back on screen, and always
+        // asked about, so nobody stays on an old version by accident.
         if (updateChecked) return
         updateChecked = true
-        val last = settings.getLong("appUpdateCheckedAt", 0)
-        if (System.currentTimeMillis() - last < 3 * 3600_000L) return
         lifecycleScope.launch {
             val r = withContext(Dispatchers.IO) { Updater.check(this@MainActivity) } ?: return@launch
             settings.edit().putLong("appUpdateCheckedAt", System.currentTimeMillis()).apply()
-            if (settings.getInt("skipAppVersion", 0) == r.code) return@launch
+            if (isFinishing) return@launch
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("FanDex ${r.name} is ready")
                 .setMessage("A new version of FanDex is out. Update now? Your games, saves and settings stay as they are.")
@@ -264,7 +271,6 @@ class MainActivity : AppCompatActivity() {
                         .setPositiveButton("Open setting") { _, _ -> waitingForInstallPermission = r; Updater.askToAllowInstalls(this@MainActivity) }
                         .setNegativeButton("Cancel", null).show()
                 }
-                .setNeutralButton("Skip this version") { _, _ -> settings.edit().putInt("skipAppVersion", r.code).apply() }
                 .setNegativeButton("Later", null).show()
         }
     }

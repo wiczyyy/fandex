@@ -2310,9 +2310,19 @@ module FanDex
           if private_method_defined?(:load_data) || method_defined?(:load_data)
             alias_method :fandex_prof_load_data, :load_data
             def load_data(*a, &b)
+              # Battle animations: a big file (3 to 7 s to read) that some
+              # games load twice while starting (Unchained). It is only read,
+              # so the second load gets the copy already in memory.
+              key = a[0].to_s
+              if key =~ /PkmnAnimations\.(rxdata|rvdata2?|dat)\z/i && FanDex::DATA_MEMO.key?(key)
+                FanDex.log("Data: reused #{key} already in memory") if (FanDex::DATA_MEMO[:said] ||= {})[key].nil? && (FanDex::DATA_MEMO[:said][key] = true)
+                return FanDex::DATA_MEMO[key]
+              end
               t = Time.now
               begin
-                fandex_prof_load_data(*a, &b)
+                r = fandex_prof_load_data(*a, &b)
+                FanDex::DATA_MEMO[key] = r if key =~ /PkmnAnimations\.(rxdata|rvdata2?|dat)\z/i
+                r
               ensure
                 took = Time.now - t
                 FanDex::Prof.add("data files", took)
@@ -3240,6 +3250,7 @@ end
 # connection", so games carry on offline.
 module FanDex
   PLATFORM = "%FANDEX_PLATFORM%"
+  DATA_MEMO = {} unless defined?(DATA_MEMO)
   HTTP_DIR = "fandex-companion"
 
   # Files the app leaves for the game (download answers, touch-battle notes)
