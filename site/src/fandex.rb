@@ -1376,6 +1376,7 @@ module FanDex
         hook_check_move
         hook_run
         hook_pc
+        FanDex.hook_same_text
       rescue StandardError
         nil
       end
@@ -1693,6 +1694,31 @@ module FanDex
     end
   rescue StandardError => e
     FanDex.log("Open files: could not count (#{e.class})") if (@files_logged || 0) < 3
+  end
+
+  # Some games' Options screens set the same help text on their message box
+  # every frame (Pokemon Z: about 500 letters redrawn each frame, 1 frame a
+  # second on slower handhelds). Setting text that is already shown is
+  # skipped there; real messages that repeat a line still work as before.
+  def self.hook_same_text
+    return if @same_text_hooked
+    @same_text_tries = (@same_text_tries || 0) + 1
+    return unless @same_text_tries % 30 == 1
+    return unless defined?(::Window_AdvancedTextPokemon)
+    @same_text_hooked = true
+    ::Window_AdvancedTextPokemon.class_eval do
+      alias_method :fandex_same_text_set, :text=
+      define_method(:text=) do |value|
+        if value.is_a?(String) && value == @fandex_last_text && (caller_locations(1, 1)[0].path.to_s =~ /option/i)
+          return value
+        end
+        @fandex_last_text = value
+        fandex_same_text_set(value)
+      end
+    end
+    log("Options help text: drawn once")
+  rescue StandardError
+    @same_text_hooked = true
   end
 
   # Each step of setting up a map, logged while it happens, so a crash in the
