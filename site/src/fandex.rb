@@ -3190,6 +3190,38 @@ if defined?(::Input)
       FanDex::INPUT_WRAPPERS[name] = instance_method(name)
     end
 
+    # Keys the stock RPG Maker reads as buttons (F5-F9, Enter/Space for C,
+    # Esc/X for B, Shift for A...; Z can't be A here, since this engine shows
+    # a controller's confirm button as Z). This engine only maps controller buttons to
+    # them, so a keyboard key, or FanDex's Game keys, never counted: Gadir's
+    # F5 Med Kit and Z Mounts did nothing. While the FanDex keyboard is open
+    # for typing, letters are left alone so typing doesn't press buttons.
+    if PLATFORM == "android" && method_defined?(:fandex_pressex?)
+      FANDEX_BUTTON_KEYS = {}
+      { :F5 => [62], :F6 => [63], :F7 => [64], :F8 => [65], :F9 => [66],
+        :A => [0xE1, 0xE5], :B => [0x1B, 0x29], :C => [0x06, 0x28, 0x2C], :X => [0x04],
+        :Y => [0x16], :Z => [0x07], :L => [0x14, 0x4B], :R => [0x1A, 0x4E] }.each do |b, codes|
+        v = (::Input.const_get(b) rescue nil)
+        FANDEX_BUTTON_KEYS[v] = codes if v
+        FANDEX_BUTTON_KEYS[b] = codes
+      end
+      LETTER_KEYS = [0x1B, 0x06, 0x04, 0x16, 0x07, 0x14, 0x1A, 0x2C].freeze
+      { :trigger? => :fandex_triggerex?, :press? => :fandex_pressex?, :repeat? => :fandex_repeatex? }.each do |name, raw|
+        next unless method_defined?(name) && method_defined?(raw)
+        plain = "fandex_btn_#{name}"
+        next if method_defined?(plain)
+        alias_method plain, name
+        define_method(name) do |button, *rest|
+          r = send(plain, button, *rest)
+          return r if r
+          codes = FANDEX_BUTTON_KEYS[button]
+          return r unless codes
+          typing = FanDex.typing_on? rescue false
+          codes.any? { |c| !(typing && LETTER_KEYS.include?(c)) && (send(raw, c) rescue false) }
+        end
+      end
+    end
+
     if method_defined?(:gets)
       alias_method :fandex_gets, :gets
       def gets(*a)

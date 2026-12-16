@@ -27,6 +27,9 @@ object GameKeys {
 
     /** The engine's keyboard code for "F5", "Z" or "7". */
     fun code(key: String): Int? = when {
+        // RPG Maker XP's Z is its A button, which this engine only takes
+        // from Shift (its Z already stands for the confirm button).
+        key == "Z" -> 304
         key.length >= 2 && key[0] == 'F' -> key.substring(1).toIntOrNull()?.let { 281 + it }
         key.length == 1 && key[0].isLetter() -> key[0].lowercaseChar().code
         key.length == 1 && key[0].isDigit() -> key[0].code
