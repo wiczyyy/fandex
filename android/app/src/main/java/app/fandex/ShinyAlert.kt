@@ -43,10 +43,16 @@ object ShinyAlert {
         lastSeen = mod
         val text = runCatching { f.readText() }.getOrNull() ?: return
         val kind = Regex("\"kind\"\\s*:\\s*\"(\\w+)\"").find(text)?.groupValues?.get(1) ?: return
-        if (kind != "shiny" && kind != "gift" && kind != "hatch") return
+        if (kind != "shiny" && kind != "gift" && kind != "hatch" && kind != "save") return
         val at = Regex("\"at\"\\s*:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: return
         if (at <= lastAt || at < since) return
         lastAt = at
+        // Save now / autosave: a quiet note, not the sparkle.
+        if (kind == "save") {
+            val words = Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(text)?.groupValues?.get(1)?.let { unesc(it) } ?: "Game saved"
+            android.widget.Toast.makeText(frame.context, words, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!enabled) return
         val name = Regex("\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(text)?.groupValues?.get(1)
             ?.let { unesc(it) }?.takeIf { it.isNotBlank() } ?: "Pokémon"

@@ -173,9 +173,34 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }.start()
     }
 
+    // Autosave every N minutes (0 = off), per game.
+    private fun autoSave() = prefs.getInt("autoSave.${game.id}", 0)
+    private fun autoSaveLabel(n: Int) = if (n <= 0) "Off" else "Every $n min"
+    private fun pickAutoSave() {
+        val values = intArrayOf(0, 5, 10, 15, 30)
+        val names = arrayOf("Off", "Every 5 minutes", "Every 10 minutes", "Every 15 minutes", "Every 30 minutes")
+        var back = false
+        AlertDialog.Builder(this)
+            .setTitle("Autosave")
+            .setSingleChoiceItems(names, values.indexOf(autoSave()).coerceAtLeast(0)) { d, i ->
+                prefs.edit().putInt("autoSave.${game.id}", values[i]).apply()
+                writeGameplay()
+                back = true
+                d.dismiss()
+            }
+            .setNegativeButton("Back") { _, _ -> back = true }
+            .setPositiveButton("Close", null)
+            .setOnDismissListener { if (back) showMenu() else if (started) session.start() }
+            .show()
+    }
+    private fun saveNow() {
+        val json = "{\"id\":${System.currentTimeMillis()}}"
+        Thread { companionDirs().forEach { d -> runCatching { d.mkdirs(); File(d, "save.json").writeText(json) } } }.start()
+    }
+
     private fun writeGameplay() {
         val json = "{\"wildOff\":${gopt("wildOff")},\"noHms\":${gopt("noHms")},\"runIndoors\":${gopt("runIndoors")}," +
-            "\"shinyOdds\":${shinyOdds()},\"shinyAlert\":${shinyAlertOn()}}"
+            "\"shinyOdds\":${shinyOdds()},\"shinyAlert\":${shinyAlertOn()},\"autoSave\":${autoSave()}}"
         Thread {
             val dirs = listOf(File(game.dir, "fandex-companion")) + GameFolders.writeDirs(Setup.savesDir(this, game)).map { File(it, "fandex-companion") }
             dirs.forEach { d -> runCatching { d.mkdirs(); File(d, "gameplay.json").writeText(json) } }
@@ -1170,6 +1195,11 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             row("Cheats", "›", "Heal, items, level up, money") { handOff { showCheats() } }
 
             section("Tools")
+            row("Save now", "›", "Saves on the map, no menu needed") {
+                dlg.dismiss()
+                saveNow()
+            }
+            row("Autosave", autoSaveLabel(autoSave()), "Saves every few minutes on the map") { handOff { pickAutoSave() } }
             row("Game keys", "›", "The game's extra keys, like F5") { handOff { showGameKeys() } }
             row("Open the PC", "›", "Your boxes, from anywhere") {
                 dlg.dismiss()

@@ -1108,6 +1108,12 @@ module FanDex
           FanDex.log("Gameplay: shiny odds #{n > 0 ? "1 in #{n}" : "the game's own"}")
         end
         @shiny_alert = (t =~ /"shinyAlert"\s*:\s*true/) ? true : false
+        m = (t =~ /"autoSave"\s*:\s*(\d+)/) ? $1.to_i : 0
+        if m != (@autosave_min || 0)
+          @autosave_min = m
+          @autosave_at = Time.now
+          FanDex.log("Gameplay: autosave #{m > 0 ? "every #{m} min" : 'off'}")
+        end
       end
 
       def shiny?(pk)
@@ -1265,6 +1271,77 @@ module FanDex
 
       # Pokemon editor: the app leaves fandex-companion/edit.json with the
       # party slot and the new values; applied once per request id.
+      # Saving without the game's own Save menu: "Save now" from the app
+      # (save.json) and, if chosen, every few minutes. Only at a safe moment:
+      # walking on the map, with no event, message, menu or battle going.
+      def check_save
+        t = (FanDex.shared_read("fandex-companion/save.json") rescue nil)
+        if t
+          id = t.to_s[/"id"\s*:\s*(\d+)/, 1]
+          if id && id != @save_id
+            first = @save_id.nil?
+            @save_id = id
+            unless first && (Time.now.to_f * 1000 - id.to_i) > 15_000
+              @save_wanted = :now
+              @save_asked_at = Time.now
+            end
+          end
+        end
+        if (@autosave_min || 0) > 0 && @save_wanted.nil? && Time.now - (@autosave_at || Time.now) >= @autosave_min * 60
+          @save_wanted = :auto
+        end
+        return unless @save_wanted
+        if save_safe?
+          ok = do_save
+          write_alert("save", "", ok ? (@save_wanted == :auto ? "Autosaved" : "Game saved") : "Couldn't save here")
+          FanDex.log("Gameplay: #{@save_wanted == :auto ? 'autosave' : 'save now'} #{ok ? 'done' : 'failed'}")
+          @save_wanted = nil
+          @autosave_at = Time.now
+        elsif @save_wanted == :now && @save_asked_at && Time.now - @save_asked_at > 1.5 && !@save_told
+          @save_told = true
+          write_alert("save", "", "Saves when you're back on the map")
+        end
+        @save_told = false if @save_wanted.nil?
+      rescue StandardError => e
+        FanDex.log("Gameplay: save failed #{e.class}: #{e.message}")
+        @save_wanted = nil
+      end
+
+      def save_safe?
+        return false unless defined?(::Scene_Map) && $scene.is_a?(::Scene_Map)
+        gt = $game_temp
+        if gt
+          %w[in_menu in_battle message_window_showing player_transferring transition_processing menu_calling in_mini_update].each do |f|
+            return false if gt.respond_to?(f) && gt.send(f)
+          end
+        end
+        return false if $game_player && $game_player.respond_to?(:moving?) && $game_player.moving?
+        return false if respond_to?(:pbMapInterpreterRunning?, true) && pbMapInterpreterRunning?
+        if $game_system && $game_system.respond_to?(:map_interpreter)
+          return false if ($game_system.map_interpreter.running? rescue false)
+        end
+        if respond_to?(:pbMapInterpreter, true)
+          it = (pbMapInterpreter rescue nil)
+          return false if it && (it.running? rescue false)
+        end
+        return false if $game_map && $game_map.respond_to?(:interpreter) && ($game_map.interpreter.running? rescue false)
+        true
+      rescue StandardError
+        false
+      end
+
+      def do_save
+        if defined?(::Game) && ::Game.respond_to?(:save)
+          r = ::Game.save
+          return r != false
+        end
+        if respond_to?(:pbSave, true) || Object.private_method_defined?(:pbSave)
+          r = send(:pbSave)
+          return r != false
+        end
+        false
+      end
+
       def check_edit
         t = (FanDex.shared_read("fandex-companion/edit.json") rescue nil)
         return if t.nil?
@@ -1366,6 +1443,7 @@ module FanDex
         @n = (@n || 0) + 1
         read_settings if @n % 60 == 1
         check_edit if @n % 20 == 5
+        check_save if @n % 20 == 11
         watch_party_shinies if @n % 60 == 30
         write_keys if @n == 240
         return unless @n % 30 == 2
