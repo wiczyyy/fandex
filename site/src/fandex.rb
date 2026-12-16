@@ -1151,15 +1151,41 @@ module FanDex
         true
       end
 
-      def hook_encounters
-        unless @done[:enc]
-          os = owners(:pbEncounter)
-          os.each { |o| wrap(o, :pbEncounter, "wild Pokemon switch") { |_s, orig, _a| on?(:wildOff) ? false : orig } }
-          @done[:enc] = true unless os.empty?
+      # Like wrap, but when the switch is on the game's own method isn't run at
+      # all (pbEncounter and pbBattleOnStepTaken start the battle themselves,
+      # so answering "no" afterwards was too late, Gadir Deluxe).
+      def skip_when(owner, nm, key, off_value, tag)
+        al = :"fandex_gp_#{nm.to_s.sub('?', '_q')}"
+        return false if owner.private_method_defined?(al) || owner.method_defined?(al)
+        was_private = owner.private_method_defined?(nm)
+        owner.class_eval do
+          alias_method al, nm
+          define_method(nm) do |*a, &b|
+            off = (FanDex::Gameplay.on?(key) rescue false)
+            off ? off_value : send(al, *a, &b)
+          end
+          ruby2_keywords(nm) if respond_to?(:ruby2_keywords, true)
+          private nm if was_private
         end
-        if !@done[:enc2] && defined?(::PokemonEncounters) && ::PokemonEncounters.method_defined?(:encounter_triggered?)
-          wrap(::PokemonEncounters, :encounter_triggered?, "wild Pokemon switch (v19+)") { |_s, orig, _a| on?(:wildOff) ? false : orig }
-          @done[:enc2] = true
+        FanDex.log("Gameplay: #{tag} ready (#{owner.inspect[0, 40]})")
+        true
+      end
+
+      def hook_encounters
+        # Random wild battles while walking: pbBattleOnStepTaken (v16-v20),
+        # pbEncounter, and the checks behind them in PokemonEncounters.
+        [[:pbBattleOnStepTaken, nil], [:pbEncounter, false]].each do |nm, val|
+          next if @done[nm]
+          os = owners(nm)
+          os.each { |o| skip_when(o, nm, :wildOff, val, "wild Pokemon switch (#{nm})") }
+          @done[nm] = true unless os.empty?
+        end
+        if defined?(::PokemonEncounters)
+          [:encounter_triggered?, :pbCanEncounter?].each do |nm|
+            next if @done[nm] || !::PokemonEncounters.method_defined?(nm)
+            skip_when(::PokemonEncounters, nm, :wildOff, false, "wild Pokemon switch (#{nm})")
+            @done[nm] = true
+          end
         end
       end
 
