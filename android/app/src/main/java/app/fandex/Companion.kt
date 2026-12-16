@@ -513,7 +513,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             "bag" -> s.optJSONArray("bag")?.toString() ?: ""
             "talk" -> "$talkLen:${settings.getBoolean("talkSpeak", false)}"
             "more" -> pinned().joinToString(",") + editingBar
-            "dex" -> s.optJSONObject("dex")?.toString() ?: ""
+            "dex" -> (s.optJSONObject("dex")?.toString() ?: "") + (dexOpen?.let { "|$it|" + File(dir, "where.json").lastModified() } ?: "")
             else -> tab
         }
         when (tab) {
@@ -985,16 +985,58 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun markChip(mark: String): View = when (mark) {
         "caught" -> chip("Caught", Color.rgb(0x11, 0x30, 0x2B), CompanionColors.TEAL_LIGHT)
         "seen" -> chip("Seen", CompanionColors.RAISED, CompanionColors.SOFT)
-        else -> chip("New", CompanionColors.RED)
+        else -> chip("New!", Color.rgb(0x3A, 0x30, 0x12), Color.rgb(0xF2, 0xC1, 0x4E))
+    }
+
+    // Wild guide: how many of this map's Pokémon you've caught, and a filter
+    // that leaves only the ones still to catch.
+    private fun wildSummary(w: JSONArray): View {
+        val marks = LinkedHashMap<String, String>()
+        for (i in 0 until w.length()) {
+            val list = w.optJSONObject(i)?.optJSONArray("list") ?: continue
+            for (j in 0 until list.length()) {
+                val e = list.optJSONObject(j) ?: continue
+                val n = e.optString("name")
+                val m = e.optString("mark")
+                val old = marks[n]
+                // The best mark wins if a Pokémon shows up under several kinds.
+                if (old == null || old == "new" || (old == "seen" && m == "caught")) marks[n] = m
+            }
+        }
+        val caught = marks.values.count { it == "caught" }
+        val seen = marks.values.count { it == "seen" }
+        val fresh = marks.values.count { it != "caught" && it != "seen" }
+        val missing = settings.getBoolean("wildMissing", false)
+        val card = box()
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(text("Caught $caught of ${marks.size} here", 14f, CompanionColors.TEXT, bold = true))
+        words.addView(text("$seen seen, $fresh new", 11f, CompanionColors.SOFT))
+        row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(text("Not caught yet", 11f, if (missing) Color.WHITE else CompanionColors.SOFT, bold = true).apply {
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            background = if (missing) rounded(Color.rgb(0x3B, 0x18, 0x20), 14, CompanionColors.RED)
+                else rounded(Color.argb(16, 255, 255, 255), 14, Color.argb(40, 255, 255, 255))
+            setOnClickListener { settings.edit().putBoolean("wildMissing", !missing).apply(); otherKey = ""; render() }
+        })
+        card.addView(row)
+        return card
     }
 
     private fun buildWild(w: JSONArray?) {
         if (w == null || w.length() == 0) { otherList.addView(text("No wild Pokémon on this map.", 13f, CompanionColors.SOFT)); return }
+        otherList.addView(wildSummary(w), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val missing = settings.getBoolean("wildMissing", false)
+        var shown = 0
         for (i in 0 until w.length()) {
             val g = w.optJSONObject(i) ?: continue
+            val all = g.optJSONArray("list") ?: JSONArray()
+            val list = JSONArray()
+            for (j in 0 until all.length()) all.optJSONObject(j)?.let { if (!missing || it.optString("mark") != "caught") list.put(it) }
+            if (list.length() == 0) continue
+            shown += list.length()
             otherList.addView(section(kindName(g.optString("kind"))))
             val card = box()
-            val list = g.optJSONArray("list") ?: JSONArray()
             for (j in 0 until list.length()) {
                 val e = list.optJSONObject(j) ?: continue
                 val lv = if (e.optInt("lo") == e.optInt("hi")) "Lv ${e.optInt("lo")}" else "Lv ${e.optInt("lo")}–${e.optInt("hi")}"
@@ -1008,6 +1050,43 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             }
             otherList.addView(card, LinearLayout.LayoutParams(-1, -2))
         }
+        if (shown == 0 && missing) otherList.addView(text("You've caught everything here.", 13f, CompanionColors.SOFT).apply { setPadding(dp(2), dp(4), 0, 0) })
+    }
+
+    // "Where to find": the game script lists every map's wild Pokémon once a
+    // session in where.json ({"Name": [[place, kind, lo, hi, chance], ...]}).
+    private var whereCache: JSONObject? = null
+    private var whereStamp = -1L
+    private var dexOpen: String? = null
+
+    private fun whereList(): JSONObject? {
+        val f = File(dir, "where.json")
+        val t = if (f.isFile) f.lastModified() else 0L
+        if (t == 0L) return null
+        if (t != whereStamp) { whereCache = runCatching { JSONObject(f.readText()) }.getOrNull(); whereStamp = t }
+        return whereCache
+    }
+
+    private fun whereCard(name: String): View {
+        val card = box()
+        card.addView(text("Where to find $name", 13f, CompanionColors.TEXT, bold = true).apply { setPadding(0, 0, 0, dp(4)) })
+        val all = whereList()
+        val rows = all?.optJSONArray(name)
+        when {
+            all == null -> card.addView(text("Still looking through the game's areas…", 11f, CompanionColors.SOFT))
+            rows == null || rows.length() == 0 -> card.addView(text("Not found in the wild in this game", 11f, CompanionColors.SOFT))
+            else -> for (i in 0 until rows.length()) {
+                val r = rows.optJSONArray(i) ?: continue
+                val lo = r.optInt(2); val hi = r.optInt(3)
+                val lv = if (lo == hi) "Lv $lo" else "Lv $lo–$hi"
+                val kind = kindName(r.optString(1)).substringBefore(" (").let { if (it.endsWith(" Rod")) "Fishing" else it }
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, dp(3)) }
+                row.addView(text(r.optString(0), 12f, CompanionColors.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(text("$kind · $lv · ${r.optInt(4)}%", 11f, CompanionColors.SOFT))
+                card.addView(row)
+            }
+        }
+        return card
     }
 
     // Pockets down the side, the chosen pocket's items beside them.
@@ -1167,7 +1246,13 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             r.addView(text("%03d".format(e.optInt(0)), 11f, CompanionColors.SOFT), LinearLayout.LayoutParams(dp(34), -2))
             r.addView(text(name, 12f, if (mark == "new") Color.rgb(0x5A, 0x55, 0x66) else CompanionColors.TEXT), LinearLayout.LayoutParams(0, -2, 1f))
             r.addView(View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(when (mark) { "caught" -> CompanionColors.TEAL; "seen" -> CompanionColors.SOFT; else -> Color.TRANSPARENT }) } }, LinearLayout.LayoutParams(dp(7), dp(7)))
+            // Tap a Pokémon you've met for where to find it.
+            if (!e.isNull(1)) r.setOnClickListener {
+                dexOpen = if (dexOpen == name) null else name
+                otherKey = ""; render()
+            }
             grid.addView(r)
+            if (dexOpen == name) grid.addView(whereCard(name), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(6) })
         }
         otherList.addView(grid, LinearLayout.LayoutParams(-1, -2))
     }

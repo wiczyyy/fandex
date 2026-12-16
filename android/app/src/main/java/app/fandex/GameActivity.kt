@@ -108,8 +108,43 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     // the game script in fandex-companion/gameplay.json.
     private fun gopt(name: String) = prefs.getBoolean("$name.${game.id}", false)
     private fun setGopt(name: String, v: Boolean) { prefs.edit().putBoolean("$name.${game.id}", v).apply(); writeGameplay() }
+    // Shiny odds (0 = the game's own) and the shiny alert, also per game.
+    private fun shinyOdds() = prefs.getInt("shinyOdds.${game.id}", 0)
+    private fun shinyAlertOn() = prefs.getBoolean("shinyAlert.${game.id}", true)
+    private fun shinyOddsLabel(n: Int) = if (n <= 0) "Game's own" else "1 in ${String.format(java.util.Locale.US, "%,d", n)}"
+    private fun pickShinyOdds() {
+        val values = intArrayOf(0, 1024, 512, 128, 32)
+        val names = arrayOf("Game's own (usually 1 in 4,096)", "1 in 1,024", "1 in 512", "1 in 128", "1 in 32")
+        var back = false
+        AlertDialog.Builder(this)
+            .setTitle("Shiny odds")
+            .setSingleChoiceItems(names, values.indexOf(shinyOdds()).coerceAtLeast(0)) { d, i ->
+                prefs.edit().putInt("shinyOdds.${game.id}", values[i]).apply()
+                writeGameplay()
+                back = true
+                d.dismiss()
+            }
+            .setNegativeButton("Back") { _, _ -> back = true }
+            .setPositiveButton("Close", null)
+            .setOnDismissListener { if (back) showMenu() else if (started) session.start() }
+            .show()
+    }
+
+    // The shiny alert over the game: the script leaves alert.json in the
+    // companion folder; looked at twice a second.
+    private val shinyWatch = object : Runnable {
+        override fun run() {
+            runCatching {
+                val dirs = listOf(File(game.dir, "fandex-companion")) + GameFolders.writeDirs(Setup.savesDir(this@GameActivity, game)).map { File(it, "fandex-companion") }
+                ShinyAlert.poll(frame, dirs, playStart, shinyAlertOn())
+            }
+            ui.postDelayed(this, 500)
+        }
+    }
+
     private fun writeGameplay() {
-        val json = "{\"wildOff\":${gopt("wildOff")},\"noHms\":${gopt("noHms")},\"runIndoors\":${gopt("runIndoors")}}"
+        val json = "{\"wildOff\":${gopt("wildOff")},\"noHms\":${gopt("noHms")},\"runIndoors\":${gopt("runIndoors")}," +
+            "\"shinyOdds\":${shinyOdds()},\"shinyAlert\":${shinyAlertOn()}}"
         Thread {
             val dirs = listOf(File(game.dir, "fandex-companion")) + GameFolders.writeDirs(Setup.savesDir(this, game)).map { File(it, "fandex-companion") }
             dirs.forEach { d -> runCatching { d.mkdirs(); File(d, "gameplay.json").writeText(json) } }
@@ -324,6 +359,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private fun startGame(refresh: Float) {
         writeGameplay()
+        ui.removeCallbacks(shinyWatch); ui.postDelayed(shinyWatch, 1500)
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         runCatching { com.swordfish.libretrodroid.LibretroDroid.takeShutdownRequest() } // clear a leftover from last time
         window.decorView.postDelayed(quitWatch, 2000)
@@ -1091,6 +1127,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             toggle("Wild Pokémon", "Off stops random wild battles", { !gopt("wildOff") }) { v -> setGopt("wildOff", !v) }
             toggle("No HMs needed", "Field moves work without the move", { gopt("noHms") }) { v -> setGopt("noHms", v) }
             toggle("Run indoors", "Running shoes inside buildings too", { gopt("runIndoors") }) { v -> setGopt("runIndoors", v) }
+            row("Shiny odds", shinyOddsLabel(shinyOdds()), "How often wild Pokémon are shiny") { handOff { pickShinyOdds() } }
+            toggle("Shiny alert", "A sparkle and a chime when one appears", { shinyAlertOn() }) { v ->
+                prefs.edit().putBoolean("shinyAlert.${game.id}", v).apply(); writeGameplay()
+            }
             toggle("Damage estimates", "On battle moves · a guide", { prefs.getBoolean("dmgPreview", true) }) { v ->
                 prefs.edit().putBoolean("dmgPreview", v).apply()
             }
@@ -1119,6 +1159,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             row("Save backups", "›", "Restarts the game after putting one back") {
                 handOff { SaveBackupScreen.show(this, game, after = { recreateGame() }, closed = resume) }
             }
+            row("Pokémon editor", "›", "Nickname, level, nature, IVs, EVs, shiny") { handOff { PokemonEditor.show(this, game, resume) } }
 
             section("Screen")
             toggle("Portrait", "Turns right away", { opt("portrait", false) }) { v ->
