@@ -1124,6 +1124,8 @@ module FanDex
         return pk unless pk && (pk.respond_to?(:shiny?) || pk.respond_to?(:isShiny?))
         n = shiny_odds
         make_shiny(pk) if n > 0 && !shiny?(pk) && rand(n) == 0
+        (@wild_recent ||= []) << pk.object_id
+        @wild_recent.shift while @wild_recent.size > 20
         if @shiny_alert && shiny?(pk)
           name = (FanDex::Companion.name_of("Species", pk.species) rescue nil) || (pk.name rescue "Pokemon")
           (Dir.mkdir(FanDex::Companion::DIR) rescue nil)
@@ -1135,6 +1137,43 @@ module FanDex
         pk
       rescue StandardError
         pk
+      end
+
+      def write_alert(kind, name, text = nil)
+        (Dir.mkdir(FanDex::Companion::DIR) rescue nil)
+        h = { "kind" => kind, "name" => name.to_s, "at" => (Time.now.to_f * 1000).to_i }
+        h["text"] = text if text
+        File.open("#{FanDex::Companion::DIR}/alert.json", "wb") { |f| f.write(MiniJSON.write(h)) }
+      rescue StandardError
+        nil
+      end
+
+      # Gifts and eggs: a shiny that joins the party (not from a wild battle)
+      # or an egg in the party that hatches shiny.
+      def watch_party_shinies
+        return unless @shiny_alert
+        now = {}
+        party.each do |pk|
+          egg = (pk.respond_to?(:egg?) ? pk.egg? : (pk.respond_to?(:isEgg?) && pk.isEgg?)) ? true : false
+          now[pk.object_id] = [egg, pk]
+        end
+        if @party_seen
+          now.each do |oid, (egg, pk)|
+            before = @party_seen[oid]
+            next if egg || !shiny?(pk)
+            name = (FanDex::Companion.name_of("Species", pk.species) rescue nil) || (pk.name rescue "Pokemon")
+            if before.nil? && !@wild_recent.to_a.include?(oid) && !FanDex::Companion.battle
+              write_alert("gift", name, "Your new #{name} is shiny!")
+              FanDex.log("Gameplay: shiny #{name} joined the party")
+            elsif before && before[0] && !egg
+              write_alert("hatch", name, "#{name} hatched shiny!")
+              FanDex.log("Gameplay: #{name} hatched shiny")
+            end
+          end
+        end
+        @party_seen = now.transform_values { |egg, _pk| [egg] }
+      rescue StandardError
+        nil
       end
 
       def hook_wild_made
@@ -1247,6 +1286,7 @@ module FanDex
         @n = (@n || 0) + 1
         read_settings if @n % 60 == 1
         check_edit if @n % 20 == 5
+        watch_party_shinies if @n % 60 == 30
         return unless @n % 30 == 2
         return if @n > 40_000
         hook_wild_made
