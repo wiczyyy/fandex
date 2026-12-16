@@ -3473,6 +3473,21 @@ end
 # Input::E). This engine doesn't define those, so the game stopped with
 # "uninitialized constant Input::E". Answer any key name FanDex knows with the
 # key's name, which the key checks above understand.
+# The engine's Ruby grows its memory by moving it to a bigger block; a move
+# at the wrong moment (Unchained: while opening map 168 after New Game)
+# crashed it. Make room once now, at start-up, so later growth is rare.
+begin
+  if "%FANDEX_PLATFORM%" == "android" && !$fandex_room_made
+    $fandex_room_made = true
+    room = "\0" * (160 * 1024 * 1024)
+    room = nil
+    GC.start
+    (FanDex.log("Memory: made room at start") rescue nil)
+  end
+rescue StandardError, NoMemoryError
+  nil
+end
+
 # Very large map grids (Unchained's map 168: 400 x 70 x 3 = 84,000 cells)
 # crashed the engine's own grid decoding in the sandbox. Build those in
 # game code instead; smaller ones keep the fast way.
