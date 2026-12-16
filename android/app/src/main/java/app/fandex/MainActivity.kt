@@ -313,15 +313,27 @@ class MainActivity : AppCompatActivity() {
         val dlg = AlertDialog.Builder(this).setTitle(if (updating != null) "Updating ${updating.title}" else "Downloading ${g.name}")
             .setView(box).setCancelable(false)
             .setNegativeButton("Cancel") { _, _ -> cancelFetch = true }.show()
+        val what = updating?.title ?: g.name
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !settings.getBoolean("askedNotify", false)) {
+            settings.edit().putBoolean("askedNotify", true).apply()
+            runCatching { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41) }
+        }
+        KeepAlive.start(this, "Downloading $what")
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     Downloader.fetch(url, File(cacheDir, "downloads"), { done, total ->
                         runOnUiThread { showProgress(bar, label, "Downloading…", done, total) }
+                        val pct = if (total > 0) (done * 100 / total).toInt() else -1
+                        KeepAlive.progress(this@MainActivity, "Downloading $what",
+                            if (total > 0) "${done / 1048576} of ${total / 1048576} MB" else "${done / 1048576} MB", pct)
                     }, { cancelFetch })
                 }
             }
             dlg.dismiss()
+            if (result.isFailure) KeepAlive.stop(this@MainActivity)
+            else KeepAlive.progress(this@MainActivity, "Adding $what", "Unpacking…", -1)
             val file = result.getOrElse { e ->
                 if (e is InterruptedException) return@launch
                 AlertDialog.Builder(this@MainActivity).setTitle("Couldn't download it here")
@@ -359,6 +371,7 @@ class MainActivity : AppCompatActivity() {
                 }.exceptionOrNull()
             }
             dlg.dismiss()
+            KeepAlive.stop(this@MainActivity)
             if (error != null) {
                 AlertDialog.Builder(this@MainActivity).setTitle("Couldn't update ${g.title}")
                     .setMessage("The old version is still there and your saves are safe.\n\n(${error.message})")
@@ -1099,6 +1112,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             dlg.dismiss()
+            KeepAlive.stop(this@MainActivity)
             deleteAfter?.delete()
             result.onFailure {
                 dest.deleteRecursively()
