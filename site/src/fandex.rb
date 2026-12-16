@@ -300,6 +300,7 @@ module FanDex
           logged_for = hb
           bt = (main.backtrace || [])[0, 12]
           log(format("Frozen: no frame for %.0f s. Game is in: %s", gap, bt.join(" < ")[0, 1200]))
+          (File.open("fandex-companion/froze", "wb") { |f| f.write("1") } rescue nil)
         end
       end
     end
@@ -352,13 +353,17 @@ module FanDex
     nil
   end
 
-  # Loop finder for freezes: the engine's Ruby can't run a second thread, so
-  # for the first 20 seconds of the first battle (where games have frozen,
+  # Loop finder for freezes (only in the session after one froze): the
+  # engine's Ruby can't run a second thread, so for the first 20 seconds of
+  # the first battle (where games have frozen,
   # #77) every few thousand script lines check whether a frame was drawn in
   # the last 5 seconds. If not, the lines the game is stuck in are logged.
   def self.watch_loop
     return if @loop_watched || PLATFORM != "android" || !defined?(::TracePoint)
     @loop_watched = true
+    # It slows battles down a lot, so it runs only after a session froze.
+    return unless (File.exist?("fandex-companion/froze") rescue false)
+    (File.delete("fandex-companion/froze") rescue nil)
     log("Loop finder on for 20 s (#{(caller(1) || [])[1].to_s[0, 80]})")
     started = Time.now.to_f
     n = 0
@@ -4924,12 +4929,28 @@ module FanDex
         return @bag[1] if @bag && @bag[0] == sig
         names = t { ::Settings.bag_pocket_names } || t { pbPocketNames } || []
         out = []
+        # Finding an item's picture can mean hundreds of file checks in older
+        # games (a 1.3 s pause in Gadir), so each item's picture is looked up
+        # once, and only a few new ones per build; the rest follow next time.
+        @item_icon ||= {}
+        budget = 6
+        pending = false
         pockets.each_with_index do |items, i|
           next if items.nil? || items.empty?
           list = items.map do |it|
             id, qty = it.is_a?(Array) ? it : [it, 1]
             n = name_of("Item", id)
-            n ? [n, qty.to_i, icon_for(t { ::GameData::Item.icon_filename(id) } || t { pbItemIconFile(id) })] : nil
+            next nil unless n
+            icon = if @item_icon.key?(id)
+                     @item_icon[id]
+                   elsif budget > 0
+                     budget -= 1
+                     @item_icon[id] = icon_for(t { ::GameData::Item.icon_filename(id) } || t { pbItemIconFile(id) })
+                   else
+                     pending = true
+                     nil
+                   end
+            [n, qty.to_i, icon]
           end.compact
           next if list.empty?
           label = names.is_a?(Array) ? names[i] || names[i - 1] : nil
@@ -4943,7 +4964,7 @@ module FanDex
           label = "Pok\u00e9 Balls" if balls
           out << { "name" => str(label || "Pocket #{i}"), "items" => list }
         end
-        @bag = [sig, out]
+        @bag = [pending ? nil : sig, out]
         out
       rescue StandardError
         []
