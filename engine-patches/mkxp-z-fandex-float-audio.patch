@@ -1,0 +1,233 @@
+diff --git a/binding-sandbox/wasm-rt.cpp b/binding-sandbox/wasm-rt.cpp
+index 05361372..14684735 100644
+--- a/binding-sandbox/wasm-rt.cpp
++++ b/binding-sandbox/wasm-rt.cpp
+@@ -39,7 +39,8 @@ extern "C" bool wasm_rt_is_initialized(void) {
+ }
+ 
+ extern "C" WASM_RT_NO_RETURN void wasm_rt_trap(wasm_rt_trap_t error) {
+-#ifdef WASM_RT_DEBUG
++    // FanDex: always say which kind of error stopped the game.
++#if 1
+     switch (error) {
+         case WASM_RT_TRAP_OOB:
+             MKXPZ_FORCED_ASSERT_WITH_MESSAGE(false, "Sandbox error 1: OOB (out-of-bounds memory access)");
+diff --git a/src/audio/sndfilesource.cpp b/src/audio/sndfilesource.cpp
+index 20c9a57d..ea965256 100644
+--- a/src/audio/sndfilesource.cpp
++++ b/src/audio/sndfilesource.cpp
+@@ -109,7 +109,9 @@ struct SndfileSource : ALDataSource
+ 		ALenum alFormat;
+ 	} info;
+ 
+-	std::vector<int16_t> sampleBuf;
++	/* FanDex: floats, like the ogg reader: louder-than-full-scale parts are
++	 * kept for the output limiter instead of being flattened. */
++	std::vector<float> sampleBuf;
+ 
+ 	SndfileSource(
+ 			std::string &error,
+@@ -157,8 +159,8 @@ struct SndfileSource : ALDataSource
+ 		 * same spots every time. Clip them instead, like other players do. */
+ 		handle.command(SFC_SET_CLIPPING, NULL, SF_TRUE);
+ 
+-		info.alFormat = chooseALFormat(sizeof(int16_t), info.channels);
+-		info.frameSize = sizeof(int16_t) * info.channels;
++		info.alFormat = chooseALFormat(sizeof(float), info.channels);
++		info.frameSize = sizeof(float) * info.channels;
+ 
+ 		sampleBuf.resize(STREAM_BUF_SIZE);
+ 	}
+@@ -201,14 +203,14 @@ struct SndfileSource : ALDataSource
+ 
+ 		if (looped)
+ 		{
+-			uint64_t tilLoopEnd = handle.frames() * info.frameSize;
++			uint64_t tilLoopEnd = handle.frames() * info.channels;
+ 
+ 			canRead = std::min(availBuf, tilLoopEnd);
+ 		}
+ 
+ 		while (canRead > 16)
+ 		{
+-			sf_count_t res = handle.read((int16_t *)bufPtr, availBuf / sizeof(int16_t));
++			sf_count_t res = handle.read((float *)bufPtr, (sf_count_t)(canRead - canRead % info.channels));
+ 
+ 			if (res < 0)
+ 			{
+@@ -251,7 +253,7 @@ struct SndfileSource : ALDataSource
+ 
+ 			bufUsed += res;
+ 			bufPtr = &sampleBuf[bufUsed];
+-			currentFrame += (res * sizeof(int16_t)) / info.frameSize;
++			currentFrame += res / info.channels;
+ 
+ 			if (looped && currentFrame >= (uint64_t)handle.frames())
+ 			{
+@@ -268,12 +270,12 @@ struct SndfileSource : ALDataSource
+ 				break;
+ 			}
+ 
+-			canRead -= res * sizeof(int16_t);
++			canRead -= res;
+ 		}
+ 
+ 		if (retStatus != ALDataSource::Error)
+ 			AL::Buffer::uploadData(alBuffer, info.alFormat, sampleBuf.data(),
+-			                       bufUsed*sizeof(int16_t), info.rate);
++			                       bufUsed*sizeof(float), info.rate);
+ 
+ 		return retStatus;
+ 	}
+diff --git a/src/audio/soundemitter.cpp b/src/audio/soundemitter.cpp
+index 5d436cae..008b8dd4 100644
+--- a/src/audio/soundemitter.cpp
++++ b/src/audio/soundemitter.cpp
+@@ -235,7 +235,11 @@ struct SoundOpenHandler : FileSystem::OpenHandler
+ 		/* Do all of the decoding in the handler so we don't have
+ 		 * to keep the source ops around */
+ #ifdef MKXPZ_RETRO
+-		uint8_t sampleSize = 2;
++		/* FanDex: sound effects are read as floats. Read as 16-bit, parts
++		 * louder than full scale (voice lines in some games peak at twice
++		 * it) wrapped round to the opposite extreme: loud crackle at any
++		 * volume. Floats keep them for the output limiter to smooth. */
++		uint8_t sampleSize = 4;
+ 		uint32_t sampleCount = (uint32_t)handle.frames() * (uint32_t)handle.channels();
+ #else
+ 		uint32_t decBytes = Sound_DecodeAll(sample);
+@@ -256,7 +260,7 @@ struct SoundOpenHandler : FileSystem::OpenHandler
+ 		);
+ 
+ #ifdef MKXPZ_RETRO
+-		int16_t *buf = (int16_t *)std::malloc(buffer->bytes);
++		float *buf = (float *)std::malloc(buffer->bytes);
+ 		if (buf == NULL) {
+ 			return false;
+ 		}
+diff --git a/src/audio/vorbissource.cpp b/src/audio/vorbissource.cpp
+index a79d628c..1d7bcd25 100644
+--- a/src/audio/vorbissource.cpp
++++ b/src/audio/vorbissource.cpp
+@@ -109,7 +109,10 @@ struct VorbisSource : ALDataSource
+ 		ALenum alFormat;
+ 	} info;
+ 
+-	std::vector<int16_t> sampleBuf;
++	/* FanDex: decoded as floats, which keep sound louder than full scale
++	 * (some games' voice files peak at twice it) instead of flattening it
++	 * into crackle; the output limiter brings the peaks down smoothly. */
++	std::vector<float> sampleBuf;
+ 
+ 	VorbisSource(
+ 			std::string &error_,
+@@ -152,8 +155,8 @@ struct VorbisSource : ALDataSource
+ 			return;
+ 		}
+ 
+-		info.alFormat = chooseALFormat(sizeof(int16_t), info.channels);
+-		info.frameSize = sizeof(int16_t) * info.channels;
++		info.alFormat = chooseALFormat(sizeof(float), info.channels);
++		info.frameSize = sizeof(float) * info.channels;
+ 
+ 		sampleBuf.resize(STREAM_BUF_SIZE);
+ 
+@@ -226,27 +229,24 @@ struct VorbisSource : ALDataSource
+ 
+ 	Status fillBuffer(AL::Buffer::ID alBuffer)
+ 	{
+-		void *bufPtr = sampleBuf.data();
+-		uint64_t availBuf = sampleBuf.size();
+-		uint64_t bufUsed  = 0;
++		const uint64_t ch = info.channels;
++		uint64_t capFrames = sampleBuf.size() / ch;
++		uint64_t framesUsed = 0;
+ 
+-		uint64_t canRead = availBuf;
++		uint64_t canFrames = capFrames;
+ 
+ 		Status retStatus = ALDataSource::NoError;
+ 
+ 		bool readAgain = false;
+ 
+-		if (loop.valid)
+-		{
+-			uint64_t tilLoopEnd = loop.end * info.frameSize;
+-
+-			canRead = std::min(availBuf, tilLoopEnd);
+-		}
++		if (loop.valid && loop.end > currentFrame)
++			canFrames = std::min(capFrames, (uint64_t)(loop.end - currentFrame));
+ 
+-		while (canRead > 16)
++		while (canFrames > 4)
+ 		{
+-			long res = ov_read(&vf, static_cast<char*>(bufPtr),
+-			                   canRead, 0, sizeof(int16_t), 1, 0);
++			float **pcm = nullptr;
++			int bitstream = 0;
++			long res = ov_read_float(&vf, &pcm, (int)std::min<uint64_t>(canFrames, 1 << 20), &bitstream);
+ 
+ 			if (res < 0)
+ 			{
+@@ -269,34 +269,34 @@ struct VorbisSource : ALDataSource
+ 					retStatus = ALDataSource::EndOfStream;
+ 				}
+ 
+-				/* If we sought right to the end of the file,
+-				 * we might be EOF without actually having read
+-				 * any data at all yet (which mustn't happen),
+-				 * so we try to continue reading some data. */
+-				if (bufUsed > 0)
++				if (framesUsed > 0)
+ 					break;
+ 
+ 				if (readAgain)
+ 				{
+-					/* We're still not getting data though.
+-					 * Just error out to prevent an endless loop */
+ 					retStatus = ALDataSource::Error;
+ 					break;
+ 				}
+ 
+ 				readAgain = true;
++				continue;
+ 			}
+ 
+-			bufUsed += (res / sizeof(int16_t));
+-			bufPtr = &sampleBuf[bufUsed];
+-			currentFrame += (res / info.frameSize);
++			const int srcCh = std::max(1, vf.vi ? vf.vi->channels : (int)ch);
++			float *out = &sampleBuf[framesUsed * ch];
++			for (long f = 0; f < res; ++f)
++				for (uint64_t c = 0; c < ch; ++c)
++					out[f * ch + c] = pcm[std::min<int>((int)c, srcCh - 1)][f];
++
++			framesUsed += res;
++			currentFrame += res;
+ 
+ 			if (loop.valid && currentFrame >= loop.end)
+ 			{
+ 				/* Determine how many frames we're
+ 				 * over the loop end */
+ 				uint64_t discardFrames = currentFrame - loop.end;
+-				bufUsed -= discardFrames * info.channels;
++				framesUsed -= std::min(discardFrames, framesUsed);
+ 
+ 				retStatus = ALDataSource::WrapAround;
+ 
+@@ -308,12 +308,12 @@ struct VorbisSource : ALDataSource
+ 				break;
+ 			}
+ 
+-			canRead -= res;
++			canFrames -= std::min<uint64_t>(canFrames, res);
+ 		}
+ 
+ 		if (retStatus != ALDataSource::Error)
+ 			AL::Buffer::uploadData(alBuffer, info.alFormat, sampleBuf.data(),
+-			                       bufUsed*sizeof(int16_t), info.rate);
++			                       framesUsed * ch * sizeof(float), info.rate);
+ 
+ 		return retStatus;
+ 	}

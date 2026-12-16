@@ -100,6 +100,10 @@ jobs:
       - name: Build stage 1
         run: |
           cd mkxp-z/libretro
+          # FanDex: more room for game scripts' calls (2 MB to 8 MB); deep
+          # map loading crashed Pokemon Unchained with a sandbox trap.
+          sed -i 's/RUBY_STACK_SIZE := 2097152/RUBY_STACK_SIZE := 8388608/' Makefile
+          grep -n "RUBY_STACK_SIZE :=" Makefile
           CLICOLOR_FORCE=1 make -j $(nproc) WASI_SDK=${{ runner.temp }}/wasi-sdk WASM_OPT=${{ runner.temp }}/binaryen/bin/wasm-opt
       - uses: actions/upload-artifact@v7
         with:
@@ -126,7 +130,7 @@ jobs:
       - name: Add FanDex speed patch
         run: |
           # FanDex saved file index (faster starts for big games)
-          git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-path-index.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-memory-log.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-audio-limiter.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-shader-precision.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-sndfile-clip.patch
+          git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-path-index.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-memory-log.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-audio-limiter.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-shader-precision.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-sndfile-clip.patch && git -C mkxp-z apply ../engine-patches/mkxp-z-fandex-float-audio.patch
           cp engine-patches/physfs-fandex-speed.patch mkxp-z/subprojects/packagefiles/
           sed -i 's/^diff_files = \(.*\)$/diff_files = \1, physfs-fandex-speed.patch/' mkxp-z/subprojects/physfs.wrap
           cat mkxp-z/subprojects/physfs.wrap
