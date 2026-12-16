@@ -3574,19 +3574,33 @@ module FanDex
         if defined?(::Game_Map) && $game_map && $game_player && @grid_id != $game_map.map_id
           t { grid_step($game_map.map_id) }
         end
-        return unless @frame % 20 == 0
+        # Each part is made on its own frame, so their costs never stack up
+        # into one long pause (that stuttered battles in Gadir Deluxe).
+        step = @frame % 20
+        return unless [0, 4, 8, 12, 16].include?(step)
         return unless defined?(::Game_Map) && $game_map && $game_player
-        hook_battle
-        hook_saves
-        state = { "v" => 1, "map" => timed("map") { map_state }, "party" => timed("party") { party_state },
-                  "trainer" => trainer_state, "battle" => timed("battle") { battle_state }, "savedMin" => saved_minutes, "savedKind" => saved_kind }
-        if @frame % 120 == 0 || @extra.nil?
-          @extra ||= {}
-          @extra["wild"] = timed("wild") { wild_state }
-          @extra["bag"] = timed("bag") { bag_state }
-          @extra["dex"] = timed("dex") { dex_state }
-          timed("types") { write_types }
+        @parts ||= {}
+        @extra ||= {}
+        case step
+        when 0
+          hook_battle
+          hook_saves
+          @parts["map"] = timed("map") { map_state }
+        when 4
+          @parts["party"] = timed("party") { party_state }
+        when 8
+          @parts["battle"] = timed("battle") { battle_state }
+        when 12
+          case (@frame / 20) % 6
+          when 1 then @extra["wild"] = timed("wild") { wild_state }
+          when 2 then @extra["bag"] = timed("bag") { bag_state }
+          when 3 then @extra["dex"] = timed("dex") { dex_state }
+          when 4 then timed("types") { write_types }
+          end
         end
+        return unless step == 16 || @parts.size < 3
+        state = { "v" => 1, "map" => @parts["map"], "party" => @parts["party"], "trainer" => trainer_state,
+                  "battle" => @parts["battle"], "savedMin" => saved_minutes, "savedKind" => saved_kind }
         state.merge!(@extra)
         json = MiniJSON.write(state)
         return if json == @last
@@ -3895,10 +3909,17 @@ module FanDex
           sig = [pk.object_id, t { pk.species }, t { pk.level }, t { pk.hp }, t { pk.exp }, t { pk.status },
                  t { pk.item }, t { pk.moves.map { |m| [t { m.id } || t { m.move }, t { m.pp }] } }, t { pk.name }, t { pk.form }]
           c = @party_cache[pk.object_id]
-          next c[1] if c && c[0] == sig && !(c[1]["sprite"].nil? && !c[1]["egg"] && !@slow_loader)
+          # A missing picture is tried again a few times, then the card is
+          # kept as it is: some games' pictures never load here, and making
+          # the whole card again every 2 s was a steady stutter (Gadir Deluxe).
+          if c && c[0] == sig
+            retry_pic = c[1]["sprite"].nil? && !c[1]["egg"] && !@slow_loader && (c[2] || 0) < 3
+            next c[1] unless retry_pic
+          end
+          tries = c && c[0] == sig ? (c[2] || 0) + 1 : 0
           h = pokemon(pk)
           h["sprite"] = party_sprite(pk) unless h["egg"]
-          @party_cache[pk.object_id] = [sig, h]
+          @party_cache[pk.object_id] = [sig, h, tries]
           h
         end
       end

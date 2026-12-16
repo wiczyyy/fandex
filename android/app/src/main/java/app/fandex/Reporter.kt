@@ -129,6 +129,9 @@ object Reporter {
             .setNegativeButton("Not now") { _, _ -> then?.invoke() }
             .setOnCancelListener { then?.invoke() }
             .show()
+            // Slide up with the keyboard instead of re-fitting the window on
+            // every keyboard frame (it jumped around while typing).
+            .also { it.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN) }
     }
 
     fun copy(ctx: Context, text: String) {
