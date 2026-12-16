@@ -310,6 +310,8 @@ module FanDex
     @heartbeat || Time.now.to_f
   end
 
+  class RandomizerStuck < ::StandardError; end
+
   # Move data read once: older Essentials read a move's numbers straight from
   # Data/moves.dat, byte by byte, every time PBMove.new or PBMoveData.new runs.
   # Randomizers (Pokemon Z's RandomMain) make thousands of them when a battle
@@ -3833,9 +3835,79 @@ module FanDex
         end
         @battle_hooked = true unless klasses.empty?
         hook_battle_requests
+        guard_randomizer
         FanDex.memo_move_classes
       rescue StandardError
         @battle_hooked = true
+      end
+
+      # Randomizer safety net (Pokemon Z's RandomMain): find_valid_move rolls
+      # random moves until invalid_move? accepts one. After loading a save
+      # it turned every move down, forever (#84). Note why the first few were
+      # turned down, and after 3000 in a row hand back a plain move so the
+      # game carries on.
+      def guard_randomizer
+        return if @rand_guarded
+        @rand_guarded = true
+        o = ::Object
+        return unless (o.private_method_defined?(:find_valid_move) || o.method_defined?(:find_valid_move)) &&
+                      (o.private_method_defined?(:invalid_move?) || o.method_defined?(:invalid_move?))
+        o.class_eval do
+          alias_method :fandex_invalid_move?, :invalid_move?
+          define_method(:invalid_move?) do |*a, &b|
+            r = fandex_invalid_move?(*a, &b)
+            FanDex::Companion.rand_note(a) if r
+            if r && (FanDex::Companion.rand_rejects += 1) > 3000
+              raise FanDex::RandomizerStuck
+            end
+            r
+          end
+          alias_method :fandex_find_valid_move, :find_valid_move
+          define_method(:find_valid_move) do |*a, &b|
+            FanDex::Companion.rand_rejects = 0
+            begin
+              fandex_find_valid_move(*a, &b)
+            rescue FanDex::RandomizerStuck
+              FanDex::Companion.rand_fallback
+            end
+          end
+        end
+        FanDex.log("Randomizer safety net ready")
+      rescue StandardError => e
+        FanDex.log("Randomizer safety net skipped: #{e.class}")
+      end
+
+      attr_writer :rand_rejects
+      def rand_rejects
+        @rand_rejects ||= 0
+      end
+
+      def rand_note(args)
+        @rand_notes = (@rand_notes || 0) + 1
+        return unless @rand_notes <= 6
+        mv = args[1]
+        id = (mv.respond_to?(:id) && !mv.is_a?(::Integer)) ? (mv.id rescue mv) : mv
+        md = (::PBMoveData.new(id) rescue nil)
+        name = (::PBMoves.getName(id) rescue "error")
+        bl = (::RandomizedChallenge::MOVEBLACKLIST.include?(id) rescue "?")
+        FanDex.log("Randomizer turned down move #{id.inspect} (#{id.class}): name #{name.inspect}, data #{md ? 'ok' : 'none'}, " \
+                   "power #{(md.basedamage rescue '?').inspect}, type #{(md.type rescue '?').inspect}, blacklisted #{bl}, " \
+                   "args #{args.map { |x| x.is_a?(::Array) ? "list(#{x.size})" : x.inspect[0, 20] }.join(', ')}, " \
+                   "PBMoves.maxValue #{(::PBMoves.maxValue rescue 'error').inspect}")
+      rescue StandardError => e
+        FanDex.log("Randomizer note failed: #{e.class}")
+      end
+
+      def rand_fallback
+        @rand_fallbacks = (@rand_fallbacks || 0) + 1
+        mv = nil
+        %i[TACKLE PLACAJE POUND DESTRUCTOR SCRATCH ARANAZO].each do |c|
+          mv = (::PBMoves.const_get(c) rescue nil)
+          break if mv
+        end
+        mv ||= 1
+        FanDex.log("Randomizer turned down 3000 moves in a row; gave move #{mv} instead (#{@rand_fallbacks} times so far)") if @rand_fallbacks <= 5
+        mv
       end
 
       # Switch the loop finder on as soon as a battle is asked for: Pokemon Z
