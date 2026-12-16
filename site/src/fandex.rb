@@ -3596,6 +3596,23 @@ end
 # Input::E). This engine doesn't define those, so the game stopped with
 # "uninitialized constant Input::E". Answer any key name FanDex knows with the
 # key's name, which the key checks above understand.
+# Games can ask for a bigger window (Graphics.scale = 1.5 in Pokemon
+# Essentials v21's screen-size setting; Decay does). On a PC that enlarges
+# the window; here it made the engine's picture frame bigger than what the
+# game draws, so the game sat in its top-left corner. FanDex already fits the
+# picture to the screen, so a game-asked window scale is kept at 1.
+if defined?(::Graphics) && ::Graphics.respond_to?(:scale=) && !::Graphics.respond_to?(:fandex_scale_set)
+  class << ::Graphics
+    alias_method :fandex_scale_set, :scale=
+    def scale=(v)
+      @fandex_scale_noted ||= ((FanDex.log("Window size request #{v} kept at normal size") rescue nil) || true)
+      fandex_scale_set(1.0) if (fandex_scale_get rescue 1.0) != 1.0
+      v
+    end
+    alias_method :fandex_scale_get, :scale if method_defined?(:scale)
+  end
+end
+
 # Very large map grids (Unchained's map 168: 400 x 70 x 3 = 84,000 cells)
 # crashed the engine's own grid decoding in the sandbox. Build those in
 # game code instead; smaller ones keep the fast way.
