@@ -3196,7 +3196,7 @@ if defined?(::Input)
     # them, so a keyboard key, or FanDex's Game keys, never counted: Gadir's
     # F5 Med Kit and Z Mounts did nothing. While the FanDex keyboard is open
     # for typing, letters are left alone so typing doesn't press buttons.
-    if PLATFORM == "android" && method_defined?(:fandex_pressex?)
+    if "%FANDEX_PLATFORM%" == "android" && method_defined?(:fandex_pressex?)
       FANDEX_BUTTON_KEYS = {}
       { :F5 => [62], :F6 => [63], :F7 => [64], :F8 => [65], :F9 => [66],
         :A => [0xE1, 0xE5], :B => [0x1B, 0x29], :C => [0x06, 0x28, 0x2C], :X => [0x04],
