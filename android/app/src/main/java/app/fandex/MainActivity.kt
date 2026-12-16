@@ -348,9 +348,7 @@ class MainActivity : AppCompatActivity() {
                         val total = zip.length()
                         runOnUiThread { label.text = "Unpacking…" }
                         if (isRarOr7z(Uri.fromFile(zip))) unarchive(Uri.fromFile(zip), tmp) { _, name -> runOnUiThread { label.text = "Unpacking… ${name.substringAfterLast('/')}" } }
-                        else runCatching { unzip(Uri.fromFile(zip), tmp, Charsets.UTF_8, total) { done, _ -> runOnUiThread { showProgress(bar, label, "Unpacking…", done, total) } } }
-                            .recoverCatching { tmp.deleteRecursively(); unzip(Uri.fromFile(zip), tmp, Charset.forName("Shift_JIS"), total) { _, _ -> } }
-                            .getOrThrow()
+                        else unzipAny(Uri.fromFile(zip), tmp, total) { done, _ -> runOnUiThread { showProgress(bar, label, "Unpacking…", done, total) } }
                         val newDir = Library.findGameDir(tmp, 4) ?: error("the new version has no Game.ini")
                         runOnUiThread { label.text = "Putting the new version in place…"; bar.isIndeterminate = true }
                         newDir.copyRecursively(File(g.dir), overwrite = true)
@@ -1092,17 +1090,12 @@ class MainActivity : AppCompatActivity() {
                     if (isRarOr7z(uri)) unarchive(uri, dest) { done, name ->
                         runOnUiThread { label.text = "Unpacking… ${name.substringAfterLast('/')}" }
                     } else
-                    unzip(uri, dest, Charsets.UTF_8, total) { done, name ->
+                    unzipAny(uri, dest, total) { done, name ->
                         runOnUiThread {
                             if (total > 0) { bar.isIndeterminate = false; bar.max = 1000; bar.progress = (done * 1000 / total).toInt() }
                             label.text = "Unpacking… ${name.substringAfterLast('/')}"
                         }
                     }
-                }.recoverCatching {
-                    if (isRarOr7z(uri)) throw it
-                    // Older Japanese-made games often have Shift-JIS file names.
-                    dest.deleteRecursively()
-                    unzip(uri, dest, Charset.forName("Shift_JIS"), total) { _, _ -> }
                 }
             }
             dlg.dismiss()
@@ -1153,7 +1146,7 @@ class MainActivity : AppCompatActivity() {
                         try {
                             runOnUiThread { label.text = "Adding $name…"; bar.isIndeterminate = true }
                             if (isRarOr7z(Uri.fromFile(file))) unarchive(Uri.fromFile(file), tmp) { _, _ -> }
-                            else unzip(Uri.fromFile(file), tmp, Charsets.UTF_8, file.length()) { _, _ -> }
+                            else unzipAny(Uri.fromFile(file), tmp, file.length()) { _, _ -> }
                             patchRoot(tmp).copyRecursively(gameDir, overwrite = true)
                         } finally {
                             tmp.deleteRecursively(); file.delete()
@@ -1235,6 +1228,21 @@ class MainActivity : AppCompatActivity() {
                 runCatching { me.zhanghai.android.libarchive.Archive.free(a) }
             }
         }
+    }
+
+    // Zip file names come in different text formats: today's standard
+    // (UTF-8), Shift-JIS from older Japanese-made games, and the old Windows
+    // format (code page 437) that Spanish and other games zipped with
+    // Windows' own tool use for names like "Gráficos" ("MALFORMED" errors).
+    private fun unzipAny(uri: Uri, dest: File, total: Long, progress: (Long, String) -> Unit) {
+        val sets = listOf(Charsets.UTF_8, Charset.forName("Shift_JIS"),
+            runCatching { Charset.forName("IBM437") }.getOrDefault(Charsets.ISO_8859_1))
+        var err: Throwable? = null
+        for ((i, cs) in sets.withIndex()) {
+            if (i > 0) dest.deleteRecursively()
+            try { unzip(uri, dest, cs, total, progress); return } catch (e: Exception) { err = e }
+        }
+        throw err ?: IllegalStateException("can't unpack")
     }
 
     private fun unzip(uri: Uri, dest: File, charset: Charset, total: Long, progress: (Long, String) -> Unit) {
