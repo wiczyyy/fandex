@@ -1079,6 +1079,7 @@ module FanDex
         t = (FanDex.shared_read("fandex-companion/gameplay.json") rescue nil)
         return if t.nil?
         t = t.to_s
+        read_numbers(t)
         KEYS.each do |k|
           v = (t =~ /"#{k}"\s*:\s*true/) ? true : false
           if v != (@opts[k] ? true : false)
@@ -1088,6 +1089,149 @@ module FanDex
         end
       rescue StandardError
         nil
+      end
+
+      # Shiny odds (0 = the game's own) and the shiny alert, from gameplay.json.
+      def shiny_odds
+        @shiny_odds || 0
+      end
+
+      def read_numbers(t)
+        n = (t =~ /"shinyOdds"\s*:\s*(\d+)/) ? $1.to_i : 0
+        if n != shiny_odds
+          @shiny_odds = n
+          FanDex.log("Gameplay: shiny odds #{n > 0 ? "1 in #{n}" : "the game's own"}")
+        end
+        @shiny_alert = (t =~ /"shinyAlert"\s*:\s*true/) ? true : false
+      end
+
+      def shiny?(pk)
+        (pk.respond_to?(:shiny?) ? pk.shiny? : (pk.respond_to?(:isShiny?) && pk.isShiny?)) ? true : false
+      rescue StandardError
+        false
+      end
+
+      def make_shiny(pk)
+        if pk.respond_to?(:shiny=) then pk.shiny = true
+        elsif pk.respond_to?(:makeShiny) then pk.makeShiny
+        end
+      rescue StandardError
+        nil
+      end
+
+      # A wild Pokemon was made: maybe make it shiny, and tell the app.
+      def wild_made(pk)
+        return pk unless pk && (pk.respond_to?(:shiny?) || pk.respond_to?(:isShiny?))
+        n = shiny_odds
+        make_shiny(pk) if n > 0 && !shiny?(pk) && rand(n) == 0
+        if @shiny_alert && shiny?(pk)
+          name = (FanDex::Companion.name_of("Species", pk.species) rescue nil) || (pk.name rescue "Pokemon")
+          (Dir.mkdir(FanDex::Companion::DIR) rescue nil)
+          File.open("#{FanDex::Companion::DIR}/alert.json", "wb") do |f|
+            f.write(MiniJSON.write({ "kind" => "shiny", "name" => name.to_s, "at" => (Time.now.to_f * 1000).to_i }))
+          end
+          FanDex.log("Gameplay: shiny #{name} appeared")
+        end
+        pk
+      rescue StandardError
+        pk
+      end
+
+      def hook_wild_made
+        return if @done[:gen]
+        os = owners(:pbGenerateWildPokemon)
+        os.each { |o| wrap(o, :pbGenerateWildPokemon, "shiny odds") { |_s, orig, _a| FanDex::Gameplay.wild_made(orig) } }
+        @done[:gen] = true unless os.empty?
+      end
+
+      # Pokemon editor: the app leaves fandex-companion/edit.json with the
+      # party slot and the new values; applied once per request id.
+      def check_edit
+        t = (FanDex.shared_read("fandex-companion/edit.json") rescue nil)
+        return if t.nil?
+        t = t.to_s
+        id = t[/"id"\s*:\s*(\d+)/, 1]
+        return if id.nil? || id == @edit_id
+        first = @edit_id.nil?
+        @edit_id = id
+        return if first && (Time.now.to_f * 1000 - id.to_i) > 15_000 # an old request from last time
+        apply_edit(t)
+      rescue StandardError => e
+        FanDex.log("Editor: failed #{e.class}: #{e.message}")
+      end
+
+      def num(t, key)
+        v = t[/"#{key}"\s*:\s*(-?\d+)/, 1]
+        v && v.to_i
+      end
+
+      def str_val(t, key)
+        v = t[/"#{key}"\s*:\s*"((?:[^"\\]|\\.)*)"/, 1]
+        v && v.gsub(/\\u([0-9a-fA-F]{4})/) { [$1.hex].pack("U") }.gsub(/\\(.)/, '\\1')
+      end
+
+      def six_list(t, key)
+        v = t[/"#{key}"\s*:\s*\[([^\]]*)\]/, 1]
+        v && v.split(",").map(&:to_i)
+      end
+
+      STAT_KEYS = [:HP, :ATTACK, :DEFENSE, :SPECIAL_ATTACK, :SPECIAL_DEFENSE, :SPEED].freeze
+
+      def set_stats(store, vals, max)
+        return unless store && vals && vals.size == 6
+        vals.each_with_index do |v, i|
+          v = [[v, 0].max, max].min
+          if store.is_a?(::Hash) then store[STAT_KEYS[i]] = v
+          else
+            # Older Essentials keep HP/Atk/Def/Spe/SpA/SpD in that order.
+            store[[0, 1, 2, 4, 5, 3][i]] = v
+          end
+        end
+      end
+
+      def apply_edit(t)
+        slot = num(t, "slot") || 0
+        pk = party[slot]
+        return FanDex.log("Editor: no Pokemon in slot #{slot}") unless pk
+        done = []
+        if (nm = str_val(t, "nickname")) && !nm.empty?
+          pk.name = nm[0, 12]
+          done << "name"
+        end
+        if (lv = num(t, "level")) && lv.between?(1, 100) && lv != pk.level
+          pk.level = lv
+          done << "level"
+        end
+        if (nat = num(t, "nature"))
+          if pk.respond_to?(:nature=) && defined?(::GameData::Nature)
+            ids = []
+            ::GameData::Nature.each { |n| ids << n.id }
+            pk.nature = ids[nat] if ids[nat]
+          elsif pk.respond_to?(:setNature) then pk.setNature(nat)
+          elsif pk.respond_to?(:natureflag=) then pk.natureflag = nat
+          end
+          done << "nature"
+        end
+        if (ab = str_val(t, "ability")) || (ab = num(t, "abilityIndex"))
+          if pk.respond_to?(:setAbility) && ab.to_s =~ /\A\d+\z/ then pk.setAbility(ab.to_i)
+          elsif pk.respond_to?(:ability=) then pk.ability = ab.to_s.to_sym
+          end
+          done << "ability"
+        end
+        unless (sh = t[/"shiny"\s*:\s*(true|false)/, 1]).nil?
+          want = sh == "true"
+          if want != shiny?(pk)
+            if pk.respond_to?(:shiny=) then pk.shiny = want
+            elsif want then pk.makeShiny
+            elsif pk.respond_to?(:makeNotShiny) then pk.makeNotShiny
+            end
+            done << "shiny"
+          end
+        end
+        set_stats(pk.iv, six_list(t, "iv"), 31) && done << "IVs" if six_list(t, "iv")
+        set_stats(pk.ev, six_list(t, "ev"), 252) && done << "EVs" if six_list(t, "ev")
+        pk.respond_to?(:calc_stats) ? pk.calc_stats : (pk.calcStats if pk.respond_to?(:calcStats))
+        FanDex.log("Editor: slot #{slot} changed (#{done.join(', ')})")
       end
 
       def want_pc
@@ -1102,8 +1246,10 @@ module FanDex
       def tick
         @n = (@n || 0) + 1
         read_settings if @n % 60 == 1
+        check_edit if @n % 20 == 5
         return unless @n % 30 == 2
-        return if @done.size >= 6
+        return if @n > 40_000
+        hook_wild_made
         hook_encounters
         hook_check_move
         hook_run
@@ -3851,8 +3997,24 @@ module FanDex
           "item" => name_of("Item", item),
           "stats" => [t { pk.totalhp }, t { pk.attack }, t { pk.defense }, t { pk.spatk }, t { pk.spdef }, t { pk.speed }],
           "iv" => six(t { pk.iv }), "ev" => six(t { pk.ev }), "nature_up_down" => nature_stats(t { pk.nature }),
-          "icon" => icon(pk, egg)
+          "icon" => icon(pk, egg), "abilities" => ability_choices(pk)
         }
+      end
+
+      # The abilities this Pokemon's species can have, for the editor:
+      # [{"name", "pick"}], pick being what the game expects back.
+      def ability_choices(pk)
+        out = []
+        if (list = t { pk.getAbilityList })            # Essentials v16-v18: [[id, index], ...]
+          list.each { |id, idx| out << { "name" => name_of("Ability", id), "pick" => idx } }
+        elsif (sd = t { pk.species_data })               # v19+
+          ((t { sd.abilities } || []) + (t { sd.hidden_abilities } || [])).uniq.each do |a|
+            out << { "name" => name_of("Ability", a), "pick" => a.to_s }
+          end
+        end
+        out.reject { |h| h["name"].nil? }
+      rescue StandardError
+        []
       end
 
       # Which stat the nature raises and lowers, as places in HP/Atk/Def/SpA/SpD/Spe.
