@@ -3670,11 +3670,33 @@ module FanDex
       # Each part of the companion's picture of the game is timed (real time).
       # A part that takes long (Infinite Fusion's huge Pokédex, say) is made
       # less often, so walking never pauses for it.
+      # Which companion tab is open (the app leaves view.json). Parts the
+      # open tab doesn't show are made only now and then.
+      NEEDS = { "map" => %w[home map], "party" => %w[home party team boxes battle], "wild" => %w[home wild dex],
+                "bag" => %w[bag], "dex" => %w[dex wild home] }.freeze
+
+      def open_tab
+        @view_n = (@view_n || 0) + 1
+        if @view_n % 6 == 1
+          v = (FanDex.shared_read("fandex-companion/view.json") rescue nil).to_s
+          tab = v[/"tab"\s*:\s*"(\w+)"/, 1]
+          if tab && tab != @tab
+            @tab = tab
+            @part_at = {} # what the new tab shows is made right away
+          end
+        end
+        @tab
+      end
+
       def timed(part)
         @slow_parts ||= {}
         @part_at ||= {}
         now = Time.now
-        if (gap = @slow_parts[part]) && @part_at[part] && now - @part_at[part] < gap
+        tab = open_tab
+        idle = tab && NEEDS[part] && !NEEDS[part].include?(tab) && !@battle
+        gap = @slow_parts[part]
+        gap = [gap || 0, part == "map" || part == "party" ? 10 : 30].max if idle
+        if gap && @part_at[part] && now - @part_at[part] < gap
           return @last_part && @last_part[part]
         end
         r = yield
@@ -5025,13 +5047,25 @@ module FanDex
         FanDex.log("Dialogue log not added: #{e.class}")
       end
 
+      # Every interpreter class that has its own "show text" command: older
+      # games keep both Interpreter and Game_Interpreter (Gadir Deluxe), and
+      # the map's events may run on either.
       def hook_event_text
         return if @event_hooked
-        interp = [:Game_Interpreter, :Interpreter].map { |c| ::Object.const_defined?(c) ? ::Object.const_get(c) : nil }
-                   .compact.find { |c| c.method_defined?(:command_101) || c.private_method_defined?(:command_101) }
-        return unless interp
-        return if interp.method_defined?(:fandex_talk_101) || interp.private_method_defined?(:fandex_talk_101)
         @event_hooked = true
+        [:Game_Interpreter, :Interpreter].each do |cn|
+          next unless ::Object.const_defined?(cn)
+          k = ::Object.const_get(cn)
+          next unless k.is_a?(::Class) && (k.method_defined?(:command_101) || k.private_method_defined?(:command_101))
+          next unless k.instance_method(:command_101).owner == k
+          next if k.method_defined?(:fandex_talk_101) || k.private_method_defined?(:fandex_talk_101)
+          hook_event_text_in(k)
+        end
+      rescue StandardError
+        nil
+      end
+
+      def hook_event_text_in(interp)
         interp.class_eval do
           alias_method :fandex_talk_101, :command_101
           define_method(:command_101) do |*a, &b|

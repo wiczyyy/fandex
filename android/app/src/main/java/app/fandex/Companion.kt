@@ -278,11 +278,23 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         tab = id
         buildTabs()
         render()
+        tellGameTab()
+    }
+
+    // Tells the game script which tab is open, so it only prepares what's
+    // being looked at (making every part all the time stuttered slow games).
+    private fun tellGameTab() {
+        val now = tab
+        Thread {
+            val dirs = listOf(File(gameDir, "fandex-companion")) + GameFolders.writeDirs(savesDir).map { File(it, "fandex-companion") }
+            dirs.forEach { d -> runCatching { d.mkdirs(); File(d, "view.json").writeText("{\"tab\":\"$now\"}") } }
+        }.start()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         running = true
+        tellGameTab()
         Thread({
             var n = 0
             while (running) {
