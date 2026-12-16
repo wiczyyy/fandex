@@ -99,6 +99,23 @@ const opfsDir = async (path: string, create = true) => {
   return d;
 };
 
+// Games whose stored file has gone (removed, or cleared by the browser):
+// starting one left a black screen, so they show "Add again" instead.
+const missing = new Set<string>();
+const checkMissing = async () => {
+  let changed = false;
+  for (const g of games) {
+    const there = await opfsDir("games", false)
+      .then((d) => d.getFileHandle(g.id + ".mkxpz"))
+      .then(() => true, () => false);
+    if (there === missing.has(g.id)) { changed = true; if (there) missing.delete(g.id); else missing.add(g.id); }
+  }
+  if (changed) render();
+};
+// Ask the browser to keep FanDex's storage when the device runs low on
+// space (Chrome grants it without asking for sites people use).
+void navigator.storage?.persist?.().then((ok) => addLog(`storage: kept when space runs low: ${ok}`)).catch(() => undefined);
+
 const render = () => {
   const box = $("games");
   if (!games.length) {
@@ -131,6 +148,12 @@ const render = () => {
     sel.onchange = perf.onchange = smooth.onchange = upd;
     el.querySelector<HTMLButtonElement>(".play")!.onclick = () => play(g);
     el.querySelector<HTMLButtonElement>(".play")!.disabled = !ready;
+    if (missing.has(g.id)) {
+      el.querySelector(".meta")!.textContent = "Its game file is no longer in this browser. Add the game again; your saves stay.";
+      el.querySelector<HTMLButtonElement>(".play")!.textContent = "Add again";
+      el.querySelector<HTMLButtonElement>(".play")!.onclick = () =>
+        notice(`Add <b>${escapeHtml(g.title)}</b> again with <b>Add game folder</b> or <b>Add .zip or .rar</b>. Your saves are kept.`);
+    }
     el.querySelector<HTMLButtonElement>(".saves")!.onclick = () => backupSaves(g);
     el.querySelector<HTMLButtonElement>(".importSaves")!.onclick = () => importSaves(g);
     const kb = el.querySelector<HTMLButtonElement>(".keys")!;
@@ -929,6 +952,13 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("#screenMenu [data-
   };
 
 const play = async (g: MyGame) => {
+  const there = await opfsDir("games", false).then((d) => d.getFileHandle(g.id + ".mkxpz")).then(() => true, () => false);
+  if (!there) {
+    missing.add(g.id);
+    render();
+    notice(`<b>${escapeHtml(g.title)}</b>'s game file is no longer in this browser. Add it again with <b>Add game folder</b> or <b>Add .zip or .rar</b>; your saves are kept.`, true);
+    return;
+  }
   current = g;
   g.played = Date.now();
   save(games);
@@ -1241,6 +1271,7 @@ const loadInstant = async () => {
     instant = [];
   }
   render();
+  void checkMissing();
   const want = new URLSearchParams(location.search).get("get");
   const it = instant.find((i) => i.id === want);
   if (!it || !ready) return;
