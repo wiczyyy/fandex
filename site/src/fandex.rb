@@ -647,10 +647,10 @@ class String
 end
 
 class Array
-  unless method_defined?(:nitems)
-    def nitems
-      count { |x| !x.nil? }
-    end
+  # Ruby 1.8's nitems: how many items are not nil. Always ours: a version that
+  # counted empty slots too made every PC box look full (Gadir Deluxe).
+  def nitems
+    count { |x| !x.nil? }
   end
   unless method_defined?(:indexes)
     def indexes(*idx)
@@ -1176,6 +1176,55 @@ module FanDex
         nil
       end
 
+      # "The PC is full" when it isn't (Gadir Deluxe: no Poke Ball could be
+      # thrown with a full party and 28 empty boxes). When the game says full,
+      # look for an empty slot ourselves; if there is one, it isn't full.
+      def hook_storage
+        return if @done[:storage] || !defined?(::PokemonStorage)
+        @done[:storage] = true
+        k = ::PokemonStorage
+        return unless k.method_defined?(:full?)
+        k.class_eval do
+          alias_method :fandex_gp_full_q, :full?
+          define_method(:full?) do |*a, &b|
+            r = fandex_gp_full_q(*a, &b)
+            next r unless r
+            begin
+              boxes = instance_variable_get(:@boxes)
+              room = nil
+              if boxes.is_a?(::Array)
+                boxes.each_with_index do |bx, i|
+                  slots = bx.respond_to?(:pokemon) ? bx.pokemon : bx.instance_variable_get(:@pokemon)
+                  next unless slots.is_a?(::Array)
+                  size = bx.respond_to?(:length) ? bx.length : slots.size
+                  if slots.size < size || slots[0, size].any?(&:nil?)
+                    room = i
+                    break
+                  end
+                end
+              end
+              if room
+                FanDex::Gameplay.note_storage(room, r)
+                false
+              else
+                r
+              end
+            rescue StandardError
+              r
+            end
+          end
+        end
+        FanDex.log("Gameplay: PC full check ready")
+      rescue StandardError
+        nil
+      end
+
+      def note_storage(box, was)
+        return if @storage_noted
+        @storage_noted = true
+        FanDex.log("Gameplay: the game said the PC was full, but box #{box + 1} has room; letting it store there")
+      end
+
       def hook_wild_made
         return if @done[:gen]
         os = owners(:pbGenerateWildPokemon)
@@ -1290,6 +1339,7 @@ module FanDex
         return unless @n % 30 == 2
         return if @n > 40_000
         hook_wild_made
+        hook_storage
         hook_encounters
         hook_check_move
         hook_run
