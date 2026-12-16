@@ -1153,6 +1153,32 @@ module FanDex
         nil
       end
 
+      # Game keys (the app's Game keys sheet): the extra keys a game names in
+      # its own text, such as "[F5] Med Kit" in Gadir's pause menu, saved in
+      # keys.json so phones without those keys can press them.
+      def write_keys
+        found = []
+        seen = {}
+        (Array($RGSS_SCRIPTS) rescue []).each do |sc|
+          src = sc.is_a?(Array) ? sc[3] : nil
+          next unless src.is_a?(String) && src.include?("[")
+          src = src.dup.force_encoding("BINARY")
+          pairs = src.scan(/"\[(F\d{1,2}|[A-Z])\]"\s*,\s*"([A-Za-z][^"\n]{0,22})"/n) +
+                  src.scan(/\[(F\d{1,2})\]\s*[:-]?\s*([A-Z][A-Za-z' ]{1,20}[A-Za-z])/n)
+          pairs.each do |k, label|
+            next if seen[k] || %w[F1 F12].include?(k)
+            seen[k] = true
+            found << { "key" => k, "label" => label.force_encoding("UTF-8").scrub("?").strip }
+          end
+          break if found.size >= 12
+        end
+        (Dir.mkdir(FanDex::Companion::DIR) rescue nil)
+        File.open("#{FanDex::Companion::DIR}/keys.json", "wb") { |f| f.write(MiniJSON.write(found)) }
+        FanDex.log("Game keys: #{found.map { |h| "#{h['key']} #{h['label']}" }.join(', ')}") unless found.empty?
+      rescue StandardError
+        nil
+      end
+
       # Gifts and eggs: a shiny that joins the party (not from a wild battle)
       # or an egg in the party that hatches shiny.
       def watch_party_shinies
@@ -1341,6 +1367,7 @@ module FanDex
         read_settings if @n % 60 == 1
         check_edit if @n % 20 == 5
         watch_party_shinies if @n % 60 == 30
+        write_keys if @n == 240
         return unless @n % 30 == 2
         return if @n > 40_000
         hook_wild_made

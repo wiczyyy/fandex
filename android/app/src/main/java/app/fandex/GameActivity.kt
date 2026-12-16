@@ -142,6 +142,37 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
     }
 
+    private fun companionDirs() =
+        listOf(File(game.dir, "fandex-companion")) + GameFolders.writeDirs(Setup.savesDir(this, game)).map { File(it, "fandex-companion") }
+
+    // ---- Game keys (Settings > Tools): a game's extra keyboard keys ----
+    private var pinView: View? = null
+    private fun keyTap(k: GameKeys.Key) {
+        val c = GameKeys.code(k.key) ?: return
+        ui.postDelayed({
+            session.sendKeyboardEvent(true, c, 0)
+            ui.postDelayed({ session.sendKeyboardEvent(false, c, 0) }, 150)
+        }, 350)
+    }
+    private fun refreshPins() {
+        pinView?.let { frame.removeView(it) }
+        pinView = GameKeys.pinBar(this, GameKeys.pins(prefs, game.id), prefs.getInt("padAlpha", 100) / 100f) { k, down ->
+            GameKeys.code(k.key)?.let { session.sendKeyboardEvent(down, it, 0) }
+        }
+        pinView?.let { frame.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(12) }) }
+        toolbar?.bringToFront(); keyboard?.bringToFront(); editBar?.bringToFront()
+    }
+    private fun showGameKeys() {
+        Thread {
+            val keys = GameKeys.load(companionDirs())
+            ui.post {
+                if (isFinishing) return@post
+                GameKeys.show(this, prefs, game.id, game.title, keys, press = { keyTap(it) },
+                    pinsChanged = { refreshPins() }, closed = { if (started && !isFinishing) session.start() })
+            }
+        }.start()
+    }
+
     private fun writeGameplay() {
         val json = "{\"wildOff\":${gopt("wildOff")},\"noHms\":${gopt("noHms")},\"runIndoors\":${gopt("runIndoors")}," +
             "\"shinyOdds\":${shinyOdds()},\"shinyAlert\":${shinyAlertOn()}}"
@@ -360,6 +391,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
     private fun startGame(refresh: Float) {
         writeGameplay()
         ui.removeCallbacks(shinyWatch); ui.postDelayed(shinyWatch, 1500)
+        refreshPins()
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         runCatching { com.swordfish.libretrodroid.LibretroDroid.takeShutdownRequest() } // clear a leftover from last time
         window.decorView.postDelayed(quitWatch, 2000)
@@ -1138,6 +1170,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             row("Cheats", "›", "Heal, items, level up, money") { handOff { showCheats() } }
 
             section("Tools")
+            row("Game keys", "›", "The game's extra keys, like F5") { handOff { showGameKeys() } }
             row("Open the PC", "›", "Your boxes, from anywhere") {
                 dlg.dismiss()
                 ui.postDelayed({
@@ -1595,6 +1628,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             held.clear()
             showMenu()
             return true
+        }
+        // A controller button set to one of the game's keys (Game keys).
+        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+            GameKeys.bound(prefs, game.id, code)?.let { k ->
+                if (event.repeatCount == 0) GameKeys.code(k)?.let { session.sendKeyboardEvent(event.action == KeyEvent.ACTION_DOWN, it, 0) }
+                return true
+            }
         }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             if (event.repeatCount == 0) {
