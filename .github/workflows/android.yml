@@ -104,7 +104,9 @@ jobs:
           # map loading crashed Pokemon Unchained with a sandbox trap.
           sed -i 's/RUBY_STACK_SIZE := 2097152/RUBY_STACK_SIZE := 8388608/' Makefile
           grep -n "RUBY_STACK_SIZE :=" Makefile
-          CLICOLOR_FORCE=1 make -j $(nproc) WASI_SDK=${{ runner.temp }}/wasi-sdk WASM_OPT=${{ runner.temp }}/binaryen/bin/wasm-opt
+          # FanDex: keep the game Ruby's function names (wasm-opt -g), so
+          # crash reports name the function instead of a number.
+          CLICOLOR_FORCE=1 make -j $(nproc) WASM_OPT_FLAGS="-O4 -g" WASI_SDK=${{ runner.temp }}/wasi-sdk WASM_OPT=${{ runner.temp }}/binaryen/bin/wasm-opt
       - uses: actions/upload-artifact@v7
         with:
           name: android-stage1

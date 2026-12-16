@@ -1,0 +1,1 @@
+Engine build notes: the Android engine keeps the game Ruby's function names (wasm-opt -g) so crash reports can be read.
