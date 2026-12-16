@@ -1229,6 +1229,35 @@ class MainActivity : AppCompatActivity() {
     }.getOrDefault(false)
 
     private fun unarchive(uri: Uri, dest: File, progress: (Long, String) -> Unit) {
+        try {
+            unarchiveLibarchive(uri, dest, progress)
+        } catch (e: Exception) {
+            // libarchive can't read some RAR5 archives (Pokemon Decay's: its
+            // quick-open header is too big for it). RARLAB's own UnRAR can.
+            if (!isRar(uri) || !Unrar.available) throw e
+            dest.deleteRecursively()
+            val direct = if (uri.scheme == "file") uri.path?.let { File(it) }?.takeIf { it.isFile } else null
+            val temp = File(cacheDir, "unrar-in.rar")
+            val file = direct ?: temp.also { t ->
+                contentResolver.openInputStream(uri)?.use { i -> t.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+                    ?: error("can't open the file")
+            }
+            try {
+                Unrar.unpack(file, dest, progress)
+            } finally {
+                if (direct == null) temp.delete()
+            }
+        }
+    }
+
+    private fun isRar(uri: Uri): Boolean = runCatching {
+        contentResolver.openInputStream(uri)?.use { s ->
+            val h = ByteArray(4)
+            s.read(h) == 4 && String(h, Charsets.ISO_8859_1) == "Rar!"
+        } ?: false
+    }.getOrDefault(false)
+
+    private fun unarchiveLibarchive(uri: Uri, dest: File, progress: (Long, String) -> Unit) {
         dest.mkdirs()
         val root = dest.canonicalPath + File.separator
         val pfd = contentResolver.openFileDescriptor(uri, "r") ?: error("can't open the file")

@@ -230,6 +230,22 @@ jobs:
           if [ "$(gzip -dc engine-symbols.txt.gz | wc -l)" -lt 100 ]; then "$LLVM/bin/llvm-nm" -n -D --defined-only android-core/libmkxp-z_libretro_android.so | gzip -9 > engine-symbols.txt.gz; fi
           echo "Engine names: $(gzip -dc engine-symbols.txt.gz | wc -l)"
           cp "$LLVM/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+          # RARLAB's UnRAR, for .rar games the general unpacker (libarchive)
+          # can't read. If its download fails the app is built without it and
+          # keeps using libarchive alone.
+          UNRAR_VERSION=7.3.3
+          if curl -fsSL --retry 3 -o "$RUNNER_TEMP/unrarsrc.tar.gz" "https://www.rarlab.com/rar/unrarsrc-$UNRAR_VERSION.tar.gz"; then
+            echo "UnRAR $UNRAR_VERSION source: $(sha256sum "$RUNNER_TEMP/unrarsrc.tar.gz" | cut -d' ' -f1)"
+            tar -xzf "$RUNNER_TEMP/unrarsrc.tar.gz" -C "$RUNNER_TEMP"
+            CXX="$LLVM/bin/aarch64-linux-android26-clang++"
+            ( cd "$RUNNER_TEMP/unrar" && make lib CXX="$CXX" CXXFLAGS="-O2 -w -fPIC" AR="$LLVM/bin/llvm-ar" STRIP="$LLVM/bin/llvm-strip" LDFLAGS="-pthread" >/dev/null )
+            "$CXX" -shared -fPIC -O2 -w -I"$RUNNER_TEMP/unrar" android/unrar/fandex_unrar.cpp "$RUNNER_TEMP/unrar/libunrar.a" \
+              -static-libstdc++ -pthread -Wl,-z,max-page-size=16384 -o android/app/src/main/jniLibs/arm64-v8a/libfandexunrar.so
+            "$LLVM/bin/llvm-strip" android/app/src/main/jniLibs/arm64-v8a/libfandexunrar.so
+            ls -la android/app/src/main/jniLibs/arm64-v8a/libfandexunrar.so
+          else
+            echo "::warning::UnRAR source download failed; building without it"
+          fi
           cp site/src/fandex.rb android/app/src/main/assets/fandex.rb
           git clone https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
           cd android/libretrodroid-src
