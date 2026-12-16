@@ -234,8 +234,9 @@ jobs:
           # can't read. If its download fails the app is built without it and
           # keeps using libarchive alone.
           UNRAR_VERSION=7.3.3
-          if curl -fsSL --retry 3 -o "$RUNNER_TEMP/unrarsrc.tar.gz" "https://www.rarlab.com/rar/unrarsrc-$UNRAR_VERSION.tar.gz"; then
-            echo "UnRAR $UNRAR_VERSION source: $(sha256sum "$RUNNER_TEMP/unrarsrc.tar.gz" | cut -d' ' -f1)"
+          UNRAR_SHA256=d4221a218c58be33154e0aba4249b6f5eb022e9f72fa7ba3d61906f63be8c970
+          if curl -fsSL --retry 3 -o "$RUNNER_TEMP/unrarsrc.tar.gz" "https://www.rarlab.com/rar/unrarsrc-$UNRAR_VERSION.tar.gz" \
+             && echo "$UNRAR_SHA256  $RUNNER_TEMP/unrarsrc.tar.gz" | sha256sum -c -; then
             tar -xzf "$RUNNER_TEMP/unrarsrc.tar.gz" -C "$RUNNER_TEMP"
             CXX="$LLVM/bin/aarch64-linux-android26-clang++"
             ( cd "$RUNNER_TEMP/unrar" && make lib CXX="$CXX" CXXFLAGS="-O2 -w -fPIC" AR="$LLVM/bin/llvm-ar" STRIP="$LLVM/bin/llvm-strip" LDFLAGS="-pthread" >/dev/null )
@@ -244,7 +245,7 @@ jobs:
             "$LLVM/bin/llvm-strip" android/app/src/main/jniLibs/arm64-v8a/libfandexunrar.so
             ls -la android/app/src/main/jniLibs/arm64-v8a/libfandexunrar.so
           else
-            echo "::warning::UnRAR source download failed; building without it"
+            echo "::warning::UnRAR source download failed or didn't match its checksum; building without it"
           fi
           cp site/src/fandex.rb android/app/src/main/assets/fandex.rb
           git clone https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
