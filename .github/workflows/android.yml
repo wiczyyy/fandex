@@ -222,6 +222,11 @@ jobs:
           [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
           LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
           echo "Engine needs:"; "$LLVM/bin/llvm-readelf" -d android-core/libmkxp-z_libretro_android.so | grep NEEDED
+          # Names of the engine's functions by address, attached to the release,
+          # so a crash report's addresses can be turned into names.
+          "$LLVM/bin/llvm-nm" -n --defined-only android-core/libmkxp-z_libretro_android.so 2>/dev/null | gzip -9 > engine-symbols.txt.gz || true
+          if [ "$(gzip -dc engine-symbols.txt.gz | wc -l)" -lt 100 ]; then "$LLVM/bin/llvm-nm" -n -D --defined-only android-core/libmkxp-z_libretro_android.so | gzip -9 > engine-symbols.txt.gz; fi
+          echo "Engine names: $(gzip -dc engine-symbols.txt.gz | wc -l)"
           cp "$LLVM/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
           cp site/src/fandex.rb android/app/src/main/assets/fandex.rb
           git clone https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
@@ -269,7 +274,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "app-0.1.${{ github.run_number }}" FanDex.apk \
+          gh release create "app-0.1.${{ github.run_number }}" FanDex.apk engine-symbols.txt.gz \
             --title "FanDex app 0.1.${{ github.run_number }} (test build)" \
             --notes "Early test build of the FanDex Android app. Install FanDex.apk on an Android 8 or newer phone or handheld (64-bit)." \
             --latest
