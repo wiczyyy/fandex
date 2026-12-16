@@ -3530,6 +3530,7 @@ module FanDex
         @frame = (@frame || 0) + 1
         battle_command
         export_icon
+        t { where_tick } unless @battle
         if defined?(::Game_Map) && $game_map && $game_player && @grid_id != $game_map.map_id
           t { grid_step($game_map.map_id) }
         end
@@ -4635,6 +4636,68 @@ module FanDex
 
       def species_name(sp)
         name_of("Species", sp) || str(t { ::PBSpecies.getName(sp) })
+      end
+
+      # "Where to find": every map's wild Pokemon, built a few maps a frame,
+      # once a session, into where.json for the companion's Pokedex.
+      # {"species name": [[place, kind, lo, hi, chance], ...]}
+      def where_tick
+        return if @where_done
+        @where_tick = (@where_tick || 0) + 1
+        return unless @where_tick > 600 && @where_tick % 3 == 0 # start once the game has settled
+        @where_todo ||= begin
+          list = []
+          if defined?(::GameData::Encounter)
+            t { ::GameData::Encounter.each { |e| list << [:new, e] } }
+          else
+            data = t { load_data("Data/encounters.dat") }
+            data.each { |id, v| list << [:old, [id, v]] } if data.is_a?(::Hash)
+          end
+          @where = {}
+          list
+        end
+        @where_todo.shift(8).each do |kind, e|
+          if kind == :new
+            place = map_name(t { e.map }) || ""
+            (t { e.types } || {}).each do |ek, slots|
+              total = slots.sum { |sl| sl[0].to_i }
+              total = 1 if total <= 0
+              slots.each { |ch, sp, lo, hi| where_add(sp, place, ek.to_s, lo, hi || lo, ch.to_i * 100 / total) }
+            end
+          else
+            id, v = e
+            place = map_name(id) || ""
+            types = v.is_a?(::Array) ? v[1] : nil
+            chances = t { ::EncounterTypes::EnctypeChances }
+            names = t { ::EncounterTypes::Names }
+            (types || []).each_with_index do |slots, k|
+              next unless slots.is_a?(::Array)
+              slots.each_with_index do |(sp, lo, hi), j|
+                next if sp.nil? || sp == 0
+                where_add(sp, place, (names && names[k]).to_s, lo, hi || lo, (chances && chances[k] && chances[k][j]).to_i)
+              end
+            end
+          end
+        end
+        return unless @where_todo.empty?
+        @where_done = true
+        put("where.json", MiniJSON.write(@where))
+        FanDex.log("Companion: where-to-find list made (#{@where.size} Pokemon)")
+      rescue StandardError => e
+        @where_done = true
+        FanDex.log("Companion: where-to-find skipped: #{e.class}")
+      end
+
+      def where_add(sp, place, kind, lo, hi, chance)
+        name = species_name(sp)
+        return if name.nil? || place.to_s.empty?
+        rows = (@where[name] ||= [])
+        row = rows.find { |r| r[0] == place && r[1] == kind }
+        if row
+          row[2] = [row[2], lo.to_i].min; row[3] = [row[3], hi.to_i].max; row[4] += chance.to_i
+        elsif rows.size < 40
+          rows << [place, kind, lo.to_i, hi.to_i, chance.to_i]
+        end
       end
 
       def wild_state
