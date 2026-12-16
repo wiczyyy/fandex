@@ -1696,6 +1696,24 @@ module FanDex
     FanDex.log("Open files: could not count (#{e.class})") if (@files_logged || 0) < 3
   end
 
+  # Which script draws so much text (a screen redrawing hundreds of letters
+  # every frame is slow on handhelds): every 200th letter, note who drew it;
+  # after 20,000, log the busiest place (a few times per session).
+  def self.note_text_caller
+    @tc_n = (@tc_n || 0) + 1
+    return unless @tc_n % 200 == 0
+    where = (caller(3, 8) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") || l.include?("SpriteWindow") || l.include?("DrawText") }.first(2).join(" < ")
+    (@tc_hits ||= Hash.new(0))[where[0, 200]] += 1
+    return unless @tc_n % 20_000 == 0
+    @tc_logs = (@tc_logs || 0) + 1
+    return if @tc_logs > 5
+    top = @tc_hits.max_by { |_, v| v }
+    log("Text drawn most by: #{top[0]} (#{top[1] * 200} letters)") if top
+    @tc_hits.clear
+  rescue StandardError
+    nil
+  end
+
   # Some games' Options screens set the same help text on their message box
   # every frame (Pokemon Z: about 500 letters redrawn each frame, 1 frame a
   # second on slower handhelds). Setting text that is already shown is
@@ -2346,6 +2364,7 @@ module FanDex
               send(:"fandex_prof_#{m}", *a, &b)
             ensure
               FanDex::Prof.add(label, Time.now - t)
+              FanDex.note_text_caller if m == "draw_text"
             end
           end
         end
