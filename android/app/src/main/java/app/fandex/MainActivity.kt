@@ -667,7 +667,7 @@ class MainActivity : AppCompatActivity() {
         if (shown.map { it.id } != browseShown.map { it.id }) {
             browseShown = shown
             browseAdapter.notifyDataSetChanged()
-            browseGrid.setSelection(0)
+            if (shown.isNotEmpty()) browseGrid.setSelection(0)
         }
     }
 
@@ -675,7 +675,7 @@ class MainActivity : AppCompatActivity() {
     private val browseAdapter = object : BaseAdapter() {
         override fun getCount() = browseShown.size
         override fun getItem(p: Int) = browseShown[p]
-        override fun getItemId(p: Int) = browseShown[p].id.hashCode().toLong()
+        override fun getItemId(p: Int) = (browseShown.getOrNull(p)?.id ?: "").hashCode().toLong()
         override fun hasStableIds() = true
         override fun getView(p: Int, convert: View?, parent: ViewGroup): View = catCard(browseShown[p])
     }
