@@ -68,11 +68,18 @@ object Downloader {
             }
             // Some MediaFire pages give phones (or unknown apps) a page without
             // the link; ask again the way a computer's browser would.
+            // Some answer the phone's way of asking with a refusal (403), so a
+            // refusal moves on to the computer's way too. The file is then
+            // asked for the same way, from the page, as a browser would.
             var page = ""
+            var refused: Exception? = null
             for (agent in listOf(AGENT, DESKTOP_AGENT)) {
-                page = open(u, agent).let { c -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } }
-                linkIn(page)?.let { return it.replace("&amp;", "&") }
+                page = try {
+                    open(u, agent).let { c -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } }
+                } catch (e: NotAGame) { refused = e; continue }
+                linkIn(page)?.let { fileAgent = agent; fileReferer = u; return it.replace("&amp;", "&") }
             }
+            if (page.isEmpty()) refused?.let { throw it }
             val title = Regex("<title>([^<]{0,80})").find(page)?.groupValues?.get(1)?.trim()
             android.util.Log.w("FanDex", "MediaFire page without a link: ${title ?: "no title"} (${page.length} bytes)")
             throw NotAGame("MediaFire didn't give a download link")
@@ -80,7 +87,11 @@ object Downloader {
         return u
     }
 
-    private fun open(url: String, agent: String = AGENT): HttpURLConnection {
+    // How the file itself is asked for, when its page needed a particular way.
+    private var fileAgent: String? = null
+    private var fileReferer: String? = null
+
+    private fun open(url: String, agent: String = AGENT, referer: String? = null): HttpURLConnection {
         var u = url
         repeat(8) {
             val c = URL(u).openConnection() as HttpURLConnection
@@ -88,6 +99,7 @@ object Downloader {
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
             c.setRequestProperty("User-Agent", agent)
+            if (referer != null) c.setRequestProperty("Referer", referer)
             val code = c.responseCode
             if (code in 300..399) {
                 val loc = c.getHeaderField("Location") ?: return c
@@ -118,7 +130,15 @@ object Downloader {
             name = m.name.replace(Regex("[^A-Za-z0-9 ._()-]"), "_").take(100).ifBlank { "game.zip" }
             stream = m.stream
         } else {
-            val c = open(direct(src))
+            fileAgent = null; fileReferer = null
+            val target = direct(src)
+            val c = try {
+                open(target, fileAgent ?: AGENT, fileReferer)
+            } catch (e: NotAGame) {
+                // A refusal: once more the way a computer's browser asks.
+                if (fileAgent == DESKTOP_AGENT) throw e
+                open(target, DESKTOP_AGENT, fileReferer)
+            }
             total = c.contentLengthLong
             name = fileName(c, src)
             stream = c.inputStream
