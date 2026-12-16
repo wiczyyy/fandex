@@ -2391,7 +2391,7 @@ module FanDex
                 if raw
                   seen = {}
                   n = 0
-                  r = Marshal.load(raw, proc { |o|
+                  tracer = lambda do |o|
                     n += 1
                     cl = o.class.name.to_s
                     if !seen[cl] || n % 400 == 0
@@ -2400,9 +2400,17 @@ module FanDex
                       ($stdout.flush rescue nil)
                     end
                     o
-                  })
-                  FanDex.map_step("read #{key} (#{n} objects)")
-                  return r
+                  end
+                  r = begin
+                    Marshal.load(raw, tracer)
+                  rescue NoMethodError, ArgumentError, TypeError => e
+                    FanDex.map_step("(object trace not possible here: #{e.class})")
+                    nil
+                  end
+                  if r
+                    FanDex.map_step("read #{key} (#{n} objects)")
+                    return r
+                  end
                 end
                 FanDex.map_step("(map file is inside the game's archive; no object trace)")
               end
