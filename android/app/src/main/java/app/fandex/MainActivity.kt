@@ -213,8 +213,9 @@ class MainActivity : AppCompatActivity() {
         // Version and maker, small at the very bottom (both tabs).
         val appVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
         root.addView(TextView(this).apply {
-            text = "FanDex $appVer · Made by Wiczy"; textSize = 11.5f; setTextColor(soft); alpha = 0.85f
+            text = "FanDex $appVer · Made by Wiczy · Check for updates"; textSize = 11.5f; setTextColor(soft); alpha = 0.85f
             gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(4))
+            setOnClickListener { checkForAppUpdate(manual = true) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         showTab(settings.getBoolean("browseTab", false))
         setContentView(root)
@@ -238,15 +239,19 @@ class MainActivity : AppCompatActivity() {
 
     private var updateChecked = false
 
-    // Leaving FanDex (home screen, another app, a game) means the next time
-    // it comes back on screen counts as opening it again.
+    // Opening FanDex asks about updates; coming back from a game doesn't.
+    // Leaving FanDex itself (home screen, another app) for 30 minutes or more
+    // counts as opening it again, since Android often keeps it in memory.
+    private var inGame = false
+    private var leftAt = 0L
     override fun onStop() {
         super.onStop()
-        updateChecked = false
+        if (!inGame && !isChangingConfigurations) leftAt = System.currentTimeMillis()
     }
     private var waitingForInstallPermission: Updater.Release? = null
 
-    private fun checkForAppUpdate() {
+    private fun checkForAppUpdate(manual: Boolean = false) {
+        if (manual) { inGame = false; updateChecked = false }
         waitingForInstallPermission?.let { r ->
             waitingForInstallPermission = null
             if (Updater.canInstall(this)) downloadAppUpdate(r)
@@ -254,10 +259,18 @@ class MainActivity : AppCompatActivity() {
         }
         // Checked each time FanDex opens or comes back on screen, and always
         // asked about, so nobody stays on an old version by accident.
-        if (updateChecked) return
+        val back = inGame
+        inGame = false
+        if (!back && leftAt > 0 && System.currentTimeMillis() - leftAt > 30 * 60_000L) updateChecked = false
+        leftAt = 0
+        if (back || updateChecked) return
         updateChecked = true
         lifecycleScope.launch {
-            val r = withContext(Dispatchers.IO) { Updater.check(this@MainActivity) } ?: return@launch
+            val r = withContext(Dispatchers.IO) { Updater.check(this@MainActivity) }
+            if (r == null) {
+                if (manual) Toast.makeText(this@MainActivity, "You have the newest FanDex.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             settings.edit().putLong("appUpdateCheckedAt", System.currentTimeMillis()).apply()
             if (isFinishing) return@launch
             AlertDialog.Builder(this@MainActivity)
@@ -972,6 +985,7 @@ class MainActivity : AppCompatActivity() {
         }
         // Keep the game's pictures out of the phone's photo gallery.
         runCatching { File(g.dir, ".nomedia").let { if (!it.exists()) it.createNewFile() } }
+        inGame = true
         startActivity(Intent(this, GameActivity::class.java).putExtra("id", g.id))
     }
 
