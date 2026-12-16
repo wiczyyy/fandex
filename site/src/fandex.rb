@@ -1746,8 +1746,12 @@ module FanDex
            else
              # Loaded before this hook was in place: with one language the
              # main text can only have come from Data/messages.dat.
+             # Older games keep LANGUAGES at the top level, not in Settings:
+             # missing that reused Pokemon Z's English file as its base text,
+             # which has no move names (its randomizer then refused every move).
              langs = (::Settings::LANGUAGES rescue nil)
-             want == "data/messages.dat" && (langs.nil? || langs.length < 2)
+             langs ||= (::Object.const_defined?(:LANGUAGES) ? ::Object.const_get(:LANGUAGES) : nil) rescue nil
+             want == "data/messages.dat" && (langs.nil? || !langs.respond_to?(:length) || langs.length < 2)
            end
     same ? msgs : nil
   rescue StandardError
@@ -5122,6 +5126,8 @@ module FanDex
       end
 
       def add(raw)
+        @seen_n = (@seen_n || 0) + 1
+        FanDex.log("Dialogue: heard #{Companion.str(raw)[0, 50].inspect}#{Companion.on? ? '' : ' (companion off)'}") if @seen_n <= 3
         return if raw.nil? || !Companion.on?
         text, who = clean(raw)
         return if text.empty? || text == @last
@@ -5138,7 +5144,10 @@ module FanDex
         line = { "t" => text, "w" => who, "p" => place, "k" => (sys ? "sys" : nil), "at" => Time.now.to_i }
         (Dir.mkdir(Companion::DIR) rescue nil)
         File.open("#{Companion::DIR}/talk.jsonl", "ab") { |f| f.write(MiniJSON.write(line) + "\n") }
-      rescue StandardError
+        FanDex.log("Dialogue: saved line #{@n}") if @n <= 2
+      rescue StandardError => e
+        @fails = (@fails || 0) + 1
+        FanDex.log("Dialogue: line not saved: #{e.class}: #{e.message.to_s[0, 80]}") if @fails <= 3
         nil
       end
     end
