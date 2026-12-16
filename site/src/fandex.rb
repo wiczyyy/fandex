@@ -4940,26 +4940,7 @@ module FanDex
                      .compact.find { |c| c.method_defined?(:command_101) || c.private_method_defined?(:command_101) }
           if interp && @tries > 300
             @hooked = true
-            interp.class_eval do
-              alias_method :fandex_talk_101, :command_101
-              define_method(:command_101) do |*a, &b|
-                begin
-                  if @list && @list[@index]
-                    lines = [@list[@index].parameters[0].to_s]
-                    i = @index + 1
-                    while @list[i] && @list[i].code == 401
-                      lines << @list[i].parameters[0].to_s
-                      i += 1
-                    end
-                    FanDex::Talk.add(lines.join(" "))
-                  end
-                rescue StandardError
-                  nil
-                end
-                fandex_talk_101(*a, &b)
-              end
-            end
-            FanDex.log("Dialogue log on (event text, #{interp})")
+            hook_event_text
             return
           end
           if @tries == 1 || @tries == 301
@@ -4985,9 +4966,48 @@ module FanDex
           end
         end
         FanDex.log("Dialogue log on (#{name}: #{owners.map { |o| o.inspect[0, 30] }.join(', ')})")
+        # Also take event text straight from the event commands: some games
+        # (Gadir Deluxe) show dialogue through their own message code, so the
+        # hook above never hears it. The same line twice is dropped in add.
+        hook_event_text
       rescue StandardError => e
         @hooked = true
         FanDex.log("Dialogue log not added: #{e.class}")
+      end
+
+      def hook_event_text
+        return if @event_hooked
+        interp = [:Game_Interpreter, :Interpreter].map { |c| ::Object.const_defined?(c) ? ::Object.const_get(c) : nil }
+                   .compact.find { |c| c.method_defined?(:command_101) || c.private_method_defined?(:command_101) }
+        return unless interp
+        return if interp.method_defined?(:fandex_talk_101) || interp.private_method_defined?(:fandex_talk_101)
+        @event_hooked = true
+        interp.class_eval do
+          alias_method :fandex_talk_101, :command_101
+          define_method(:command_101) do |*a, &b|
+            begin
+              if @list && @list[@index]
+                lines = [@list[@index].parameters[0].to_s]
+                i = @index + 1
+                while @list[i] && @list[i].code == 401
+                  lines << @list[i].parameters[0].to_s
+                  i += 1
+                end
+                raw = lines.join(" ")
+                # Translated games keep event text in the original language
+                # and translate it on the way to the screen: do the same.
+                shown = (respond_to?(:_MAPINTL, true) ? (send(:_MAPINTL, $game_map.map_id, raw) rescue raw) : raw)
+                FanDex::Talk.add(shown.to_s.empty? ? raw : shown)
+              end
+            rescue StandardError
+              nil
+            end
+            fandex_talk_101(*a, &b)
+          end
+        end
+        FanDex.log("Dialogue log: event text too (#{interp})")
+      rescue StandardError
+        nil
       end
 
       def player_name
@@ -5021,6 +5041,12 @@ module FanDex
         return if raw.nil? || !Companion.on?
         text, who = clean(raw)
         return if text.empty? || text == @last
+        now = Time.now.to_f
+        @recent ||= {}
+        @recent.delete_if { |_k, at| now - at > 3 }
+        squash = text.gsub(/\s+/, " ")
+        return if @recent[squash]
+        @recent[squash] = now
         @last = text
         @n = (@n || 0) + 1
         sys = who.nil? && text =~ /\b(received|obtained|got|found|put the|learned|grew to|evolved|caught)\b/i ? true : false
