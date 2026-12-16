@@ -1650,6 +1650,7 @@ module FanDex
         n = FanDex.instance_variable_set(:@maplog_n, (FanDex.instance_variable_get(:@maplog_n) || 0) + 1)
         t = Time.now.to_f
         FanDex.log("Map #{map_id} loading (Ruby memory about #{FanDex.memory_mb} MB)") if n <= 40
+        FanDex.tidy_files("map #{map_id}")
         FanDex::MapTrace.start
         FanDex.map_steps(true)
         r = begin
@@ -1666,6 +1667,32 @@ module FanDex
     end
   rescue StandardError
     @maplog_hooked = true
+  end
+
+  # Files a game opened and never closed stay open until Ruby's clean-up runs.
+  # The engine's Ruby can only number about a thousand open files; past
+  # that, opening one more crashed it (Unchained, opening map 168 after New
+  # Game). Count them, and run the clean-up when they pile up.
+  def self.tidy_files(where)
+    return unless defined?(::ObjectSpace) && ::ObjectSpace.respond_to?(:each_object)
+    open_n = 0
+    top = 0
+    ::ObjectSpace.each_object(::IO) do |io|
+      next if (io.closed? rescue true)
+      open_n += 1
+      fd = (io.fileno rescue 0).to_i
+      top = fd if fd > top
+    end
+    @files_logged = (@files_logged || 0) + 1
+    FanDex.log("Open files at #{where}: #{open_n} (highest number #{top})") if @files_logged <= 20 || open_n > 64
+    if open_n > 64 || top > 256
+      GC.start
+      after = 0
+      ::ObjectSpace.each_object(::IO) { |io| after += 1 unless (io.closed? rescue true) }
+      FanDex.log("Open files after clean-up: #{after}")
+    end
+  rescue StandardError => e
+    FanDex.log("Open files: could not count (#{e.class})") if (@files_logged || 0) < 3
   end
 
   # Each step of setting up a map, logged while it happens, so a crash in the
