@@ -3596,6 +3596,50 @@ end
 # Input::E). This engine doesn't define those, so the game stopped with
 # "uninitialized constant Input::E". Answer any key name FanDex knows with the
 # key's name, which the key checks above understand.
+# While the screen is "frozen" (between Graphics.freeze and
+# Graphics.transition) the engine's Graphics.update hands no frame back to the
+# app, so the game clock stands still. A game that waits on that clock while
+# frozen (Decay's controls screen after New Game) then waits forever on a black
+# screen. After a few frozen updates in a row, show the frozen picture for one
+# frame so time moves on, as it does on a PC.
+if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
+  class << ::Graphics
+    alias_method :fandex_fz_freeze, :freeze
+    alias_method :fandex_fz_transition, :transition
+    alias_method :fandex_fz_update, :update
+    def freeze(*a)
+      r = fandex_fz_freeze(*a)
+      @fandex_frozen = true
+      @fandex_fz_count = 0
+      r
+    end
+    def transition(*a)
+      r = fandex_fz_transition(*a)
+      @fandex_frozen = false
+      r
+    end
+    def update(*a)
+      if @fandex_frozen
+        @fandex_fz_count = (@fandex_fz_count || 0) + 1
+        if @fandex_fz_count > 30
+          unless @fandex_fz_noted
+            @fandex_fz_noted = true
+            FanDex.log("Game kept updating a frozen screen; letting time run") rescue nil
+          end
+          b = (brightness rescue 255)
+          begin
+            fadeout(1)
+          rescue StandardError
+          end
+          (self.brightness = b) rescue nil
+          return nil
+        end
+      end
+      fandex_fz_update(*a)
+    end
+  end
+end
+
 # Games can ask for a bigger window (Graphics.scale = 1.5 in Pokemon
 # Essentials v21's screen-size setting; Decay does). On a PC that enlarges
 # the window; here it made the engine's picture frame bigger than what the
