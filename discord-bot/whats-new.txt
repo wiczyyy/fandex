@@ -1,4 +1,4 @@
-# 0.1.313
+# 0.1.314
 - Companion: tap "Last saved" on the Home tab to save your game right away (you need to be on the map).
 - Companion: the move buttons in battle keep their size after a Pokémon faints.
 - Speed: the map in Pokémon Z (and games built like it) should run smoother on slower devices.

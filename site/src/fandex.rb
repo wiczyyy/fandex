@@ -427,6 +427,11 @@ module FanDex
     @tver += 1
   end
 
+  @frame = 0
+  def self.frame
+    @frame
+  end
+
   def self.memo_map_lookups
     return if @map_memo_done
     return unless defined?(::Game_Map) && defined?(::Table)
@@ -449,11 +454,16 @@ module FanDex
           unless x.is_a?(::Integer) && y.is_a?(::Integer) && x >= 0 && y >= 0 && x < 4096 && y < 4096
             return (m == :terrain_tag ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
           end
-          g = $PokemonGlobal
-          b = g ? (g.bridge rescue nil) : nil
+          # Checked once a frame (not on every call): table writes, map change, bridge.
           c = @fandex_mc
-          if c.nil? || c[:ver] != FanDex.tver || !c[:map].equal?(@map) || c[:id] != @map_id || c[:bridge] != b
-            c = @fandex_mc = { :ver => FanDex.tver, :map => @map, :id => @map_id, :bridge => b, :h => {} }
+          fr = FanDex.frame
+          if c.nil? || c[:fr] != fr || c[:ver] != FanDex.tver
+            g = $PokemonGlobal
+            b = g ? (g.bridge rescue nil) : nil
+            if c.nil? || c[:ver] != FanDex.tver || !c[:map].equal?(@map) || c[:id] != @map_id || c[:bridge] != b
+              c = @fandex_mc = { :ver => FanDex.tver, :map => @map, :id => @map_id, :bridge => b, :h => {} }
+            end
+            c[:fr] = fr
           end
           h = c[:h]
           key = (((x << 12) | y) << 4) | (mi << 1) | (extra ? 1 : 0)
@@ -498,6 +508,7 @@ module FanDex
     @heartbeat = now
     watch_freezes unless @watcher
     memo_map_lookups unless @map_memo_done
+    @frame += 1
     @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
     f = @tf
     gap = now - f[:last]
