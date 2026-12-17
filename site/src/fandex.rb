@@ -411,12 +411,93 @@ module FanDex
     log("Stuck code not saved: #{e.class}")
   end
 
+  # Map lookups remembered (Pokemon Z on slow chips, #130-132): every frame the
+  # game asks Game_Map "is this tile grass / a bridge / a counter?" for every
+  # character and shadow, and works it out again from the tile data each time
+  # (about a quarter of its script time). The answers only depend on the tile
+  # data and the bridge state, so they are kept until a map's tile data is
+  # written to, the map changes, or the bridge state changes. The same goes for
+  # pbEventCommentInput, which re-reads an event's whole command list every frame.
+  @tver = 0
+  def self.tver
+    @tver
+  end
+
+  def self.bump_tver
+    @tver += 1
+  end
+
+  def self.memo_map_lookups
+    return if @map_memo_done
+    return unless defined?(::Game_Map) && defined?(::Table)
+    @map_memo_done = true
+    ::Table.class_eval do
+      if method_defined?(:[]=) && !method_defined?(:fandex_tbl_set)
+        alias_method :fandex_tbl_set, :[]=
+        define_method(:[]=) do |*a|
+          FanDex.bump_tver
+          fandex_tbl_set(*a)
+        end
+      end
+    end
+    names = [:bush?, :deepBush?, :counter?, :terrain_tag]
+    names.each_with_index do |m, mi|
+      next unless ::Game_Map.method_defined?(m) && !::Game_Map.method_defined?(:"fandex_memo_#{m}")
+      ::Game_Map.class_eval do
+        alias_method :"fandex_memo_#{m}", m
+        define_method(m) do |x, y = nil, extra = false|
+          unless x.is_a?(::Integer) && y.is_a?(::Integer) && x >= 0 && y >= 0 && x < 4096 && y < 4096
+            return (m == :terrain_tag ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
+          end
+          g = $PokemonGlobal
+          b = g ? (g.bridge rescue nil) : nil
+          c = @fandex_mc
+          if c.nil? || c[:ver] != FanDex.tver || !c[:map].equal?(@map) || c[:id] != @map_id || c[:bridge] != b
+            c = @fandex_mc = { :ver => FanDex.tver, :map => @map, :id => @map_id, :bridge => b, :h => {} }
+          end
+          h = c[:h]
+          key = (((x << 12) | y) << 4) | (mi << 1) | (extra ? 1 : 0)
+          return h[key] if h.key?(key)
+          r = (m == :terrain_tag ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
+          h[key] = r
+        end
+      end
+    end
+    o = ::Object
+    if o.private_method_defined?(:pbEventCommentInput) && !o.private_method_defined?(:fandex_memo_eci)
+      cache = {}.compare_by_identity
+      o.class_eval do
+        alias_method :fandex_memo_eci, :pbEventCommentInput
+        define_method(:pbEventCommentInput) do |*args|
+          a0 = args[0]
+          list = (a0.respond_to?(:list) ? a0.list : nil)
+          return fandex_memo_eci(*args) unless list.is_a?(::Array)
+          cache.clear if cache.size > 3000
+          per = (cache[list] ||= {})
+          k = [args[1], args[2]]
+          if per.key?(k)
+            r = per[k]
+          else
+            r = fandex_memo_eci(*args)
+            per[k] = r
+          end
+          r.is_a?(::Array) ? r.dup : r
+        end
+        private :pbEventCommentInput
+      end
+    end
+    log("Map lookups remembered (grass, terrain, event comments)")
+  rescue StandardError, NoMethodError => e
+    log("Map lookups not remembered: #{e.class}")
+  end
+
   def self.time_frame(t0, t1)
     # Real time: the engine's own clock only counts frames, so it can't see
     # a frame that took long.
     now = Time.now.to_f
     @heartbeat = now
     watch_freezes unless @watcher
+    memo_map_lookups unless @map_memo_done
     @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
     f = @tf
     gap = now - f[:last]
