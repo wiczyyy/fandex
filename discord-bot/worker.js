@@ -111,16 +111,32 @@ async function saveSignup(env, interaction) {
   });
 }
 
+const BUTTON_TEXT = `🧪 **Help test FanDex**\n1. Download the app: ${APK}\n2. Play any fan game for a bit\n3. If something's off, tap **Send report** in the game menu\n\nTap the button below and you get the **Tester** role and the testers chat right away. Any phone, tablet, handheld or PC helps!`;
+
+// Gives the Tester role (found by its name). Returns true if it worked.
+async function giveTesterRole(env, guildId, userId) {
+  if (!guildId || !userId) return false;
+  const roles = await discord(env, `/guilds/${guildId}/roles`);
+  const role = roles.find((r) => String(r.name).toLowerCase() === "tester");
+  if (!role) return false;
+  await discord(env, `/guilds/${guildId}/members/${userId}/roles/${role.id}`, "PUT");
+  return true;
+}
+
 async function ensureButton(env) {
   const ch = env.SIGNUP_BUTTON_CHANNEL;
   const recent = await discord(env, `/channels/${ch}/messages?limit=100`);
   const pins = await discord(env, `/channels/${ch}/pins`).catch(() => []);
-  const mine = [...recent, ...pins].some((m) =>
+  const mine = [...recent, ...pins].find((m) =>
     m.author?.id === env.DISCORD_APP_ID &&
     JSON.stringify(m.components || []).includes('"signup"'));
-  if (mine) return "already there";
+  if (mine) {
+    if (mine.content === BUTTON_TEXT) return "already there";
+    await discord(env, `/channels/${ch}/messages/${mine.id}`, "PATCH", { content: BUTTON_TEXT });
+    return "updated";
+  }
   await discord(env, `/channels/${ch}/messages`, "POST", {
-    content: "🧪 **Sign up to test FanDex**\nTap the button, tell me your phone and which games you'd like to try. It takes 30 seconds, and only Wiczy sees your answers.",
+    content: BUTTON_TEXT,
     components: [{ type: 1, components: [{ type: 2, style: 1, custom_id: "signup", label: "Sign up to test", emoji: { name: "🧪" } }] }],
   });
   return "posted";
@@ -147,6 +163,23 @@ async function announce(env) {
   if (lastVersion === version) return "no new version";
 
   let changes = [];
+  // Plain-language notes written by hand (discord-bot/whats-new.txt). They are used when
+  // the first line is "# <this version>"; otherwise the commit titles below are used.
+  let notes = null;
+  try {
+    const f = await gh(env, "contents/discord-bot/whats-new.txt");
+    const text = atob(String(f.content || "").replace(/\s/g, ""));
+    const lines = text.split("\n").map((l) => l.trim());
+    if (lines[0] === "# " + version) notes = lines.slice(1).filter(Boolean);
+  } catch (e) { notes = null; }
+  if (notes) {
+    await discord(env, `/channels/${env.ANNOUNCE_CHANNEL}/messages`, "POST", {
+      content: `📱 **FanDex app ${version} is out!**\n\n**What's new and where to find it**\n${notes.map((l) => clean(l, 300)).join("\n")}\n\nDownload: ${APK}\nAlready installed? Install the new file over the old one, your games and saves stay.`,
+      allowed_mentions: { parse: [] },
+      flags: 4,
+    });
+    return "posted " + version + " (notes)";
+  }
   if (lastVersion) {
     try {
       const cmp = await gh(env, `compare/app-${lastVersion}...${tag}`);
@@ -244,11 +277,17 @@ export default {
     if (i.type === 3 && i.data?.custom_id === "signup") return json(signupForm);
     if (i.type === 5 && i.data?.custom_id === "signup_form") {
       ctx.waitUntil(saveSignup(env, i).catch((e) => console.log("signup save failed", e)));
+      const user = i.member?.user || i.user || {};
+      let gotRole = false;
+      try { gotRole = await giveTesterRole(env, i.guild_id, user.id); } catch (e) { console.log("tester role failed", e); }
       return json({
         type: 4,
         data: {
           flags: 64,
-          content: "Thanks, you're signed up! 🎉 I'll pick testers by Friday. If you're picked you'll get the Tester role and a private testers channel. In the meantime you can look around https://playfandex.com and report any bugs you find.",
+          content: (gotRole
+            ? "You're in! 🎉 You now have the Tester role, so the private testers channel is open to you. "
+            : "Thanks, you're signed up! 🎉 I'll add your Tester role soon. ") +
+            `Next step: download the app at ${APK}, play any fan game for a bit, and tap **Send report** in the game menu if anything is off. You can also try https://playfandex.com in your browser.`,
         },
       });
     }
