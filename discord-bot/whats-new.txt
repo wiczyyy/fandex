@@ -1,4 +1,4 @@
-# 0.1.311
+# 0.1.312
 - Companion: tap "Last saved" on the Home tab to save your game right away (you need to be on the map).
 - Companion: the move buttons in battle keep their size after a Pokémon faints.
 - Behind the scenes: new speed measuring to help find what slows some games down on slower devices.

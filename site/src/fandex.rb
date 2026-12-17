@@ -488,7 +488,7 @@ module FanDex
     return if @sampler || PLATFORM != "android" || !defined?(::TracePoint)
     return if fps >= 38 || @tf_logs.to_i < 2 || (@sampled_runs || 0) >= 10
     @sampled_runs = (@sampled_runs || 0) + 1
-    s = { :start => now, :last => now, :n => 0, :acc => Hash.new(0.0), :scene => scene }
+    s = { :start => now, :last => now, :n => 0, :acc => Hash.new(0.0), :at => {}, :scene => scene }
     s[:tp] = ::TracePoint.new(:line) do |e|
       s[:n] += 1
       next unless s[:n] % 200 == 0
@@ -496,7 +496,9 @@ module FanDex
       d = t - s[:last]
       s[:last] = t
       next if d > 1
-      s[:acc]["#{e.path.to_s[0, 36]} #{e.method_id}"] += d
+      k = "#{e.path.to_s[0, 36]} #{e.method_id}"
+      s[:acc][k] += d
+      s[:at][k] = "#{e.path}:#{e.lineno}"
     end
     @sampler = s
     s[:tp].enable
@@ -514,6 +516,12 @@ module FanDex
     return if total <= 0
     top = s[:acc].sort_by { |_, v| -v }[0, 8].map { |k, v| format("%s %d%%", k, (v * 100 / total).round) }
     log("Where scripts spend time (sampled 3 s, #{s[:scene]}, #{s[:n]} lines): #{top.join(', ')}")
+    # The first two times, put the hottest spots' own code in the report's
+    # scripts note, so the fix can be written without the game.
+    if @sampled_runs.to_i <= 2
+      hot = s[:acc].sort_by { |_, v| -v }[0, 6].map { |k, _| s[:at][k] }.compact.reject { |f| f.include?("fandex") || f.include?("FanDex") }
+      stuck_code(hot) unless hot.empty?
+    end
   rescue StandardError
     @sampler = nil
   end
