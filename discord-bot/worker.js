@@ -123,6 +123,29 @@ async function giveTesterRole(env, guildId, userId) {
   return true;
 }
 
+// A welcome message in the private testers channel that tags the new tester and
+// says exactly what is needed from them. Never stops the sign-up if it fails.
+function welcomeText(userId) {
+  return `Welcome, <@${userId}>! 🎉 You're a FanDex tester now. Here's what I need from you:\n\n` +
+    `**1. Get the app.** ${APK}\nWhen a new version comes out, install it over the old one. Your games and saves stay.\n\n` +
+    `**2. Play fan games and tell me which ones work.** Try as many as you can. For each one I want to know: does it start, and how does it run (smooth, laggy, or crashing)? You can download games inside the app (MediaFire links, zip and RAR files all work).\n\n` +
+    `**3. Send a report when something's off.** Game menu, then **Send report**. It's one tap and no typing needed. If you can, add a line here about what you were doing.\n\n` +
+    `**4. Try the extras.** The companion screen (Battle tab, live map, wild Pokémon, your party), Tools: Save now, Autosave and Game keys, and Widescreen (beta; tell me the game if it looks stretched or cut off).\n\n` +
+    `**5. Update often.** I push new versions quickly, sometimes several a day, and each one fixes things testers report.\n\n` +
+    `Questions? Ask right here. Thank you for helping! 💜`;
+}
+
+async function postWelcome(env, guildId, userId) {
+  if (!guildId || !userId) return;
+  const chans = await discord(env, `/guilds/${guildId}/channels`);
+  const ch = chans.find((c) => c.type === 0 && String(c.name).toLowerCase() === "testers");
+  if (!ch) return;
+  await discord(env, `/channels/${ch.id}/messages`, "POST", {
+    content: welcomeText(userId),
+    allowed_mentions: { users: [userId] },
+  });
+}
+
 async function ensureButton(env) {
   const ch = env.SIGNUP_BUTTON_CHANNEL;
   const recent = await discord(env, `/channels/${ch}/messages?limit=100`);
@@ -299,6 +322,7 @@ export default {
       const user = i.member?.user || i.user || {};
       let gotRole = false;
       try { gotRole = await giveTesterRole(env, i.guild_id, user.id); } catch (e) { console.log("tester role failed", e); }
+      if (gotRole) ctx.waitUntil(postWelcome(env, i.guild_id, user.id).catch((e) => console.log("welcome post failed", e)));
       return json({
         type: 4,
         data: {
