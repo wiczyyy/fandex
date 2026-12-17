@@ -1,1 +1,2 @@
 Engine build notes: the Android engine keeps the game Ruby's function names (wasm-opt -g) so crash reports can be read.
+Glyph cache (mkxp-z-fandex-glyph-cache.patch): drawText keeps each letter FreeType made (and its outline) and reuses it. Tested pixel-identical to the old code on 6 fonts, 4 sizes, bold/italic/solid, outline 0-2.

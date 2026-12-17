@@ -1,0 +1,237 @@
+diff --git a/src/display/bitmap.cpp b/src/display/bitmap.cpp
+index 9ca1a5a5..80ba5a0f 100644
+--- a/src/display/bitmap.cpp
++++ b/src/display/bitmap.cpp
+@@ -73,6 +73,7 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <unordered_map>
++#include <vector>
+ 
+ extern "C" {
+ #include "libnsgif/libnsgif.h"
+@@ -4109,6 +4110,135 @@ private:
+ };
+ 
+ #ifdef MKXPZ_RETRO
++/* FanDex: glyph cache. drawText used to ask FreeType to load (and, for
++ * outlined text, stroke) every letter on every call, which is slow on weak
++ * phones. Results are kept here, keyed by everything that affects them, and
++ * reused. The cached values are exactly what FreeType returned before. */
++struct FdxGlyphKey {
++    const void *face; const void *size; uint64_t famHash;
++    long xppem, yppem, height, numGlyphs;
++    uint32_t charcode; int kind; int solid; int italic; long outline;
++    bool operator==(const FdxGlyphKey &o) const {
++        return face == o.face && size == o.size && famHash == o.famHash && xppem == o.xppem &&
++               yppem == o.yppem && height == o.height && numGlyphs == o.numGlyphs &&
++               charcode == o.charcode && kind == o.kind && solid == o.solid &&
++               italic == o.italic && outline == o.outline;
++    }
++};
++struct FdxGlyphKeyHash {
++    size_t operator()(const FdxGlyphKey &k) const {
++        uint64_t h = 1469598103934665603ULL;
++        auto mix = [&h](uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2); };
++        mix((uint64_t)(uintptr_t)k.face); mix((uint64_t)(uintptr_t)k.size); mix(k.famHash);
++        mix((uint64_t)k.xppem); mix((uint64_t)k.yppem); mix((uint64_t)k.height); mix((uint64_t)k.numGlyphs);
++        mix(k.charcode); mix((uint64_t)k.kind); mix((uint64_t)k.solid); mix((uint64_t)k.italic); mix((uint64_t)k.outline);
++        return (size_t)h;
++    }
++};
++struct FdxGlyph {
++    bool ok = false;
++    int left = 0, top = 0;
++    unsigned int width = 0, rows = 0;
++    int pitch = 0;
++    long advX = 0, advY = 0;
++    std::vector<uint8_t> buf;
++};
++static std::unordered_map<FdxGlyphKey, FdxGlyph, FdxGlyphKeyHash> fdxGlyphCache;
++
++static uint64_t fdxFaceHash(FT_Face font) {
++    uint64_t h = 1469598103934665603ULL;
++    for (const char *s : {(const char *)font->family_name, (const char *)font->style_name})
++        if (s) for (; *s; ++s) { h ^= (uint8_t)*s; h *= 1099511628211ULL; }
++    return h;
++}
++
++/* kind 0: metrics only (textRect); 1: rendered glyph; 2: italic/outlined glyph. */
++static const FdxGlyph *fdxGlyph(FT_Face font, uint64_t famHash, uint32_t charcode, int kind, bool solid, bool italic, size_t outline) {
++    FdxGlyphKey key{font, font->size, famHash, font->size->metrics.x_ppem, font->size->metrics.y_ppem,
++                    font->size->metrics.height, font->num_glyphs, charcode, kind, solid, italic, (long)outline};
++    auto it = fdxGlyphCache.find(key);
++    if (it != fdxGlyphCache.end())
++        return &it->second;
++    if (fdxGlyphCache.size() > 40000)
++        fdxGlyphCache.clear();
++    FdxGlyph g;
++    if (kind == 0) {
++        if (!FT_Load_Char(font, charcode, solid ? (FT_LOAD_DEFAULT | FT_LOAD_BITMAP_METRICS_ONLY | FT_LOAD_TARGET_MONO) : (FT_LOAD_DEFAULT | FT_LOAD_BITMAP_METRICS_ONLY | FT_LOAD_TARGET_NORMAL))) {
++            g.ok = true;
++            g.left = font->glyph->bitmap_left;
++            g.top = font->glyph->bitmap_top;
++            g.width = font->glyph->bitmap.width;
++            g.rows = font->glyph->bitmap.rows;
++            g.advX = font->glyph->advance.x;
++            g.advY = font->glyph->advance.y;
++        }
++    } else if (kind == 1) {
++        if (!FT_Load_Char(font, charcode, solid ? (FT_LOAD_DEFAULT | FT_LOAD_RENDER | FT_LOAD_TARGET_MONO) : (FT_LOAD_DEFAULT | FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL))) {
++            FT_Bitmap *b = &font->glyph->bitmap;
++            if (b->pitch < 0)
++                return nullptr; /* unusual layout: don't cache, caller draws it the old way */
++            g.ok = true;
++            g.left = font->glyph->bitmap_left;
++            g.top = font->glyph->bitmap_top;
++            g.width = b->width;
++            g.rows = b->rows;
++            g.pitch = b->pitch;
++            g.advX = font->glyph->advance.x;
++            g.advY = font->glyph->advance.y;
++            if (b->buffer && b->rows && b->pitch)
++                g.buf.assign(b->buffer, b->buffer + (size_t)b->pitch * b->rows);
++        }
++    } else {
++        FT_Glyph glyph;
++        bool ok = false;
++        if (!FT_Load_Char(font, charcode, solid ? (FT_LOAD_DEFAULT | FT_LOAD_TARGET_MONO) : (FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL))) {
++            if (italic)
++                FT_Outline_Transform(&font->glyph->outline, &ITALIC_TRANSFORM);
++            if (!FT_Get_Glyph(font->glyph, &glyph)) {
++                ok = true;
++                if (outline > 0) {
++                    FT_Stroker stroker;
++                    if (FT_Stroker_New(shState->fontState().getLibrary(), &stroker)) {
++                        FT_Done_Glyph(glyph);
++                        ok = false;
++                    } else {
++                        FT_Stroker_Set(stroker, 64 * (FT_Fixed)outline, FT_STROKER_LINECAP_ROUND, FT_STROKER_LINEJOIN_ROUND, 0);
++                        if (FT_Glyph_Stroke(&glyph, stroker, 1)) {
++                            FT_Done_Glyph(glyph);
++                            ok = false;
++                        }
++                        FT_Stroker_Done(stroker);
++                    }
++                }
++                if (ok && FT_Glyph_To_Bitmap(&glyph, solid ? FT_RENDER_MODE_MONO : FT_RENDER_MODE_NORMAL, NULL, true)) {
++                    FT_Done_Glyph(glyph);
++                    ok = false;
++                }
++            }
++        }
++        if (ok) {
++            FT_BitmapGlyph bg = (FT_BitmapGlyph)glyph;
++            FT_Bitmap *b = &bg->bitmap;
++            if (b->pitch < 0) {
++                FT_Done_Glyph(glyph);
++                return nullptr;
++            }
++            g.ok = true;
++            g.left = bg->left;
++            g.top = bg->top;
++            g.width = b->width;
++            g.rows = b->rows;
++            g.pitch = b->pitch;
++            g.advX = font->glyph->advance.x;
++            g.advY = font->glyph->advance.y;
++            if (b->buffer && b->rows && b->pitch)
++                g.buf.assign(b->buffer, b->buffer + (size_t)b->pitch * b->rows);
++            FT_Done_Glyph(glyph);
++        }
++    }
++    return &fdxGlyphCache.emplace(key, std::move(g)).first->second;
++}
++
+ /* Returns the bounding box, in pixels, when the maximum possible number of
+  * UTF-8 codepoints from `str` that fit in a bounding box at most `max_width`
+  * pixels wide is drawn with the given font. Also returns the number of UTF-8
+@@ -4124,6 +4254,7 @@ static std::pair<IntRect, size_t> textRect(FT_Face font, const char *str, bool s
+     int glyph_x = 0;
+     int glyph_y = 0;
+     size_t count = 0;
++    const uint64_t famHash = fdxFaceHash(font);
+ 
+     Utf8Parser parser;
+     uint8_t *ptr = (uint8_t *)str;
+@@ -4148,16 +4279,17 @@ static std::pair<IntRect, size_t> textRect(FT_Face font, const char *str, bool s
+             else
+                 break;
+ 
+-            if (FT_Load_Char(font, charcode, solid ? (FT_LOAD_DEFAULT | FT_LOAD_BITMAP_METRICS_ONLY | FT_LOAD_TARGET_MONO) : (FT_LOAD_DEFAULT | FT_LOAD_BITMAP_METRICS_ONLY | FT_LOAD_TARGET_NORMAL)))
++            const FdxGlyph *fg = fdxGlyph(font, famHash, charcode, 0, solid, false, 0);
++            if (!fg || !fg->ok)
+                 continue;
+ 
+-            int glyph_left = glyph_x + font->glyph->bitmap_left;
+-            int glyph_right = glyph_left + font->glyph->bitmap.width + bold_width + italic_width;
+-            int glyph_top = glyph_y - font->glyph->bitmap_top;
+-            int glyph_bottom = glyph_top + font->glyph->bitmap.rows;
++            int glyph_left = glyph_x + fg->left;
++            int glyph_right = glyph_left + fg->width + bold_width + italic_width;
++            int glyph_top = glyph_y - fg->top;
++            int glyph_bottom = glyph_top + fg->rows;
+ 
+-            glyph_x += font->glyph->advance.x / 64 + bold_width;
+-            glyph_y += font->glyph->advance.y / 64;
++            glyph_x += fg->advX / 64 + bold_width;
++            glyph_y += fg->advY / 64;
+ 
+             int new_bitmap_left = std::min(bitmap_left, std::min(glyph_left, glyph_x));
+             int new_bitmap_right = std::max(bitmap_right, std::max(glyph_right, glyph_x));
+@@ -4205,6 +4337,7 @@ SDL_Surface *Bitmap::drawTextInner(FT_Face font, const char *str, SDL_Color &c,
+     int glyph_y = -bitmapRect.y;
+ 
+     FT_Glyph glyph;
++    const uint64_t famHash = fdxFaceHash(font);
+     Utf8Parser parser;
+     uint8_t *ptr = (uint8_t *)str;
+ 
+@@ -4228,7 +4361,19 @@ SDL_Surface *Bitmap::drawTextInner(FT_Face font, const char *str, SDL_Color &c,
+             else
+                 break;
+ 
+-            if (needs_transform)
++            const FdxGlyph *fg = fdxGlyph(font, famHash, charcode, needs_transform ? 2 : 1, solid, italic, outline);
++            if (fg && !fg->ok)
++                continue;
++            FT_Bitmap fgBitmap;
++            if (fg)
++            {
++                std::memset(&fgBitmap, 0, sizeof(fgBitmap));
++                fgBitmap.width = fg->width;
++                fgBitmap.rows = fg->rows;
++                fgBitmap.pitch = fg->pitch;
++                fgBitmap.buffer = (unsigned char *)fg->buf.data();
++            }
++            else if (needs_transform)
+             {
+                 if (FT_Load_Char(font, charcode, solid ? (FT_LOAD_DEFAULT | FT_LOAD_TARGET_MONO) : (FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL)))
+                     continue;
+@@ -4265,9 +4410,9 @@ SDL_Surface *Bitmap::drawTextInner(FT_Face font, const char *str, SDL_Color &c,
+                     continue;
+             }
+ 
+-            int glyph_left = std::max(0, glyph_x + (needs_transform ? ((FT_BitmapGlyph)glyph)->left : font->glyph->bitmap_left));
+-            int glyph_top = std::max(0, glyph_y - (needs_transform ? ((FT_BitmapGlyph)glyph)->top : font->glyph->bitmap_top));
+-            FT_Bitmap *bitmap = needs_transform ? &((FT_BitmapGlyph)glyph)->bitmap : &font->glyph->bitmap;
++            int glyph_left = std::max(0, glyph_x + (fg ? fg->left : needs_transform ? ((FT_BitmapGlyph)glyph)->left : font->glyph->bitmap_left));
++            int glyph_top = std::max(0, glyph_y - (fg ? fg->top : needs_transform ? ((FT_BitmapGlyph)glyph)->top : font->glyph->bitmap_top));
++            FT_Bitmap *bitmap = fg ? &fgBitmap : needs_transform ? &((FT_BitmapGlyph)glyph)->bitmap : &font->glyph->bitmap;
+             unsigned int glyph_width = std::min((unsigned int)(bitmapRect.w - glyph_left), bitmap->width);
+             unsigned int glyph_height = std::min((unsigned int)(bitmapRect.h - glyph_top), bitmap->rows);
+ 
+@@ -4312,10 +4457,10 @@ SDL_Surface *Bitmap::drawTextInner(FT_Face font, const char *str, SDL_Color &c,
+                     }
+                 }
+ 
+-            glyph_x += font->glyph->advance.x / 64 + bold_width;
+-            glyph_y += font->glyph->advance.y / 64;
++            glyph_x += (fg ? fg->advX : font->glyph->advance.x) / 64 + bold_width;
++            glyph_y += (fg ? fg->advY : font->glyph->advance.y) / 64;
+ 
+-            if (needs_transform)
++            if (needs_transform && !fg)
+                 FT_Done_Glyph(glyph);
+         }
+     }
