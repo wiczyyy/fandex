@@ -417,7 +417,7 @@ module FanDex
     now = Time.now.to_f
     @heartbeat = now
     watch_freezes unless @watcher
-    @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now }
+    @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
     f = @tf
     gap = now - f[:last]
     # Split a long frame: game scripts (from the last frame's end to this
@@ -426,6 +426,8 @@ module FanDex
     engine_t = now - t1
     f[:last] = now
     f[:n] += 1
+    f[:scripts] += scripts_t if scripts_t > 0 && scripts_t < 5
+    f[:engine] += engine_t if engine_t > 0 && engine_t < 5
     f[:ours] += (t1 - t0)
     f[:worst] = gap if gap > f[:worst]
     f[:slow] += 1 if gap > 0.05
@@ -457,14 +459,18 @@ module FanDex
       FanDex::Prof.take
     end
     @last_work = nil
-    if now - f[:start] >= 20
+    if now - f[:start] >= 10
       @tf_logs = (@tf_logs || 0) + 1
-      if @tf_logs <= 15 || @tf_logs % 6 == 0
+      if @tf_logs <= 30 || @tf_logs % 6 == 0
         fps = f[:n] / (now - f[:start])
-        log(format("Speed: %.0f fps, FanDex %.1f ms a frame, %d slow frames (over 50 ms), slowest %.0f ms",
-                   fps, f[:ours] * 1000 / [f[:n], 1].max, f[:slow], f[:worst] * 1000))
+        nn = [f[:n], 1].max
+        gc_ms = ((GC.stat(:time) rescue 0) - (f[:gc0] || 0))
+        scene = ($scene.class.to_s rescue "?")[0, 24]
+        log(format("Speed: %.0f fps, FanDex %.1f ms a frame, %d slow frames (over 50 ms), slowest %.0f ms | per frame: game scripts %.1f ms, engine drawing %.1f ms, clean-up %d ms in all | screen %s",
+                   fps, f[:ours] * 1000 / nn, f[:slow], f[:worst] * 1000,
+                   f[:scripts] * 1000 / nn, f[:engine] * 1000 / nn, gc_ms, scene))
       end
-      @tf = { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now }
+      @tf = { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
     end
   rescue StandardError
     nil
@@ -3621,7 +3627,8 @@ if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
     def update(*a)
       if @fandex_frozen
         @fandex_fz_count = (@fandex_fz_count || 0) + 1
-        if @fandex_fz_count > 30
+        on_map = (defined?(::Scene_Map) && $scene.is_a?(::Scene_Map)) rescue false
+        if @fandex_fz_count > 30 && @fandex_fz_count < 1500 && !on_map
           unless @fandex_fz_noted
             @fandex_fz_noted = true
             FanDex.log("Game kept updating a frozen screen; letting time run") rescue nil
