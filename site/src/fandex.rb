@@ -459,6 +459,7 @@ module FanDex
       FanDex::Prof.take
     end
     @last_work = nil
+    (@sampler[:last] = now) if @sampler
     if now - f[:start] >= 10
       @tf_logs = (@tf_logs || 0) + 1
       if @tf_logs <= 30 || @tf_logs % 6 == 0
@@ -471,9 +472,50 @@ module FanDex
                    f[:scripts] * 1000 / nn, f[:engine] * 1000 / nn, gc_ms, scene))
       end
       @tf = { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
+      start_script_sampling(fps, scene, now)
     end
+    sample_scripts_tick(now)
   rescue StandardError
     nil
+  end
+
+  # Where the game's scripts spend their time, for reports of slow maps: when
+  # a 10 s stretch ran under 38 fps (and it isn't the first load), the next
+  # 3 s are sampled: every 200 script lines, the time since the last sample is
+  # credited to the script and method running. Shares, not exact times (the
+  # sampling itself slows the game down while it runs).
+  def self.start_script_sampling(fps, scene, now)
+    return if @sampler || PLATFORM != "android" || !defined?(::TracePoint)
+    return if fps >= 38 || @tf_logs.to_i < 2 || (@sampled_runs || 0) >= 10
+    @sampled_runs = (@sampled_runs || 0) + 1
+    s = { :start => now, :last => now, :n => 0, :acc => Hash.new(0.0), :scene => scene }
+    s[:tp] = ::TracePoint.new(:line) do |e|
+      s[:n] += 1
+      next unless s[:n] % 200 == 0
+      t = Time.now.to_f
+      d = t - s[:last]
+      s[:last] = t
+      next if d > 1
+      s[:acc]["#{e.path.to_s[0, 36]} #{e.method_id}"] += d
+    end
+    @sampler = s
+    s[:tp].enable
+  rescue StandardError, NotImplementedError
+    @sampler = nil
+  end
+
+  def self.sample_scripts_tick(now)
+    s = @sampler or return
+    s[:last] = now if s[:n] == 0 || s[:reset]
+    return if now - s[:start] < 3
+    s[:tp].disable
+    @sampler = nil
+    total = s[:acc].values.inject(0.0) { |a, b| a + b }
+    return if total <= 0
+    top = s[:acc].sort_by { |_, v| -v }[0, 8].map { |k, v| format("%s %d%%", k, (v * 100 / total).round) }
+    log("Where scripts spend time (sampled 3 s, #{s[:scene]}, #{s[:n]} lines): #{top.join(', ')}")
+  rescue StandardError
+    @sampler = nil
   end
 end
 
