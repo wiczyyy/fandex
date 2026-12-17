@@ -153,22 +153,37 @@ async function gh(env, path) {
   return r.json();
 }
 
-async function announce(env) {
-  const latest = await gh(env, "releases/latest");
-  const tag = latest.tag_name; // e.g. app-0.1.188
+// The newest app version. GitHub's API turns away requests without a key when
+// many come from the same place (a likely reason the daily posts stopped), so
+// this reads the normal "latest release" web address instead, with the API as a fallback.
+async function latestTag(env) {
+  const repo = env.REPO || "wiczyyy/fandex";
+  try {
+    const r = await fetch(`https://github.com/${repo}/releases/latest`, { redirect: "manual", headers: { "User-Agent": "FanDexBot" } });
+    const m = (r.headers.get("location") || "").match(/\/tag\/(app-[\w.\-]+)/);
+    if (m) return m[1];
+  } catch (e) { /* use the API below */ }
+  return (await gh(env, "releases/latest")).tag_name;
+}
+
+async function announce(env, dry) {
+  const tag = await latestTag(env); // e.g. app-0.1.188
   const version = tag.replace(/^app-/, "");
   const recent = await discord(env, `/channels/${env.ANNOUNCE_CHANNEL}/messages?limit=50`);
   const last = recent.find((m) => m.author?.id === env.DISCORD_APP_ID && /FanDex app \d/.test(m.content));
   const lastVersion = last && (last.content.match(/FanDex app (\d+\.\d+\.\d+)/) || [])[1];
   if (lastVersion === version) return "no new version";
+  if (dry) return `would post ${version} (last posted ${lastVersion || "none"})`;
 
   let changes = [];
   // Plain-language notes written by hand (discord-bot/whats-new.txt). They are used when
   // the first line is "# <this version>"; otherwise the commit titles below are used.
   let notes = null;
   try {
-    const f = await gh(env, "contents/discord-bot/whats-new.txt");
-    const text = atob(String(f.content || "").replace(/\s/g, ""));
+    const repo = env.REPO || "wiczyyy/fandex";
+    const rr = await fetch(`https://raw.githubusercontent.com/${repo}/main/discord-bot/whats-new.txt?t=${Date.now()}`, { headers: { "User-Agent": "FanDexBot" } });
+    if (!rr.ok) throw new Error("notes " + rr.status);
+    const text = await rr.text();
     const lines = text.split("\n").map((l) => l.trim());
     if (lines[0] === "# " + version) notes = lines.slice(1).filter(Boolean);
   } catch (e) { notes = null; }
@@ -257,6 +272,10 @@ export default {
       } catch (e) {
         return json({ error: String(e.message || e) }, 500);
       }
+    }
+    // Read-only check of the daily version post: says what it would do, posts nothing.
+    if (request.method === "GET" && url.pathname === "/announce-check") {
+      try { return json({ result: await announce(env, true) }); } catch (e) { return json({ error: String(e.message || e) }, 500); }
     }
     if (request.method === "GET" && url.pathname === "/stats") return json(await counts(env));
     if (url.pathname === "/saves" || url.pathname.startsWith("/saves/")) {
