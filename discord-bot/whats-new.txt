@@ -1,4 +1,4 @@
-# 0.1.307
+# 0.1.308
 - Autosave and Save now: open the game menu, then Tools. Autosave can run every 5, 10, 15 or 30 minutes.
 - Game keys: Tools, then Game keys. Tap any key the game uses, pin your favourites on screen, or bind one to a controller button.
 - Updates: the app now offers a new version every time you open it.
