@@ -771,6 +771,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // Touch battle goes to the game as a key press (F13 + a letter), set by the
     // game screen; the note file is only a fallback.
     var touch: ((Int) -> Unit)? = null
+    // Saves the game now (the same as Save now in the game menu), set by the game screen.
+    var saveNow: (() -> Unit)? = null
     // Turns the game's sound down while a line is read aloud, and back up after.
     var duck: ((Boolean) -> Unit)? = null
 
@@ -1164,13 +1166,13 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // bottom: Pokédex, wild Pokémon here and when you last saved.
     private fun buildHome(s: JSONObject) {
         val home = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        fun tile(title: String?, color: Int, go: String, fill: (LinearLayout) -> Unit) = LinearLayout(context).apply {
+        fun tile(title: String?, color: Int, go: String, tap: (() -> Unit)? = null, fill: (LinearLayout) -> Unit) = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = TypeMarks.withMark(rounded(color, 14, CompanionColors.LINE), null, 0, dp(14).toFloat())
             setPadding(dp(9), dp(7), dp(9), dp(7))
             if (title != null) addView(text(title.uppercase(), 10f, CompanionColors.SOFT, bold = true).apply { letterSpacing = 0.1f; setPadding(0, 0, 0, dp(3)) })
             fill(this)
-            setOnClickListener { showTab(go) }
+            setOnClickListener { if (tap != null) tap() else showTab(go) }
         }
         // Party strip: six slots, icon on top, a slim HP bar under it
         val party = s.optJSONArray("party") ?: JSONArray()
@@ -1217,8 +1219,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             for (k in 0 until l.length()) l.optJSONObject(k)?.let { if (names.add(it.optString("name"))) { kinds++; if (it.optString("mark") == "new") fresh++ } }
         }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        fun stat(title: String, big: String, small: String, color: Int, go: String, smallColor: Int = CompanionColors.SOFT) =
-            row.addView(tile(title, color, go) { t ->
+        fun stat(title: String, big: String, small: String, color: Int, go: String, smallColor: Int = CompanionColors.SOFT, tap: (() -> Unit)? = null) =
+            row.addView(tile(title, color, go, tap) { t ->
                 t.addView(text(big, 20f, CompanionColors.TEXT, bold = true).apply { maxLines = 1; includeFontPadding = false })
                 t.addView(text(small, 11f, smallColor).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
@@ -1237,7 +1239,13 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             else -> "${mins / 1440} d" to since
         }
         val late = mins >= 30
-        stat("Last saved", big, small, if (late) Color.rgb(0x5A, 0x14, 0x22) else CompanionColors.CARD, "home", if (late) Color.rgb(0xFF, 0x8A, 0x9A) else CompanionColors.SOFT)
+        stat("Last saved ›", big, small, if (late) Color.rgb(0x5A, 0x14, 0x22) else CompanionColors.CARD, "home", if (late) Color.rgb(0xFF, 0x8A, 0x9A) else CompanionColors.SOFT) {
+            // Tap to save right now, like Save now in the game menu
+            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            val go = saveNow
+            android.widget.Toast.makeText(context, if (go != null) "Saving… it saves once you're on the map" else "Open the game menu > Tools > Save now", android.widget.Toast.LENGTH_SHORT).show()
+            go?.invoke()
+        }
         // Tall enough for its words at any text size (the tiles set the height)
         row.isBaselineAligned = false
         home.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })

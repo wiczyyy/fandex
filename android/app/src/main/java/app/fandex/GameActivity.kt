@@ -798,7 +798,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                     CompanionColors.configure(this@GameActivity, File(game.dir))
                     val holder = FrameLayout(context).apply { setBackgroundColor(CompanionColors.SCREEN) }
                     val m = (8 * context.resources.displayMetrics.density).toInt()
-                    holder.addView(CompanionPanel(context, File(game.dir), Setup.savesDir(this@GameActivity, game)).also { it.touch = ::touchKey; it.duck = ::duckSound },
+                    holder.addView(CompanionPanel(context, File(game.dir), Setup.savesDir(this@GameActivity, game)).also { it.touch = ::touchKey; it.duck = ::duckSound; it.saveNow = ::saveNow },
                         FrameLayout.LayoutParams(-1, -1).apply { setMargins(m, m, m, m) })
                     setContentView(holder)
                 }
@@ -827,7 +827,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             companion = null
         } else {
             CompanionColors.configure(this, File(game.dir))
-            val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game)).also { it.touch = ::touchKey; it.duck = ::duckSound }
+            val p = CompanionPanel(this, File(game.dir), Setup.savesDir(this, game)).also { it.touch = ::touchKey; it.duck = ::duckSound; it.saveNow = ::saveNow }
             val dm = resources.displayMetrics
             val portrait = dm.heightPixels > dm.widthPixels
             if (portrait) {
