@@ -424,6 +424,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         otherScroll.visibility = if (s != null && tab in listTabs) View.VISIBLE else View.GONE
         val battleMoves = s != null && tab == "battle" && s.optJSONObject("battle") != null && battleView == "moves"
         battleBar.visibility = if (battleMoves) View.VISIBLE else View.GONE
+        if (s == null || s.optJSONObject("battle") == null) battleFoeMax = 0
         // In a battle the screen title isn't needed: more room for the moves.
         headBox.visibility = if (s != null && (tab == "home" || tab == "party" && open >= 0 || tab == "battle" && s.optJSONObject("battle") != null)) View.GONE else View.VISIBLE
         if (s == null) { place.text = ""; sub.text = ""; return }
@@ -744,6 +745,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
 
     // ---- Touch battle: Moves | Info ----
     private var battleView = "moves"
+    // Most foe cards seen in this battle, so the move buttons keep their size after a foe faints.
+    private var battleFoeMax = 0
 
     private fun buildBattle(b: JSONObject?) {
         if (b == null) { otherList.addView(text("No battle right now. This tab opens by itself when one starts.", 13f, CompanionColors.SOFT)); return }
@@ -819,6 +822,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 if (order != null && mySpd > foeSpd) CompanionColors.TEAL_LIGHT else CompanionColors.TEXT2).apply { setPadding(0, dp(4), 0, 0) })
             card.addView(side, LinearLayout.LayoutParams(0, -2, 1f))
             otherList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        // A foe that fainted leaves its card gone; keep its room empty so the
+        // move buttons stay the size they were during the fight.
+        battleFoeMax = maxOf(battleFoeMax, foes.length())
+        for (gap in foes.length() until battleFoeMax) {
+            otherList.addView(View(context), LinearLayout.LayoutParams(-1, dp(70)).apply { bottomMargin = dp(8) })
         }
         // Your moves: glass buttons in the move's type colour; tap to use
         val moves = b.optJSONObject("mine")?.optJSONArray("moves") ?: JSONArray()
