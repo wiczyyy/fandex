@@ -1203,6 +1203,28 @@ module FanDex
   end
 end
 
+module FanDex
+  # Very old Ruby let a script write "retry" inside an "ensure" part; modern
+  # Ruby refuses the whole script ("Invalid retry after ensure", Pokemon Z).
+  # On the lines Ruby names, "retry" becomes "nil", so the rest runs as before.
+  def self.fix_ensure_retry(src, err)
+    return nil unless src.is_a?(::String)
+    nums = err.message.to_s.scan(/:(\d+): Invalid retry after ensure/).flatten.map(&:to_i).uniq
+    return nil if nums.empty?
+    lines = src.lines
+    changed = false
+    nums.each do |n|
+      i = n - 1
+      next if i < 0 || i >= lines.length
+      fixed = lines[i].sub(/\bretry\b/, "nil")
+      next if fixed == lines[i]
+      lines[i] = fixed
+      changed = true
+    end
+    changed ? lines.join : nil
+  end
+end
+
 class << TOPLEVEL_BINDING.receiver
   alias_method :fandex_eval, :eval
   def eval(src, bnd = nil, file = nil, line = nil)
@@ -1217,8 +1239,13 @@ class << TOPLEVEL_BINDING.receiver
         FanDex.log("Script #{file}: fixed an old-style byte escape on line #{e.message[/:(\d+): invalid/, 1]}") if tries == 1
       else
         fixed = tries <= 12 ? FanDex.fix_when_colon_lines(src, e) : nil
-        raise unless fixed
-        FanDex.log("Script #{file}: fixed old-style 'when x:' lines")
+        if fixed
+          FanDex.log("Script #{file}: fixed old-style 'when x:' lines")
+        else
+          fixed = tries <= 12 ? FanDex.fix_ensure_retry(src, e) : nil
+          raise unless fixed
+          FanDex.log("Script #{file}: fixed 'retry' inside 'ensure'")
+        end
       end
       src = fixed
       retry
