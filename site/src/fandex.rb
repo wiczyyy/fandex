@@ -4687,7 +4687,7 @@ module FanDex
         file ||= t { r = $cache.town_map[region]; r.is_a?(Hash) ? r[:filename] : (t { r.filename } || r[1]) }
         path = nil
         if file
-          ["Graphics/UI/Town Map/#{file}", "Graphics/Pictures/#{file}", "Graphics/Pictures/RegionMap/#{file}"].each do |p|
+          ["Graphics/UI/Town Map/#{file}", "Graphics/UI/Town Map/Regions/#{file}", "Graphics/Pictures/#{file}", "Graphics/Pictures/RegionMap/#{file}"].each do |p|
             base = p.sub(/\.png\z/i, "")
             if t { File.file?(base + ".png") } || t { File.file?(base) }
               path = t { File.file?(base + ".png") } ? base + ".png" : base
