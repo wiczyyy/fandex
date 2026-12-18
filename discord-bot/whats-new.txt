@@ -1,11 +1,4 @@
-# 0.1.314
-- Companion: tap "Last saved" on the Home tab to save your game right away (you need to be on the map).
-- Companion: the move buttons in battle keep their size after a Pokémon faints.
-- Speed: the map in Pokémon Z (and games built like it) should run smoother on slower devices.
-- Autosave and Save now: open the game menu, then Tools. Autosave can run every 5, 10, 15 or 30 minutes.
-- Game keys: Tools, then Game keys. Tap any key the game uses, pin your favourites on screen, or bind one to a controller button.
-- Updates: the app now offers a new version every time you open it.
-- Downloads keep going in the background (screen off or another app open), and MediaFire links work.
-- RAR files unpack inside the app.
-- Companion read aloud is now per game and off by default.
-- Games with voice acting (Unbreakable Ties) no longer crackle.
+# 0.1.315
+- Pokémon Realidea System: fixed the crash at start-up (a script line today's Ruby refused).
+- Pokémon Anil: fixed an error on the options screen that could leave a black screen.
+- Reports from testers are being worked through: Anil and World Frontier loading slowly on the Thor, and widescreen being off-centre in Pokémon Z are next.
