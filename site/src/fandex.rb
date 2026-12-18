@@ -2641,6 +2641,7 @@ module FanDex
               return self if st && FanDex::PicMemo.copy_into(self, q, st)
               fandex_raw_initialize(q)
               FanDex::PicMemo.keep(self, q, st) if st
+              FanDex::PicMemo.note_load(self, q)
               return self
             end
           end
@@ -2668,6 +2669,25 @@ module FanDex
     @bytes = 0
     @off = false
     @hits = 0
+    # The native-Ruby test engine has not been checked with kept copies
+    # (Unbreakable Ties portraits showed as empty frames there): load every
+    # picture from its file instead.
+    if defined?(::System) && ::System.respond_to?(:__vfs_read)
+      @off = true
+      FanDex.log("Pictures: kept copies not used in this engine") rescue nil
+    end
+
+    # A few lines in the log about pictures that are not plain .png files, so a
+    # report shows what a game's portraits are made of.
+    def self.note_load(bm, path)
+      @noted ||= 0
+      return if @noted >= 12 || path.to_s =~ /\.png\z/i
+      @noted += 1
+      an = bm.respond_to?(:animated?) ? bm.animated? : "n/a"
+      FanDex.log("Picture file: #{path.to_s[-48, 48] || path} #{bm.width}x#{bm.height} animated=#{an}")
+    rescue StandardError
+      nil
+    end
 
     def self.stamp(path)
       return nil if @off
