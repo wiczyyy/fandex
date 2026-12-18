@@ -2,6 +2,9 @@
 #include <ruby/encoding.h>
 #include <stdio.h>
 
+/* bionic static executables need a 64-byte-aligned TLS segment */
+__attribute__((used)) __thread char fandex_tls_pad[64] __attribute__((aligned(64)));
+
 static const char *script =
   "puts 1+1\n"
   "puts RUBY_DESCRIPTION\n"
