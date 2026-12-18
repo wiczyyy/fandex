@@ -3700,6 +3700,20 @@ module FanDex
   end
 end
 
+# Some games (Pokemon World Frontier) call Input.dir4(something) or
+# Input.dir8(something); the engine's own versions take no argument and raise
+# "wrong number of arguments (given 1, expected 0)". Take the argument and ignore it.
+if defined?(::Input)
+  class << ::Input
+    %w[dir4 dir8].each do |name|
+      next unless method_defined?(name) && !method_defined?("fandex_arg_#{name}")
+      next unless (instance_method(name).arity == 0 rescue false)
+      alias_method "fandex_arg_#{name}", name
+      define_method(name) { |*_ignored| send("fandex_arg_#{name}") }
+    end
+  end
+end
+
 if defined?(::Input)
   class << ::Input
     %w[triggerex? pressex? repeatex? releaseex?].each do |name|

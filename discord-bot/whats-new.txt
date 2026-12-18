@@ -1,6 +1,6 @@
-# 0.1.320
-- Unbreakable Ties: fixed the freeze (FanDex's PC step could call itself over and over).
-- Pokémon World Frontier: a black screen after starting a new game now gets going again (a fix for the first attempt, which never ran; the screen is released after 3 seconds if it shows nothing).
+# 0.1.321
+- Pokémon World Frontier: the black screen after New Game now clears, and the crash that followed it (walking right after the controls menu) is fixed.
+- Unbreakable Ties: the freeze fix from 0.1.319 is included.
 - Still being worked on: widescreen being off-centre in Pokémon Z, and slow loading of Anil and World Frontier on the Thor.
 
 # 0.1.317
