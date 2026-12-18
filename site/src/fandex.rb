@@ -329,6 +329,7 @@ module FanDex
     hook_file_char unless @fc_hooked
     hook_pic_trace unless @pic_hooked
     hook_win_getstate unless @gs_hooked
+    hook_menu_close unless @mc_hooked
     rehook_input
     default_25d_off if n % 60 == 0 && !@d25_off
     check_cheats
@@ -3213,6 +3214,31 @@ module FanDex
     log("Key change: 0x#{k.to_s(16)} #{v ? 'down' : 'up'} (frame #{(Graphics.frame_count rescue 0)})")
   rescue StandardError
     nil
+  end
+
+  # Insurgence's pause menu: closing it with B must not let the map see the
+  # same press and open it again. Clears the stored 'just pressed' state of the
+  # B keys when the menu is left with B, and logs open/close for reports.
+  def self.hook_menu_close
+    return unless defined?(::PokemonMenu_Scene) && ::PokemonMenu_Scene.method_defined?(:pbShowCommands)
+    return unless ::Input.instance_variable_defined?(:@triggerstate)
+    @mc_hooked = true
+    ::PokemonMenu_Scene.class_eval do
+      alias_method :fandex_show_commands, :pbShowCommands
+      def pbShowCommands(*a, &b)
+        r = fandex_show_commands(*a, &b)
+        if r == -1
+          ts = ::Input.instance_variable_get(:@triggerstate)
+          [0x58, 0x1B].each { |k| ts[k] = false } if ts
+        end
+        FanDex.log("Pause menu left with #{r}") if (@fx_n = (@fx_n || 0) + 1) <= 12
+        r
+      end
+    end
+    log("Pause menu: B press cleared when the menu closes")
+  rescue StandardError => e
+    @mc_hooked = true
+    log("Pause menu hook skipped: #{e.class}")
   end
 
   def self.hook_win_getstate
