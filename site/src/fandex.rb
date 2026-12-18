@@ -327,6 +327,7 @@ module FanDex
     hook_prof_late unless @prof_late_done
     hook_play_time unless @pt_hooked
     hook_pic_trace unless @pic_hooked
+    hook_win_getstate unless @gs_hooked
     rehook_input
     default_25d_off if n % 60 == 0 && !@d25_off
     check_cheats
@@ -3169,6 +3170,32 @@ module FanDex
   rescue StandardError => e
     @pt_hooked = true
     log("Song length guard skipped: #{e.class}")
+  end
+
+  # Pokemon Insurgence replaces the engine's buttons with its own: it asks
+  # Windows (GetAsyncKeyState) which of its keys are down, naming keys the
+  # Windows way (Down is 0x28, C is 0x43). Here the answer came back using the
+  # engine's own key numbers instead, so each button read the wrong key (A on
+  # the controller moved down, Down registered a key item...). Ask the engine
+  # for the matching key directly.
+  def self.hook_win_getstate
+    return unless defined?(::Input) && ::Input.respond_to?(:getstate) && ::Input.respond_to?(:fandex_pressex?)
+    loc = (::Input.method(:getstate).source_location rescue nil)
+    return unless loc   # still the engine's own, not the game's
+    @gs_hooked = true
+    class << ::Input
+      def getstate(key)
+        k = key.to_i
+        return false if k <= 2 # mouse buttons
+        fandex_pressex?(FanDex.vk_to_scancode(k)) || (k == 0x10 && fandex_pressex?(229))
+      rescue StandardError
+        false
+      end
+    end
+    log("Keys: Windows key numbers translated for this game's own key code")
+  rescue StandardError => e
+    @gs_hooked = true
+    log("Key translation skipped: #{e.class}")
   end
 
   # Pictures a game's events show on screen (Unbreakable Ties' character
