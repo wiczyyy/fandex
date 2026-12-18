@@ -2334,6 +2334,45 @@ index 3b795954..3ccc1ffc 100644
  	p->meWatchProc();
  	for (int i = 0; i < (int)p->bgmTracks.size(); i++) {
  		p->bgmTracks[i]->render();
+diff --git a/src/audio/midisource.cpp b/src/audio/midisource.cpp
+index f4817ad5..eaafa81c 100644
+--- a/src/audio/midisource.cpp
++++ b/src/audio/midisource.cpp
+@@ -867,7 +867,7 @@ struct MidiSource : ALDataSource, MidiReadHandler
+ 	{
+ 		size_t bufOffset = offset * TICK_FRAMES * 2;
+ 		uint64_t len = count * TICK_FRAMES;
+-		void *buffer = &synthBuf[bufOffset];
++		void *buffer = synthBuf.data() + bufOffset;
+ 
+ 		fluid.synth_write_s16(synth, len, buffer, 0, 2, buffer, 1, 2);
+ 	}
+diff --git a/src/audio/sndfilesource.cpp b/src/audio/sndfilesource.cpp
+index ea965256..bb0e91d7 100644
+--- a/src/audio/sndfilesource.cpp
++++ b/src/audio/sndfilesource.cpp
+@@ -252,7 +252,7 @@ struct SndfileSource : ALDataSource
+ 			}
+ 
+ 			bufUsed += res;
+-			bufPtr = &sampleBuf[bufUsed];
++			bufPtr = sampleBuf.data() + bufUsed; /* FanDex: not &sampleBuf[bufUsed], which trips the hardened vector assert when the buffer is exactly full */
+ 			currentFrame += res / info.channels;
+ 
+ 			if (looped && currentFrame >= (uint64_t)handle.frames())
+diff --git a/src/audio/vorbissource.cpp b/src/audio/vorbissource.cpp
+index 1d7bcd25..044a4890 100644
+--- a/src/audio/vorbissource.cpp
++++ b/src/audio/vorbissource.cpp
+@@ -283,7 +283,7 @@ struct VorbisSource : ALDataSource
+ 			}
+ 
+ 			const int srcCh = std::max(1, vf.vi ? vf.vi->channels : (int)ch);
+-			float *out = &sampleBuf[framesUsed * ch];
++			float *out = sampleBuf.data() + framesUsed * ch;
+ 			for (long f = 0; f < res; ++f)
+ 				for (uint64_t c = 0; c < ch; ++c)
+ 					out[f * ch + c] = pcm[std::min<int>((int)c, srcCh - 1)][f];
 diff --git a/src/core.cpp b/src/core.cpp
 index df5bd948..6d5a39f5 100644
 --- a/src/core.cpp
