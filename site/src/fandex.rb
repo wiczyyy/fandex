@@ -5782,6 +5782,12 @@ module FanDex
         [[:pbMessageDisplay, 1], [:pbMessage, 0]].each do |nm, ai|
           found = [::Object, ::Kernel, ::Kernel.singleton_class].select { |m| m.private_method_defined?(nm) || m.method_defined?(nm) }
           next if found.empty?
+          # Wrap a method only where it is really defined. Kernel's singleton class
+          # also "has" a method that Object defines (it inherits it), and wrapping
+          # that too made the wrapper call itself forever (World Frontier's
+          # pbGenderSelector: stack level too deep).
+          own = found.select { |m| (m.instance_method(nm).owner == m) rescue true }
+          found = own unless own.empty?
           name, arg, owners = nm, ai, found
           break
         end
