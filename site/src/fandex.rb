@@ -1077,6 +1077,60 @@ module FanDex
   end
 end
 
+# Fix 10: some games' scripts have a byte escape inside a regular expression
+# (for example [\x7f-\x9f]) that old Ruby accepted and modern Ruby refuses with
+# "invalid multibyte escape", so the whole script - and the game - stops
+# (Pokemon Realidea System). The engine runs every script through eval; when one
+# is refused for that reason, rewrite just the line Ruby names (same characters,
+# written the modern way) and run it again. Scripts that load fine are untouched.
+module FanDex
+  # A script line with an old-style byte escape inside a regex (for example
+  # [\x7f-\x9f]) is refused by modern Ruby as "invalid multibyte escape".
+  # Rewrite only the line Ruby names, using the same characters, and run it again.
+  def self.fix_multibyte_line(src, err)
+    m = err.message.to_s.match(/:(\d+): invalid multibyte escape/)
+    return nil unless m && src.is_a?(::String)
+    lines = src.lines
+    i = m[1].to_i - 1
+    return nil if i < 0 || i >= lines.length
+    fixed = lines[i].gsub(/\\x([89a-fA-F][0-9a-fA-F])/) { "\\u00#{$1}" }
+    return nil if fixed == lines[i]
+    lines[i] = fixed
+    lines.join
+  end
+end
+
+class << TOPLEVEL_BINDING.receiver
+  alias_method :fandex_eval, :eval
+  def eval(src, bnd = nil, file = nil, line = nil)
+    bnd ||= TOPLEVEL_BINDING
+    tries = 0
+    begin
+      file ? (line ? fandex_eval(src, bnd, file, line) : fandex_eval(src, bnd, file)) : fandex_eval(src, bnd)
+    rescue ::SyntaxError => e
+      tries += 1
+      fixed = tries <= 12 ? FanDex.fix_multibyte_line(src, e) : nil
+      raise unless fixed
+      FanDex.log("Script #{file}: fixed an old-style byte escape on line #{e.message[/:(\d+): invalid/, 1]}") if tries == 1
+      src = fixed
+      retry
+    end
+  end
+end
+
+# Essentials 21.1 (Pokemon Anil's options screen) writes "rescue
+# HTTPLite::JSON::ParserError" around reading its settings file, but the engine
+# never made that name: when anything fails there, the rescue itself stops the
+# game with "uninitialized constant". The engine reports a bad JSON file as an
+# MKXPError, so let the missing name stand for it.
+begin
+  if defined?(::HTTPLite::JSON) && defined?(::MKXPError) && !::HTTPLite::JSON.const_defined?(:ParserError, false)
+    ::HTTPLite::JSON.const_set(:ParserError, ::MKXPError)
+  end
+rescue StandardError
+  nil
+end
+
 # Tile pictures from tilesets (Essentials RPG::Cache.tileEx): the game loads
 # the whole tileset file again for every single tile picture it cuts out,
 # then throws it away. With a giant tileset (thousands of pixels tall) that is
