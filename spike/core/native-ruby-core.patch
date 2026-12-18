@@ -1,0 +1,2284 @@
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index a1973006..b2ced116 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -23,7 +23,9 @@
+ #include "filesystem/filesystem.h"
+ #include "display/graphics.h"
+ #include "display/font.h"
++#ifndef MKXPZ_RETRO_NATIVE
+ #include "system/system.h"
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ #include "util/util.h"
+ #include "util/sdl-util.h"
+@@ -59,10 +61,16 @@ extern "C" {
+ #include <string>
+ #include <zlib.h>
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++#include <libretro.h>
++#include "core.h"
++#include "retro-native.h"
++#else
+ #include <SDL_cpuinfo.h>
+ #include <SDL_filesystem.h>
+ #include <SDL_loadso.h>
+ #include <SDL_power.h>
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ #ifndef MKXPZ_BUILD_XCODE
+ #  include "git-hash.h"
+@@ -74,7 +82,11 @@ extern const char module_rpg3[];
+ 
+ static VALUE topSelf;
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++static void mriBindingExecute() {} // Not used: see mkxp_mri_retro_setup()/mkxp_mri_retro_main()
++#else
+ static void mriBindingExecute();
++#endif // MKXPZ_RETRO_NATIVE
+ static void mriBindingTerminate();
+ static void mriBindingReset();
+ 
+@@ -109,7 +121,12 @@ void MiniFFIBindingInit();
+ void CUSLBindingInit();
+ #endif
+ 
++#ifndef MKXPZ_RETRO_NATIVE
+ void httpBindingInit();
++#else
++RB_METHOD(win32apiInitialize);
++RB_METHOD(win32apiCall);
++#endif
+ 
+ RB_METHOD(mkxpDelta);
+ RB_METHOD(mriPrint);
+@@ -311,7 +328,17 @@ static void mriBindingInit() {
+     CUSLBindingInit();
+ #endif
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    // No native HTTPLite here on purpose: the FanDex preload script (fandex.rb) installs its own HTTPLite that talks to the
++    // app's HttpBridge. A native one would shadow it. No MiniFFI either (SDL_LoadObject); Win32API fails like in the wasm core.
++    {
++        VALUE win32api = rb_define_class("Win32API", rb_cObject);
++        rb_define_method(win32api, "initialize", RUBY_METHOD_FUNC(win32apiInitialize), -1);
++        rb_define_method(win32api, "call", RUBY_METHOD_FUNC(win32apiCall), -1);
++    }
++#else
+     httpBindingInit();
++#endif
+     
+     if (rgssVer >= 3) {
+         _rb_define_module_function(rb_mKernel, "rgss_main", mriRgssMain);
+@@ -426,7 +453,12 @@ static void mriBindingInit() {
+ }
+ 
+ static void showMsg(const std::string &msg) {
++#ifdef MKXPZ_RETRO_NATIVE
++    // Same as the sandbox binding's msgbox: the libretro log and the frontend's on-screen message
++    mkxp_native::show_message(msg.c_str(), false);
++#else
+     shState->eThread().showMessageBox(msg.c_str());
++#endif // MKXPZ_RETRO_NATIVE
+ }
+ 
+ static void printP(int argc, VALUE *argv, const char *convMethod,
+@@ -475,6 +507,16 @@ RB_METHOD(mkxpDelta) {
+     return rb_float_new(shState->runTime());
+ }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpDataDirectory) {
++    RB_UNUSED_PARAM;
++
++    // The sandbox binding answers "/Save/" (the libretro save directory); natively that is a real directory
++    std::string path(mkxp_native::data_directory());
++    path.push_back('/');
++    return mkxp_str_new_cstr(path.c_str());
++}
++#else
+ RB_METHOD(mkxpDataDirectory) {
+     RB_UNUSED_PARAM;
+     
+@@ -486,7 +528,19 @@ RB_METHOD(mkxpDataDirectory) {
+     
+     return ret;
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpSetTitle) {
++    RB_UNUSED_PARAM;
++
++    VALUE s;
++    rb_scan_args(argc, argv, "1", &s);
++    SafeStringValue(s);
++
++    return s;
++}
++#else
+ RB_METHOD(mkxpSetTitle) {
+     RB_UNUSED_PARAM;
+     
+@@ -497,7 +551,17 @@ RB_METHOD(mkxpSetTitle) {
+     shState->eThread().requestWindowRename(RSTRING_PTR(s));
+     return s;
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpGetTitle) {
++    RB_UNUSED_PARAM;
++
++    rb_check_argc(argc, 0);
++
++    return mkxp_str_new_cstr("");
++}
++#else
+ RB_METHOD(mkxpGetTitle) {
+     RB_UNUSED_PARAM;
+     
+@@ -505,6 +569,7 @@ RB_METHOD(mkxpGetTitle) {
+     
+     return mkxp_str_new_cstr(SDL_GetWindowTitle(shState->sdlWindow()));
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ RB_METHOD(mkxpDesensitize) {
+     RB_UNUSED_PARAM;
+@@ -527,6 +592,13 @@ RB_METHOD(mkxpPuts) {
+     return Qnil;
+ }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpPlatform) {
++    RB_UNUSED_PARAM;
++
++    return mkxp_str_new_cstr("libretro");
++}
++#else
+ RB_METHOD(mkxpPlatform) {
+     RB_UNUSED_PARAM;
+     
+@@ -556,62 +628,186 @@ RB_METHOD(mkxpPlatform) {
+     
+     return mkxp_str_new_cstr(platform.c_str());
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsMacHost) {
++    RB_UNUSED_PARAM;
++
++    // Same answers as the sandbox binding gives in libretro builds
++    return rb_bool_new(false);
++}
++#else
+ RB_METHOD(mkxpIsMacHost) {
+     RB_UNUSED_PARAM;
+     
+     return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_MACOS);
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsUsingRosetta) {
++    RB_UNUSED_PARAM;
++
++    // Same answers as the sandbox binding gives in libretro builds
++    return rb_bool_new(false);
++}
++#else
+ RB_METHOD(mkxpIsUsingRosetta) {
+     RB_UNUSED_PARAM;
+     
+     return rb_bool_new(mkxp_sys::isRosetta());
+ }
++#endif // MKXPZ_RETRO_NATIVE
++
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsLinuxHost) {
++    RB_UNUSED_PARAM;
+ 
++    // Same answers as the sandbox binding gives in libretro builds
++    return rb_bool_new(true);
++}
++#else
+ RB_METHOD(mkxpIsLinuxHost) {
+     RB_UNUSED_PARAM;
+     
+     return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_LINUX);
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsWindowsHost) {
++    RB_UNUSED_PARAM;
++
++    // Same answers as the sandbox binding gives in libretro builds
++    return rb_bool_new(false);
++}
++#else
+ RB_METHOD(mkxpIsWindowsHost) {
+     RB_UNUSED_PARAM;
+     
+     return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_WINDOWS);
+ }
++#endif // MKXPZ_RETRO_NATIVE
++
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsUsingWine) {
++    RB_UNUSED_PARAM;
+ 
++    // Same answers as the sandbox binding gives in libretro builds
++    return rb_bool_new(false);
++}
++#else
+ RB_METHOD(mkxpIsUsingWine) {
+     RB_UNUSED_PARAM;
+     return rb_bool_new(mkxp_sys::isWine());
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsReallyMacHost) {
++    RB_UNUSED_PARAM;
++
++    // Same answers as the sandbox binding gives in libretro builds
++    return rb_bool_new(false);
++}
++#else
+ RB_METHOD(mkxpIsReallyMacHost) {
+     RB_UNUSED_PARAM;
+     return rb_bool_new(mkxp_sys::getRealHostType() == mkxp_sys::WineHostType::Mac);
+ }
++#endif // MKXPZ_RETRO_NATIVE
++
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsReallyLinuxHost) {
++    RB_UNUSED_PARAM;
+ 
++    // Same answers as the sandbox binding gives in libretro builds
++    return rb_bool_new(false);
++}
++#else
+ RB_METHOD(mkxpIsReallyLinuxHost) {
+     RB_UNUSED_PARAM;
+     return rb_bool_new(mkxp_sys::getRealHostType() == mkxp_sys::WineHostType::Linux);
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsReallyWindowsHost) {
++    RB_UNUSED_PARAM;
++
++    // Same answers as the sandbox binding gives in libretro builds
++    return rb_bool_new(false);
++}
++#else
+ RB_METHOD(mkxpIsReallyWindowsHost) {
+     RB_UNUSED_PARAM;
+     return rb_bool_new(mkxp_sys::getRealHostType() == mkxp_sys::WineHostType::Windows);
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpIsLibretroHost) {
++    RB_UNUSED_PARAM;
++    return rb_bool_new(true);
++}
++#else
+ RB_METHOD(mkxpIsLibretroHost) {
+     RB_UNUSED_PARAM;
+     return rb_bool_new(false);
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpUserLanguage) {
++    RB_UNUSED_PARAM;
++
++    const char *str;
++    enum retro_language language;
++    if (!mkxp_retro::environment(RETRO_ENVIRONMENT_GET_LANGUAGE, &language)) {
++        language = RETRO_LANGUAGE_ENGLISH;
++    }
++    switch (language) {
++        default: case RETRO_LANGUAGE_ENGLISH: str = "en_US"; break;
++        case RETRO_LANGUAGE_JAPANESE: str = "ja_JP"; break;
++        case RETRO_LANGUAGE_FRENCH: str = "fr_FR"; break;
++        case RETRO_LANGUAGE_SPANISH: str = "es_ES"; break;
++        case RETRO_LANGUAGE_GERMAN: str = "de_DE"; break;
++        case RETRO_LANGUAGE_ITALIAN: str = "it_IT"; break;
++        case RETRO_LANGUAGE_DUTCH: str = "nl_NL"; break;
++        case RETRO_LANGUAGE_PORTUGUESE_BRAZIL: str = "pt_BR"; break;
++        case RETRO_LANGUAGE_PORTUGUESE_PORTUGAL: str = "pt_PT"; break;
++        case RETRO_LANGUAGE_RUSSIAN: str = "ru_RU"; break;
++        case RETRO_LANGUAGE_KOREAN: str = "ko_KR"; break;
++        case RETRO_LANGUAGE_CHINESE_TRADITIONAL: str = "zh_TW"; break;
++        case RETRO_LANGUAGE_CHINESE_SIMPLIFIED: str = "zh_CN"; break;
++        case RETRO_LANGUAGE_POLISH: str = "pl_PL"; break;
++        case RETRO_LANGUAGE_TURKISH: str = "tr_TR"; break;
++        case RETRO_LANGUAGE_BRITISH_ENGLISH: str = "en_GB"; break;
++    }
++
++    return mkxp_str_new_cstr(str);
++}
++#else
+ RB_METHOD(mkxpUserLanguage) {
+     RB_UNUSED_PARAM;
+     
+     return mkxp_str_new_cstr(mkxp_sys::getSystemLanguage().c_str());
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpUserName) {
++    RB_UNUSED_PARAM;
++
++    const char *str;
++    if (!mkxp_retro::environment(RETRO_ENVIRONMENT_GET_USERNAME, &str) || str == nullptr) {
++        str = "";
++    }
++
++    return mkxp_str_new_cstr(str);
++}
++#else
+ RB_METHOD(mkxpUserName) {
+     RB_UNUSED_PARAM;
+     
+@@ -624,6 +820,7 @@ RB_METHOD(mkxpUserName) {
+     return mkxp_str_new_cstr(mkxp_sys::getUserName().c_str());
+ #endif
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ RB_METHOD(mkxpGameTitle) {
+     RB_UNUSED_PARAM;
+@@ -631,6 +828,24 @@ RB_METHOD(mkxpGameTitle) {
+     return mkxp_str_new_cstr(shState->config().game.title.c_str());
+ }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpPowerState) {
++    RB_UNUSED_PARAM;
++
++    struct retro_device_power power;
++    if (!mkxp_retro::environment(RETRO_ENVIRONMENT_GET_DEVICE_POWER, &power)) {
++        power.state = RETRO_POWERSTATE_UNKNOWN;
++        power.seconds = RETRO_POWERSTATE_NO_ESTIMATE;
++        power.percent = RETRO_POWERSTATE_NO_ESTIMATE;
++    }
++
++    VALUE hash = rb_hash_new();
++    rb_hash_aset(hash, ID2SYM(rb_intern("seconds")), power.seconds != RETRO_POWERSTATE_NO_ESTIMATE ? INT2NUM(power.seconds) : RUBY_Qnil);
++    rb_hash_aset(hash, ID2SYM(rb_intern("percent")), power.percent != RETRO_POWERSTATE_NO_ESTIMATE ? INT2NUM(power.percent) : RUBY_Qnil);
++    rb_hash_aset(hash, ID2SYM(rb_intern("discharging")), power.state != RETRO_POWERSTATE_UNKNOWN ? rb_bool_new(power.state == RETRO_POWERSTATE_DISCHARGING) : RUBY_Qnil);
++    return hash;
++}
++#else
+ RB_METHOD(mkxpPowerState) {
+     RB_UNUSED_PARAM;
+     
+@@ -650,7 +865,15 @@ RB_METHOD(mkxpPowerState) {
+     
+     return hash;
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpSettingsMenu) {
++    RB_UNUSED_PARAM;
++
++    return Qnil;
++}
++#else
+ RB_METHOD(mkxpSettingsMenu) {
+     RB_UNUSED_PARAM;
+     
+@@ -658,18 +881,35 @@ RB_METHOD(mkxpSettingsMenu) {
+     
+     return Qnil;
+ }
++#endif // MKXPZ_RETRO_NATIVE
++
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpCpuCount) {
++    RB_UNUSED_PARAM;
+ 
++    return INT2NUM(1); // Same as the sandbox binding
++}
++#else
+ RB_METHOD(mkxpCpuCount) {
+     RB_UNUSED_PARAM;
+     
+     return INT2NUM(SDL_GetCPUCount());
+ }
++#endif // MKXPZ_RETRO_NATIVE
++
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(mkxpSystemMemory) {
++    RB_UNUSED_PARAM;
+ 
++    return INT2NUM(0); // Same as the sandbox binding
++}
++#else
+ RB_METHOD(mkxpSystemMemory) {
+     RB_UNUSED_PARAM;
+     
+     return INT2NUM(SDL_GetSystemRAM());
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ RB_METHOD_GUARD(mkxpReloadPathCache) {
+     RB_UNUSED_PARAM;
+@@ -679,6 +919,16 @@ RB_METHOD_GUARD(mkxpReloadPathCache) {
+ }
+ RB_METHOD_GUARD_END
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD_GUARD(mkxpAddPath) {
++    RB_UNUSED_PARAM;
++
++    throw Exception(Exception::PHYSFSError, "Failed to mount (operation not supported in libretro builds)");
++
++    return Qnil;
++}
++RB_METHOD_GUARD_END
++#else
+ RB_METHOD_GUARD(mkxpAddPath) {
+     RB_UNUSED_PARAM;
+     
+@@ -698,7 +948,18 @@ RB_METHOD_GUARD(mkxpAddPath) {
+     return path;
+ }
+ RB_METHOD_GUARD_END
++#endif // MKXPZ_RETRO_NATIVE
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD_GUARD(mkxpRemovePath) {
++    RB_UNUSED_PARAM;
++
++    throw Exception(Exception::PHYSFSError, "Failed to unmount (operation not supported in libretro builds)");
++
++    return Qnil;
++}
++RB_METHOD_GUARD_END
++#else
+ RB_METHOD_GUARD(mkxpRemovePath) {
+     RB_UNUSED_PARAM;
+     
+@@ -715,6 +976,7 @@ RB_METHOD_GUARD(mkxpRemovePath) {
+     return path;
+ }
+ RB_METHOD_GUARD_END
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ RB_METHOD(mkxpFileExists) {
+     RB_UNUSED_PARAM;
+@@ -783,6 +1045,16 @@ RB_METHOD_GUARD_END
+ #define OPENARGS ""
+ #endif
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD_GUARD(mkxpLaunch) {
++    RB_UNUSED_PARAM;
++
++    throw Exception(Exception::MKXPError, "Failed to launch (operation not supported in libretro builds)");
++
++    return RUBY_Qnil;
++}
++RB_METHOD_GUARD_END
++#else
+ RB_METHOD_GUARD(mkxpLaunch) {
+     RB_UNUSED_PARAM;
+     
+@@ -822,6 +1094,7 @@ RB_METHOD_GUARD(mkxpLaunch) {
+     return RUBY_Qnil;
+ }
+ RB_METHOD_GUARD_END
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ RB_METHOD_GUARD(mkxpParseCSV) {
+     RB_UNUSED_PARAM;
+@@ -947,6 +1220,25 @@ static VALUE rgssMainRescue(VALUE arg, VALUE exc) {
+     return Qnil;
+ }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++// rb_eval_string() refuses to run inside a Fiber ("Can't eval on top of Fiber or Thread"), and the game runs in one
++static VALUE callResetOnModules(VALUE) {
++    rb_funcall(rb_const_get(rb_cObject, rb_intern("Audio")), rb_intern("__reset__"), 0);
++    rb_funcall(rb_const_get(rb_cObject, rb_intern("Graphics")), rb_intern("__reset__"), 0);
++    return Qnil;
++}
++
++static bool processReset(bool rubyExc) {
++    if (rubyExc) {
++        callResetOnModules(Qnil);
++        return 0;
++    }
++
++    int state;
++    rb_protect(callResetOnModules, Qnil, &state);
++    return state;
++}
++#else
+ static bool processReset(bool rubyExc) {
+ 	const char *str = "Audio.__reset__; Graphics.__reset__;";
+ 	
+@@ -960,6 +1252,7 @@ static bool processReset(bool rubyExc) {
+ 	
+ 	return 0;
+ }
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ struct evalArg {
+     VALUE string;
+@@ -979,10 +1272,18 @@ static VALUE evalString(VALUE string, VALUE filename, int *state) {
+ static void runCustomScript(const std::string &filename) {
+     std::string scriptData;
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    // Preload/postload scripts are virtual paths (e.g. /System/Scripts/Preload/fandex.rb in the libretro system directory)
++    if (!mkxp_native::read_virtual_file(filename.c_str(), scriptData)) {
++        showMsg(std::string("Unable to open '") + filename + "'");
++        return;
++    }
++#else
+     if (!readFileSDL(filename.c_str(), scriptData)) {
+         showMsg(std::string("Unable to open '") + filename + "'");
+         return;
+     }
++#endif // MKXPZ_RETRO_NATIVE
+     
+     evalString(mkxp_str_new(scriptData.c_str(), scriptData.size()),
+                mkxp_str_new(filename.c_str(), filename.size()), NULL);
+@@ -1028,8 +1329,20 @@ RB_METHOD_GUARD_END
+ RB_METHOD_GUARD(mriRgssStop) {
+     RB_UNUSED_PARAM;
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    // Same as Graphics.update in graphics-binding.cpp: draw, then hand the frame back to retro_run()
++    while (true) {
++        bool needsYield = false;
++        BINDING_GUARD(needsYield = shState->graphics().update(e));
++        if (needsYield)
++            mkxp_native::yield_frame();
++        if (mkxp_native::take_reset_request())
++            throw Exception(Exception::Reset, "Reset requested by the frontend");
++    }
++#else
+     while (true)
+         BINDING_GUARD(shState->graphics().update(e));
++#endif
+     
+     return Qnil;
+ }
+@@ -1324,6 +1637,119 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
+     showMsg(ms);
+ }
+ 
++g));
++    
++    showMsg(ms);
++}
++
++#ifdef MKXPZ_RETRO_NATIVE
++RB_METHOD(win32apiInitialize) {
++    RB_UNUSED_PARAM;
++    VALUE msg = rb_str_new_cstr("Failed loading ");
++    if (argc >= 1)
++        rb_str_concat(msg, argv[0]);
++    rb_str_cat_cstr(msg, ": Win32API is not supported in libretro builds of mkxp-z");
++    rb_exc_raise(rb_class_new_instance(1, &msg, rb_eRuntimeError));
++    return Qnil;
++}
++
++RB_METHOD(win32apiCall) {
++    RB_UNUSED_PARAM;
++    VALUE msg = rb_str_new_cstr("Win32API is not supported in libretro builds of mkxp-z");
++    rb_exc_raise(rb_class_new_instance(1, &msg, rb_eRuntimeError));
++    return Qnil;
++}
++#endif // MKXPZ_RETRO_NATIVE
++
++#ifdef MKXPZ_RETRO_NATIVE
++/* FanDex native-Ruby libretro build: mriBindingExecute() is split in two. mkxp_mri_retro_setup() is everything up to and
++ * including the binding setup; it runs on the thread's main Fiber from the first retro_run(). mkxp_mri_retro_main() runs the
++ * game's scripts and runs on the game's Fiber (see binding/retro-native.cpp, which also calls ruby_sysinit/ruby_init). */
++static BacktraceData *retroBtData = nullptr;
++
++bool mkxp_mri_retro_setup() {
++    Config &conf = shState->rtData().config;
++
++    std::vector<const char*> rubyArgsC{"mkxp-z"};
++#if RAPI_FULL >= 190
++    rubyArgsC.push_back(mkxpUsingRuby18Encoding() ? "-EASCII-8BIT" : "-EUTF-8");
++#endif // RAPI_FULL >= 190
++    rubyArgsC.push_back("-e ");
++    // No JIT options: MJIT/YJIT need a compiler / executable memory at run time, which an Android app does not have
++    void *node = ruby_options(rubyArgsC.size(), const_cast<char**>(rubyArgsC.data()));
++
++    int state;
++    bool valid = ruby_executable_node(node, &state);
++    if (valid)
++        state = ruby_exec_node(node);
++    if (state || !valid) {
++        showMsg("An error occurred while initializing Ruby.");
++        return false;
++    }
++
++    // Set the default encoding for regular expressions to UTF-8 when using syntax transform targeting Ruby <= 1.8
++    rb_gv_set("$KCODE", rb_str_new_cstr("UTF8"));
++    rb_gv_set("$-K", rb_str_new_cstr("UTF8"));
++
++    topSelf = rgssVer == 1 ? Qnil : rb_eval_string("self");
++
++    VALUE rbArgv = rb_get_argv();
++    for (const auto &str : conf.launchArgs)
++        rb_ary_push(rbArgv, mkxp_str_new_cstr(str.c_str()));
++
++    // Duplicates get pushed for some reason
++    rb_funcall(rbArgv, rb_intern("uniq!"), 0);
++
++    VALUE lpaths = rb_gv_get(":");
++    rb_ary_clear(lpaths);
++
++    // The Ruby standard library, extracted by the app into <libretro system directory>/mkxp-z/ruby/lib/ruby/<version>
++    // (the wasm build keeps the same files in dist.zip at /Dist). Native extensions (zlib, stringio, ...) are linked into the core.
++    if (!mkxp_native::ruby_lib_directory().empty()) {
++        const std::string &base = mkxp_native::ruby_lib_directory();
++        const std::string api = std::to_string(RUBY_API_VERSION_MAJOR) + "." + std::to_string(RUBY_API_VERSION_MINOR) + ".0";
++        VALUE platform = rb_const_get(rb_cObject, rb_intern("RUBY_PLATFORM"));
++        rb_ary_push(lpaths, mkxp_str_new_cstr((base + "/site_ruby/" + api).c_str()));
++        rb_ary_push(lpaths, mkxp_str_new_cstr((base + "/" + api).c_str()));
++        if (RB_TYPE_P(platform, T_STRING))
++            rb_ary_push(lpaths, mkxp_str_new_cstr((base + "/" + api + "/" + std::string(RSTRING_PTR(platform), RSTRING_LEN(platform))).c_str()));
++    }
++
++    if (!conf.rubyLoadpaths.empty()) {
++        /* Setup custom load paths */
++        for (size_t i = 0; i < conf.rubyLoadpaths.size(); ++i) {
++            std::string &path = conf.rubyLoadpaths[i];
++
++            VALUE pathv = mkxp_str_new(path.c_str(), path.size());
++            rb_ary_push(lpaths, pathv);
++        }
++    }
++    rb_ary_push(lpaths, mkxp_str_new_cstr(mkxp_native::game_directory().c_str()));
++
++    // These have to outlive this call (the original keeps them on mriBindingExecute()'s stack, which lasts as long as the game)
++    shState->setBindingData(new RbData);
++    retroBtData = new BacktraceData;
++
++    mriBindingInit();
++
++    return true;
++}
++
++void mkxp_mri_retro_main(bool *ok) {
++    Config &conf = shState->rtData().config;
++
++    std::string &customScript = conf.customScript;
++    if (!customScript.empty())
++        runCustomScript(customScript);
++    else
++        runRMXPScripts(*retroBtData);
++
++    VALUE exc = rb_errinfo();
++    *ok = NIL_P(exc) || rb_obj_is_kind_of(exc, rb_eSystemExit);
++    if (!NIL_P(exc) && !rb_obj_is_kind_of(exc, rb_eSystemExit))
++        showExc(exc, *retroBtData);
++}
++#else
+ static void mriBindingExecute() {
+     Config &conf = shState->rtData().config;
+     
+@@ -1467,6 +1893,8 @@ static void mriBindingExecute() {
+     shState->rtData().rqTermAck.set();
+ }
+ 
++#endif // MKXPZ_RETRO_NATIVE
++
+ static void mriBindingTerminate() { throw Exception(Exception::SystemExit, " "); }
+ 
+ static void mriBindingReset() { throw Exception(Exception::Reset, " "); }
+diff --git a/binding/filesystem-binding.cpp b/binding/filesystem-binding.cpp
+index 8261fec8..7619840b 100644
+--- a/binding/filesystem-binding.cpp
++++ b/binding/filesystem-binding.cpp
+@@ -38,6 +38,104 @@
+ #include <ruby/thread.h>
+ #endif
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++/* In the libretro core, files read through FileInt are loaded into memory with PhysFS (there is no SDL_RWops
++ * plumbing in src/filesystem here). The real file system is tried first: with native Ruby, scripts and games write
++ * their save files through Ruby's own File, which does not go through PhysFS. */
++#include "retro-native.h"
++#include <fstream>
++#include <sstream>
++
++struct NativeFileInt {
++    std::string data;
++    size_t pos = 0;
++};
++
++static void fileIntFreeInstance(void *inst) {
++    delete static_cast<NativeFileInt *>(inst);
++}
++
++#if RAPI_FULL > 187
++DEF_TYPE_CUSTOMFREE(FileInt, fileIntFreeInstance);
++#else
++DEF_ALLOCFUNC_CUSTOMFREE(FileInt, fileIntFreeInstance);
++#endif
++
++static bool readRealFile(const char *path, std::string &out) {
++    std::ifstream in(path, std::ios::binary);
++    if (!in)
++        return false;
++    std::ostringstream ss;
++    ss << in.rdbuf();
++    out = ss.str();
++    return true;
++}
++
++static VALUE fileIntForPath(const char *path, bool rubyExc) {
++    VALUE klass = rb_const_get(rb_cObject, rb_intern("FileInt"));
++    VALUE obj = rb_obj_alloc(klass);
++
++    NativeFileInt *f = new NativeFileInt;
++    bool ok = readRealFile(path, f->data);
++    if (!ok) {
++        // Fall back to the PhysFS view of the game (/Game, /System, ...), which also covers files inside archives
++        std::string norm = shState->fileSystem().normalize(path, 0, 1);
++        ok = mkxp_native::read_virtual_file(norm.c_str(), f->data);
++    }
++    if (!ok) {
++        delete f;
++        throw Exception(Exception::NoFileError, "%s", path);
++    }
++
++    setPrivateData(obj, f);
++    return obj;
++}
++
++RB_METHOD(fileIntRead) {
++    int length = -1;
++    rb_get_args(argc, argv, "|i", &length RB_ARG_END);
++
++    NativeFileInt *f = getPrivateData<NativeFileInt>(self);
++    size_t remaining = f->data.size() - f->pos;
++    if (length < 0 || (size_t)length > remaining)
++        length = (int)remaining;
++    if (length == 0)
++        return Qnil;
++
++    VALUE data = rb_str_new(f->data.data() + f->pos, length);
++    f->pos += length;
++    return data;
++}
++
++RB_METHOD(fileIntClose) {
++    RB_UNUSED_PARAM;
++    NativeFileInt *f = getPrivateData<NativeFileInt>(self);
++    f->data.clear();
++    f->data.shrink_to_fit();
++    f->pos = 0;
++    return Qnil;
++}
++
++RB_METHOD(fileIntGetByte) {
++    RB_UNUSED_PARAM;
++    NativeFileInt *f = getPrivateData<NativeFileInt>(self);
++    if (f->pos >= f->data.size())
++        return Qnil;
++    return rb_fix_new((unsigned char)f->data[f->pos++]);
++}
++
++RB_METHOD(fileIntBinmode) {
++    RB_UNUSED_PARAM;
++    return Qnil;
++}
++
++#if RAPI_FULL <= 187
++RB_METHOD(fileIntPos) {
++    NativeFileInt *f = getPrivateData<NativeFileInt>(self);
++    return LL2NUM((long long)f->pos);
++}
++#endif
++#else
+ static void fileIntFreeInstance(void *inst) {
+     SDL_RWops *ops = static_cast<SDL_RWops *>(inst);
+     
+@@ -159,6 +257,8 @@ RB_METHOD(fileIntPos) {
+ }
+ #endif
+ 
++#endif // MKXPZ_RETRO_NATIVE
++
+ VALUE
+ kernelLoadDataInt(const char *filename, bool rubyExc, bool raw) {
+     //rb_gc_start();
+diff --git a/binding/graphics-binding.cpp b/binding/graphics-binding.cpp
+index d7857fd3..22d1b6a8 100644
+--- a/binding/graphics-binding.cpp
++++ b/binding/graphics-binding.cpp
+@@ -27,6 +27,24 @@
+ #include "binding-types.h"
+ #include "exception.h"
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++#include "retro-native.h"
++
++/* The game's Ruby runs in a Fiber on the libretro frame thread (see binding/retro-native.cpp). There is no GVL to drop,
++ * and every call that spans several frames must hand control back to retro_run() once per frame. */
++static void *no_gvl(void *(*func)(void *), void *args, void *, void *) {
++    return func(args);
++}
++#define drop_gvl_guard no_gvl
++
++// Called after a frame has been drawn: hands the frame to the frontend and resumes when retro_run() is called again
++static void nativeEndOfFrame() {
++    mkxp_native::yield_frame();
++    if (mkxp_native::take_reset_request())
++        throw Exception(Exception::Reset, "Reset requested by the frontend");
++}
++#endif // MKXPZ_RETRO_NATIVE
++
+ RB_METHOD(graphicsDelta) {
+     RB_UNUSED_PARAM;
+     GFX_LOCK;
+@@ -38,7 +56,12 @@ RB_METHOD(graphicsDelta) {
+ RB_METHOD_GUARD(graphicsUpdate)
+ {
+     RB_UNUSED_PARAM;
+-#if RAPI_MAJOR >= 2
++#ifdef MKXPZ_RETRO_NATIVE
++    bool needsYield = false;
++    BINDING_GUARD(needsYield = shState->graphics().update(e));
++    if (needsYield)
++        nativeEndOfFrame();
++#elif RAPI_MAJOR >= 2
+     drop_gvl_guard([](void*) -> void* {
+         BINDING_GUARD_L(shState->graphics().update(e));
+         return 0;
+@@ -96,7 +119,30 @@ RB_METHOD_GUARD(graphicsTransition)
+     BINDING_GUARD_LF(delete transMap, transMap = *filename ? new Bitmap(e, filename) : 0);
+     TransitionArgs args = {duration, transMap, vague};
+     
+-#if RAPI_MAJOR >= 2
++#ifdef MKXPZ_RETRO_NATIVE
++    if (!shState->graphics().frozen()) {
++        delete transMap;
++        return Qnil;
++    }
++
++    mkxp_native::transitioning = true;
++    try {
++        if (duration <= 0) {
++            BINDING_GUARD_L(shState->graphics().transition(e, duration, transMap, vague, 0, 0));
++        } else {
++            for (int i = 0; i < duration; ++i) {
++                BINDING_GUARD_L(shState->graphics().transition(e, duration, transMap, vague, i, i));
++                nativeEndOfFrame();
++            }
++        }
++    } catch (...) {
++        mkxp_native::transitioning = false;
++        delete transMap;
++        throw;
++    }
++    mkxp_native::transitioning = false;
++    delete transMap;
++#elif RAPI_MAJOR >= 2
+     drop_gvl_guard([](void *args) -> void* {
+         TransitionArgs &a = *((TransitionArgs*)args);
+         BINDING_GUARD_L(shState->graphics().transition(e,
+@@ -210,7 +256,12 @@ RB_METHOD_GUARD(graphicsWait)
+     
+     int duration;
+     rb_get_args(argc, argv, "i", &duration RB_ARG_END);
+-#if RAPI_MAJOR >= 2
++#ifdef MKXPZ_RETRO_NATIVE
++    for (int i = 0; i < duration; ++i) {
++        BINDING_GUARD_L(shState->graphics().wait(e, duration, i, i));
++        nativeEndOfFrame();
++    }
++#elif RAPI_MAJOR >= 2
+     drop_gvl_guard([](void* d) -> void* {
+         BINDING_GUARD_L(shState->graphics().wait(e, *(int*)d));
+         return 0;
+@@ -229,7 +280,13 @@ RB_METHOD_GUARD(graphicsFadeout)
+     int duration;
+     rb_get_args(argc, argv, "i", &duration RB_ARG_END);
+     
+-#if RAPI_MAJOR >= 2
++#ifdef MKXPZ_RETRO_NATIVE
++    int startBrightness = shState->graphics().getBrightness();
++    for (int i = 0; i < duration; ++i) {
++        BINDING_GUARD_L(shState->graphics().fadeout(e, duration, i, i, startBrightness));
++        nativeEndOfFrame();
++    }
++#elif RAPI_MAJOR >= 2
+     drop_gvl_guard([](void* d) -> void* {
+         BINDING_GUARD_L(shState->graphics().fadeout(e, *(int*)d));
+         return 0;
+@@ -249,7 +306,13 @@ RB_METHOD_GUARD(graphicsFadein)
+     int duration;
+     rb_get_args(argc, argv, "i", &duration RB_ARG_END);
+     
+-#if RAPI_MAJOR >= 2
++#ifdef MKXPZ_RETRO_NATIVE
++    int startBrightness = shState->graphics().getBrightness();
++    for (int i = 0; i < duration; ++i) {
++        BINDING_GUARD_L(shState->graphics().fadein(e, duration, i, i, startBrightness));
++        nativeEndOfFrame();
++    }
++#elif RAPI_MAJOR >= 2
+     drop_gvl_guard([](void* d) -> void* {
+         BINDING_GUARD_L(shState->graphics().fadein(e, *(int*)d));
+         return 0;
+@@ -362,7 +425,19 @@ RB_METHOD_GUARD(graphicsPlayMovie)
+     args.filename = RSTRING_PTR(filename);
+     args.volume = (volumeArg == Qnil) ? 100 : NUM2INT(volumeArg);;
+     args.skippable = skip;
+-#if RAPI_MAJOR >= 2
++#ifdef MKXPZ_RETRO_NATIVE
++    try {
++        BINDING_GUARD_L(mkxp_native::set_movie(shState->graphics().playMovie(e, args.filename, args.volume, args.skippable)));
++        while (mkxp_native::get_movie_from_main_thread() != nullptr) {
++            nativeEndOfFrame();
++            mkxp_native::set_movie(shState->graphics().playMovie(mkxp_native::get_movie_from_main_thread()));
++        }
++    } catch (...) {
++        mkxp_native::set_movie(nullptr);
++        throw;
++    }
++    mkxp_native::set_movie(nullptr);
++#elif RAPI_MAJOR >= 2
+     drop_gvl_guard(playMovieInternal, &args, 0, 0);
+ #else
+     playMovieInternal(&args);
+diff --git a/binding/input-binding.cpp b/binding/input-binding.cpp
+index 2c9742cc..5b9c5682 100644
+--- a/binding/input-binding.cpp
++++ b/binding/input-binding.cpp
+@@ -19,15 +19,28 @@
+  ** along with mkxp.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#ifndef MKXPZ_RETRO_NATIVE
+ #include <SDL_joystick.h>
++#endif
+ #include <string>
+ 
+ 
++#ifndef MKXPZ_RETRO_NATIVE
+ #include "eventthread.h"
++#endif
+ 
+ #include "binding-util.h"
+ #include "util/exception.h"
+ #include "input/input.h"
++
++#ifdef MKXPZ_RETRO_NATIVE
++// No event thread in the libretro core: input is polled on the same thread
++#define INPUT_CONTROLLER_CONNECTED() shState->input().getControllerConnected()
++#define INPUT_LOCK_TEXT(x) ((void)0)
++#else
++#define INPUT_CONTROLLER_CONNECTED() shState->eThread().getControllerConnected()
++#define INPUT_LOCK_TEXT(x) shState->eThread().lockText(x)
++#endif
+ #include "sharedstate.h"
+ #include "src/util/util.h"
+ 
+@@ -362,7 +375,7 @@ RB_METHOD(inputControllerPowerLevel) {
+ RB_METHOD(inputControllerGet##n##Axis) {\
+ RB_UNUSED_PARAM;\
+ VALUE ret = rb_ary_new(); \
+-if (!shState->eThread().getControllerConnected()) {\
++if (!INPUT_CONTROLLER_CONNECTED()) {\
+ rb_ary_push(ret, rb_float_new(0)); rb_ary_push(ret, rb_float_new(0)); \
+ }\
+ rb_ary_push(ret, rb_float_new(shState->input().getControllerAxisValue(SDL_CONTROLLER_AXIS_##ax1) / 32767.0)); \
+@@ -510,10 +523,10 @@ RB_METHOD(inputSetMode) {
+ 
+ RB_METHOD(inputGets) {
+     RB_UNUSED_PARAM;
+-    shState->eThread().lockText(true);
++    INPUT_LOCK_TEXT(true);
+     VALUE ret = mkxp_str_new_cstr(shState->input().getText());
+     shState->input().clearText();
+-    shState->eThread().lockText(false);
++    INPUT_LOCK_TEXT(false);
+     return ret;
+ }
+ 
+diff --git a/binding/meson.build b/binding/meson.build
+index d674d116..37ca3d87 100644
+--- a/binding/meson.build
++++ b/binding/meson.build
+@@ -32,10 +32,16 @@ binding_source = [files(
+     'module_rpg.cpp',
+     'filesystem-binding.cpp',
+     'windowvx-binding.cpp',
+-    'tilemapvx-binding.cpp',
+-    'http-binding.cpp'
++    'tilemapvx-binding.cpp'
+ )]
+ 
++if is_native_ruby
++    # No native HTTPLite (the FanDex preload brings its own), and the in-process Ruby driver for the libretro core
++    binding_source += files('retro-native.cpp')
++else
++    binding_source += files('http-binding.cpp')
++endif
++
+ if steamworks == true
+     binding_source += files('cusl-binding.cpp')
+ endif
+diff --git a/binding/retro-native-stubs/README b/binding/retro-native-stubs/README
+new file mode 100644
+index 00000000..fe712dd9
+--- /dev/null
++++ b/binding/retro-native-stubs/README
+@@ -0,0 +1,3 @@
++Headers that src/ includes in libretro builds for the wasm sandbox's save states. With -Dnative_ruby=true the
++sandbox is not compiled, so these are empty. The members they would define (sandbox_serialize etc.) are declared
++in src/ headers but never called in this mode.
+diff --git a/binding/retro-native-stubs/sandbox-serial-audio.h b/binding/retro-native-stubs/sandbox-serial-audio.h
+new file mode 100644
+index 00000000..567332c4
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-audio.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_AUDIO_H
++#define MKXPZ_SANDBOX_SERIAL_AUDIO_H
++#endif // MKXPZ_SANDBOX_SERIAL_AUDIO_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-audiostream.h b/binding/retro-native-stubs/sandbox-serial-audiostream.h
+new file mode 100644
+index 00000000..fdc6fcc9
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-audiostream.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_AUDIOSTREAM_H
++#define MKXPZ_SANDBOX_SERIAL_AUDIOSTREAM_H
++#endif // MKXPZ_SANDBOX_SERIAL_AUDIOSTREAM_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-bitmap.h b/binding/retro-native-stubs/sandbox-serial-bitmap.h
+new file mode 100644
+index 00000000..be801f5d
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-bitmap.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_BITMAP_H
++#define MKXPZ_SANDBOX_SERIAL_BITMAP_H
++#endif // MKXPZ_SANDBOX_SERIAL_BITMAP_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-child-private.h b/binding/retro-native-stubs/sandbox-serial-child-private.h
+new file mode 100644
+index 00000000..76b6dd74
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-child-private.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_CHILD_PRIVATE_H
++#define MKXPZ_SANDBOX_SERIAL_CHILD_PRIVATE_H
++#endif // MKXPZ_SANDBOX_SERIAL_CHILD_PRIVATE_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-core.h b/binding/retro-native-stubs/sandbox-serial-core.h
+new file mode 100644
+index 00000000..5ad76ff1
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-core.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_CORE_H
++#define MKXPZ_SANDBOX_SERIAL_CORE_H
++#endif // MKXPZ_SANDBOX_SERIAL_CORE_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-etc.h b/binding/retro-native-stubs/sandbox-serial-etc.h
+new file mode 100644
+index 00000000..4782c093
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-etc.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_ETC_H
++#define MKXPZ_SANDBOX_SERIAL_ETC_H
++#endif // MKXPZ_SANDBOX_SERIAL_ETC_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-font.h b/binding/retro-native-stubs/sandbox-serial-font.h
+new file mode 100644
+index 00000000..eeebb1dc
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-font.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_FONT_H
++#define MKXPZ_SANDBOX_SERIAL_FONT_H
++#endif // MKXPZ_SANDBOX_SERIAL_FONT_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-graphics.h b/binding/retro-native-stubs/sandbox-serial-graphics.h
+new file mode 100644
+index 00000000..dfa531a4
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-graphics.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_GRAPHICS_H
++#define MKXPZ_SANDBOX_SERIAL_GRAPHICS_H
++#endif // MKXPZ_SANDBOX_SERIAL_GRAPHICS_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-plane.h b/binding/retro-native-stubs/sandbox-serial-plane.h
+new file mode 100644
+index 00000000..9106498a
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-plane.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_PLANE_H
++#define MKXPZ_SANDBOX_SERIAL_PLANE_H
++#endif // MKXPZ_SANDBOX_SERIAL_PLANE_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-scene.h b/binding/retro-native-stubs/sandbox-serial-scene.h
+new file mode 100644
+index 00000000..92a83693
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-scene.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_SCENE_H
++#define MKXPZ_SANDBOX_SERIAL_SCENE_H
++#endif // MKXPZ_SANDBOX_SERIAL_SCENE_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-soundemitter.h b/binding/retro-native-stubs/sandbox-serial-soundemitter.h
+new file mode 100644
+index 00000000..c555b4dc
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-soundemitter.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_SOUNDEMITTER_H
++#define MKXPZ_SANDBOX_SERIAL_SOUNDEMITTER_H
++#endif // MKXPZ_SANDBOX_SERIAL_SOUNDEMITTER_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-sprite.h b/binding/retro-native-stubs/sandbox-serial-sprite.h
+new file mode 100644
+index 00000000..b027639e
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-sprite.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_SPRITE_H
++#define MKXPZ_SANDBOX_SERIAL_SPRITE_H
++#endif // MKXPZ_SANDBOX_SERIAL_SPRITE_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-table.h b/binding/retro-native-stubs/sandbox-serial-table.h
+new file mode 100644
+index 00000000..c1b10d1b
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-table.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_TABLE_H
++#define MKXPZ_SANDBOX_SERIAL_TABLE_H
++#endif // MKXPZ_SANDBOX_SERIAL_TABLE_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-tilemap.h b/binding/retro-native-stubs/sandbox-serial-tilemap.h
+new file mode 100644
+index 00000000..429041fa
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-tilemap.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_TILEMAP_H
++#define MKXPZ_SANDBOX_SERIAL_TILEMAP_H
++#endif // MKXPZ_SANDBOX_SERIAL_TILEMAP_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-tilemapvx.h b/binding/retro-native-stubs/sandbox-serial-tilemapvx.h
+new file mode 100644
+index 00000000..6ec0fbd7
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-tilemapvx.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_TILEMAPVX_H
++#define MKXPZ_SANDBOX_SERIAL_TILEMAPVX_H
++#endif // MKXPZ_SANDBOX_SERIAL_TILEMAPVX_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-util.h b/binding/retro-native-stubs/sandbox-serial-util.h
+new file mode 100644
+index 00000000..b485b64c
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-util.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_UTIL_H
++#define MKXPZ_SANDBOX_SERIAL_UTIL_H
++#endif // MKXPZ_SANDBOX_SERIAL_UTIL_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-viewport.h b/binding/retro-native-stubs/sandbox-serial-viewport.h
+new file mode 100644
+index 00000000..9a8bf3f2
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-viewport.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_VIEWPORT_H
++#define MKXPZ_SANDBOX_SERIAL_VIEWPORT_H
++#endif // MKXPZ_SANDBOX_SERIAL_VIEWPORT_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-window.h b/binding/retro-native-stubs/sandbox-serial-window.h
+new file mode 100644
+index 00000000..33c8503b
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-window.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_WINDOW_H
++#define MKXPZ_SANDBOX_SERIAL_WINDOW_H
++#endif // MKXPZ_SANDBOX_SERIAL_WINDOW_H
+diff --git a/binding/retro-native-stubs/sandbox-serial-windowvx.h b/binding/retro-native-stubs/sandbox-serial-windowvx.h
+new file mode 100644
+index 00000000..3e901d48
+--- /dev/null
++++ b/binding/retro-native-stubs/sandbox-serial-windowvx.h
+@@ -0,0 +1,5 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): the wasm sandbox's save-state code is not built, so this
++ * stand-in header is intentionally empty. See binding/retro-native-stubs/README. */
++#ifndef MKXPZ_SANDBOX_SERIAL_WINDOWVX_H
++#define MKXPZ_SANDBOX_SERIAL_WINDOWVX_H
++#endif // MKXPZ_SANDBOX_SERIAL_WINDOWVX_H
+diff --git a/binding/retro-native-stubs/wasm-types.h b/binding/retro-native-stubs/wasm-types.h
+new file mode 100644
+index 00000000..e9044b14
+--- /dev/null
++++ b/binding/retro-native-stubs/wasm-types.h
+@@ -0,0 +1,19 @@
++/* FanDex native-Ruby build (-Dnative_ruby=true): copy of binding-sandbox/wasm-types.h without the
++ * `ANYARGS` macro, which would clash with Ruby's own. src/ headers still declare (but never define or call)
++ * the sandbox_serialize/deserialize members in libretro builds, and those declarations need these types. */
++#ifndef MKXPZ_SANDBOX_WASM_TYPES_H
++#define MKXPZ_SANDBOX_WASM_TYPES_H
++
++#include <cstdint>
++
++namespace mkxp_sandbox {
++    typedef int32_t wasm_ssize_t;
++    typedef uint32_t wasm_size_t;
++    typedef uint32_t wasm_resource_t;
++    typedef wasm_size_t wasm_ptr_t;
++    typedef wasm_ptr_t wasm_objkey_t;
++    typedef wasm_ptr_t VALUE;
++    typedef wasm_ptr_t ID;
++}
++
++#endif // MKXPZ_SANDBOX_WASM_TYPES_H
+diff --git a/binding/retro-native.cpp b/binding/retro-native.cpp
+new file mode 100644
+index 00000000..a60275e3
+--- /dev/null
++++ b/binding/retro-native.cpp
+@@ -0,0 +1,283 @@
++/*
++** retro-native.cpp
++**
++** FanDex: native-Ruby runner for the libretro core. See retro-native.h for the design.
++**
++** This file is part of mkxp.
++**
++** mkxp is free software: you can redistribute it and/or modify
++** it under the terms of the GNU General Public License as published by
++** the Free Software Foundation, either version 2 of the License, or
++** (at your option) any later version.
++*/
++
++#ifdef MKXPZ_RETRO_NATIVE
++
++#include "retro-native.h"
++
++#include <cstdlib>
++#include <cstring>
++#include <string>
++#include <unistd.h>
++
++extern "C" {
++#include <ruby.h>
++}
++
++#include <physfs.h>
++#include <libretro.h>
++
++#include "core.h"
++#include "graphics.h"
++#include "sharedstate.h"
++
++// Implemented in binding-mri.cpp (they use that file's statics)
++bool mkxp_mri_retro_setup();            // everything mriBindingExecute() does before the game's scripts run
++void mkxp_mri_retro_main(bool *ok);     // run the game's scripts; sets *ok to true if they ended normally
++
++namespace mkxp_native {
++
++bool transitioning = false;
++AudioMutex movie_mutex;
++
++namespace {
++    struct State {
++        std::string game_dir;
++        std::string data_dir;
++        std::string ruby_lib_dir;
++
++        bool configured = false;
++        bool started = false;        // ruby_init() has been called (it can only be called once per process)
++        bool finished = false;
++        bool ok = false;             // the game's scripts ended normally
++        VALUE root = Qnil;           // the Fiber retro_run() runs on (the thread's main Fiber)
++        VALUE fiber = Qnil;          // the Fiber the game's scripts run on
++        VALUE resume_target = Qnil;  // the Fiber that yielded the last frame: the game's Fiber, or one the game made itself
++
++        std::atomic<bool> reset_requested{false};
++        std::atomic<Movie *> movie{nullptr};
++    };
++
++    State g;
++
++    // The body of the game's Fiber. It is called from Ruby code (see make_game_fiber), not directly as the Fiber's function:
++    // a Fiber that starts straight in a C function has no Ruby-level frame, and Kernel#eval (how the game's scripts are run)
++    // then fails with "Can't eval on top of Fiber or Thread". (Tested with MRI 3.3.6, see spike/core/fiber-test.)
++    VALUE game_main(VALUE self) {
++        bool ok = false;
++        mkxp_mri_retro_main(&ok);
++        g.ok = ok;
++        return Qnil;
++    }
++
++    // rb_fiber_new() raises when called with no Ruby frame on the stack, and Ruby is not running between retro_run() calls,
++    // so this has to run under rb_protect().
++    VALUE make_game_fiber(VALUE) {
++        rb_define_global_function("__fandex_game_main__", RUBY_METHOD_FUNC(game_main), 0);
++        return rb_eval_string("Fiber.new { __fandex_game_main__ }");
++    }
++
++    // Starts or continues the game until it hands over a frame.
++    // Fiber#transfer (not resume/yield) is used so that Graphics.update still reaches retro_run() when the game calls it from
++    // inside a Fiber of its own (tested: with resume/yield the frame is swallowed by the game's own Fiber).
++    VALUE continue_game(VALUE) {
++        return rb_fiber_transfer(g.resume_target, 0, nullptr);
++    }
++
++    void set_env(const char *name, const char *value) {
++        // Leave anything the app or the user already set alone
++        setenv(name, value, 0);
++    }
++
++    // Everything here has to be set before ruby_init(): Ruby reads these once when it starts
++    void prepare_environment() {
++        // The game's Ruby runs in a Fiber (see retro-native.h). A Fiber's stacks are small by default (128 KiB VM stack,
++        // 512 KiB machine stack on 64-bit), which is far less than the main thread gets; deep recursion in game scripts
++        // (and Marshal on large saves) would raise SystemStackError much sooner than in JoiPlay or on desktop.
++        // The sandbox build gives the game Ruby an 8 MiB stack; give the Fiber the same. These are lazily committed.
++        set_env("RUBY_FIBER_MACHINE_STACK_SIZE", "8388608");
++        set_env("RUBY_FIBER_VM_STACK_SIZE", "2097152");
++        // Same GC tuning as engine-patches/android/mkxp-z-fandex-gc-env.patch applies to the sandbox's environment
++        set_env("RUBY_GC_HEAP_0_INIT_SLOTS", "250000");
++        set_env("RUBY_GC_HEAP_1_INIT_SLOTS", "60000");
++        set_env("RUBY_GC_MALLOC_LIMIT", "33554432");
++        set_env("RUBY_GC_MALLOC_LIMIT_MAX", "67108864");
++        set_env("RUBY_GC_OLDMALLOC_LIMIT", "33554432");
++        // The sandbox sets HOME=/Save; games use "~" for per-user files
++        if (!g.data_dir.empty()) {
++            setenv("HOME", g.data_dir.c_str(), 1);
++        }
++        // Don't let Ruby go looking for gems, a user's RUBYOPT, etc.
++        setenv("RUBYOPT", "", 1);
++        unsetenv("RUBYLIB");
++    }
++}
++
++void configure(const std::string &game_dir, const std::string &data_dir, const std::string &ruby_lib_dir) {
++    g.game_dir = game_dir;
++    g.data_dir = data_dir;
++    g.ruby_lib_dir = ruby_lib_dir;
++    g.configured = true;
++}
++
++const std::string &game_directory() noexcept { return g.game_dir; }
++const std::string &data_directory() noexcept { return g.data_dir; }
++const std::string &ruby_lib_directory() noexcept { return g.ruby_lib_dir; }
++
++bool ruby_was_started() noexcept {
++    return g.started;
++}
++
++void request_reset() noexcept {
++    g.reset_requested.store(true);
++}
++
++bool take_reset_request() noexcept {
++    return g.reset_requested.exchange(false);
++}
++
++void show_message(const char *msg, bool is_error) {
++    LOG_PRINTF(is_error ? RETRO_LOG_ERROR : RETRO_LOG_INFO, "%s\n", msg);
++    mkxp_retro::display_message(is_error ? RETRO_LOG_ERROR : RETRO_LOG_INFO, msg);
++}
++
++bool read_virtual_file(const char *path, std::string &out) {
++    PHYSFS_File *f = PHYSFS_openRead(path);
++    if (f == nullptr) {
++        return false;
++    }
++    PHYSFS_sint64 len = PHYSFS_fileLength(f);
++    out.clear();
++    if (len > 0) {
++        out.resize((size_t)len);
++        PHYSFS_sint64 got = PHYSFS_readBytes(f, &out[0], (PHYSFS_uint64)len);
++        if (got < 0) {
++            PHYSFS_close(f);
++            return false;
++        }
++        out.resize((size_t)got);
++    }
++    PHYSFS_close(f);
++    return true;
++}
++
++Movie *get_movie_from_main_thread() noexcept {
++    return g.movie.load(std::memory_order_relaxed); // The movie is only ever set from the game's Fiber, i.e. the main thread
++}
++
++Movie *get_movie_from_audio_thread() noexcept {
++    return g.movie.load(std::memory_order_seq_cst);
++}
++
++void set_movie(Movie *new_movie) {
++    Movie *old_movie = get_movie_from_main_thread();
++    if (old_movie == new_movie) {
++        return;
++    }
++    if (old_movie != nullptr) {
++        g.movie.store(nullptr, std::memory_order_seq_cst);
++        AudioMutexGuard guard(movie_mutex);
++        Graphics::stopMovie(old_movie);
++    }
++    if (new_movie != nullptr) {
++        g.movie.store(new_movie, std::memory_order_seq_cst);
++    }
++}
++
++void yield_frame() {
++    // Hands control back to run_frame() (i.e. to retro_run(), which then shows the frame the engine just drew).
++    VALUE current = rb_fiber_current();
++    if (current == g.root) {
++        return; // Not on the game's Fiber (e.g. while the bindings are being set up): nothing to hand over
++    }
++    g.resume_target = current;
++    rb_fiber_transfer(g.root, 0, nullptr);
++}
++
++boost::optional<bool> run_frame() {
++    if (g.finished) {
++        return g.ok;
++    }
++
++    if (!g.started) {
++        g.started = true;
++
++        if (!g.configured) {
++            show_message("Failed to start the game's Ruby: the native Ruby runner was not configured", true);
++            g.finished = true;
++            return false;
++        }
++
++        if (!g.game_dir.empty() && chdir(g.game_dir.c_str()) != 0) {
++            show_message("Failed to start the game's Ruby: could not enter the game directory", true);
++            g.finished = true;
++            return false;
++        }
++
++        prepare_environment();
++
++        // Ruby decides where the stack of the thread it starts on begins and ends from this call. It must run on the thread that
++        // will call run_frame() every frame (the frontend's GL thread), because Ruby, its GC and its Fibers are tied to that thread.
++        {
++            int argc = 0;
++            char **argv = nullptr;
++            ruby_sysinit(&argc, &argv);
++            RUBY_INIT_STACK;
++            ruby_init();
++
++            if (!mkxp_mri_retro_setup()) {
++                g.finished = true;
++                return false;
++            }
++        }
++
++        g.root = rb_fiber_current();
++        rb_gc_register_address(&g.root);
++        rb_gc_register_address(&g.fiber);
++        rb_gc_register_address(&g.resume_target);
++
++        int state = 0;
++        g.fiber = rb_protect(make_game_fiber, Qnil, &state);
++        if (state != 0) {
++            rb_set_errinfo(Qnil);
++            show_message("Failed to start the game's Ruby: could not create the game's Fiber", true);
++            g.finished = true;
++            return false;
++        }
++        g.resume_target = g.fiber;
++    }
++
++    int state = 0;
++    rb_protect(continue_game, Qnil, &state);
++    if (state != 0) {
++        // Something escaped the game's Fiber. mkxp_mri_retro_main() catches everything it knows about, so this is a bug in the
++        // runner or Ruby itself. Report it the same way the game's own errors are reported.
++        VALUE exc = rb_errinfo();
++        rb_set_errinfo(Qnil);
++        std::string msg = "The game's Ruby stopped unexpectedly";
++        if (!NIL_P(exc)) {
++            VALUE s = rb_funcall(exc, rb_intern("full_message"), 0);
++            if (RB_TYPE_P(s, T_STRING)) {
++                msg += ": ";
++                msg.append(RSTRING_PTR(s), RSTRING_LEN(s));
++            }
++        }
++        show_message(msg.c_str(), true);
++        g.finished = true;
++        g.ok = false;
++        set_movie(nullptr);
++        return false;
++    }
++
++    if (!RTEST(rb_fiber_alive_p(g.fiber))) {
++        g.finished = true;
++        set_movie(nullptr);
++        return g.ok;
++    }
++
++    return boost::none;
++}
++
++} // namespace mkxp_native
++
++#endif // MKXPZ_RETRO_NATIVE
+diff --git a/binding/retro-native.h b/binding/retro-native.h
+new file mode 100644
+index 00000000..27a0c871
+--- /dev/null
++++ b/binding/retro-native.h
+@@ -0,0 +1,80 @@
++/*
++** retro-native.h
++**
++** FanDex: runs the game's Ruby natively (MRI) inside the libretro core instead of in the wasm sandbox.
++** Only built with -Dnative_ruby=true (MKXPZ_RETRO_NATIVE).
++**
++** The libretro frontend calls retro_run() once per frame, but RGSS scripts want a blocking main loop
++** (Graphics.update is called in a `loop do`). The game's Ruby therefore runs inside a Ruby Fiber that is
++** resumed by retro_run() and yields back from Graphics.update (and the other per-frame Graphics calls).
++** Everything stays on the thread that calls retro_run(), which is also the thread that owns the GL context.
++**
++** This file is part of mkxp.
++**
++** mkxp is free software: you can redistribute it and/or modify
++** it under the terms of the GNU General Public License as published by
++** the Free Software Foundation, either version 2 of the License, or
++** (at your option) any later version.
++*/
++
++#ifndef MKXPZ_RETRO_NATIVE_H
++#define MKXPZ_RETRO_NATIVE_H
++
++#ifdef MKXPZ_RETRO_NATIVE
++
++#include <atomic>
++#include <string>
++#include <boost/optional.hpp>
++
++#include "audio.h"
++
++class Movie;
++struct Config;
++
++namespace mkxp_native {
++    // Tells the runner where the game lives. `game_dir` is a real directory (the game's Ruby does File.open etc. on it, so it
++    // becomes the process working directory). `data_dir` is where System.data_directory points (the libretro save directory).
++    // `ruby_lib_dir` is the Ruby standard library (the directory that holds e.g. 3.3.0/); it is added to the load path.
++    // Does not start Ruby: that happens on the first frame (see run_frame), on the thread that calls retro_run().
++    void configure(const std::string &game_dir, const std::string &data_dir, const std::string &ruby_lib_dir);
++
++    const std::string &game_directory() noexcept;
++    const std::string &data_directory() noexcept;
++    const std::string &ruby_lib_directory() noexcept;
++
++    // Runs the game's Ruby until its next frame boundary (Graphics.update and friends) or until it ends.
++    // Returns no value while the game is still running; otherwise true if the game ended normally and false if it ended
++    // with an error or if Ruby could not be started.
++    boost::optional<bool> run_frame();
++
++    // The game's Ruby cannot be started a second time in the same process. True once Ruby has been started.
++    bool ruby_was_started() noexcept;
++
++    // retro_reset(): the game soft-resets at its next Graphics.update (same as F12 in mkxp-z)
++    void request_reset() noexcept;
++    bool take_reset_request() noexcept;
++
++    // Called from the Graphics bindings when a frame is ready to be handed to the frontend.
++    // Only valid on the game's Fiber.
++    void yield_frame();
++
++    // Same as the sandbox's `transitioning` flag: true while Graphics.transition is animating
++    extern bool transitioning;
++
++    // The movie being played by Graphics.play_movie, if any (same API as the sandbox binding)
++    Movie *get_movie_from_main_thread() noexcept;
++    Movie *get_movie_from_audio_thread() noexcept;
++    void set_movie(Movie *new_movie);
++    extern AudioMutex movie_mutex;
++
++    // Shows a message to the player (retro OSD + log)
++    void show_message(const char *msg, bool is_error = false);
++
++    // Reads a file from the engine's virtual file system (PhysFS: /Game, /System, ...). Used for preload scripts and Scripts.rxdata.
++    bool read_virtual_file(const char *path, std::string &out);
++
++}
++
++#endif // MKXPZ_RETRO_NATIVE
++
++#endif // MKXPZ_RETRO_NATIVE_H
+diff --git a/meson.build b/meson.build
+index d596a04e..01c0eb09 100644
+--- a/meson.build
++++ b/meson.build
+@@ -8,6 +8,7 @@ compilers = {'c': meson.get_compiler('c'), 'cpp': meson.get_compiler('cpp')}
+ is_clang = ['armclang', 'clang', 'emscripten', 'llvm'].contains(compilers['cpp'].get_id())
+ 
+ is_libretro = get_option('libretro')
++is_native_ruby = is_libretro and get_option('native_ruby')
+ is_emscripten = host_system == 'emscripten'
+ core_is_static = is_libretro and (is_emscripten or host_system == 'none' or host_system == 'bare')
+ is_vitasdk = core_is_static and host_cpu_family == 'arm' and compilers['c'].has_header_symbol('sys/config.h', '__vita__')
+@@ -67,6 +68,12 @@ if is_libretro
+     libretro_stage1_path = get_option('libretro_stage1_path')
+ 
+     global_args += '-DMKXPZ_RETRO'
++    if is_native_ruby
++        # FanDex: the game's Ruby is native MRI (see binding/retro-native.cpp). The wasm sandbox, its
++        # generated headers and save states are not part of this build.
++        global_args += '-DMKXPZ_RETRO_NATIVE'
++        global_args += '-DMKXPZ_RETRO_NO_SAVE_STATES'
++    endif
+     # https://github.com/android/ndk/issues/442
+     if host_system == 'android' and sizeof['void*'] == 4 and android_api_level < 24
+         global_args += '-D_FILE_OFFSET_BITS=32'
+@@ -75,21 +82,23 @@ if is_libretro
+     endif
+     global_args += '-D_TIME_BITS=64'
+ 
+-    if not get_option('libretro_save_states')
++    if not get_option('libretro_save_states') and not is_native_ruby
+         global_args += '-DMKXPZ_RETRO_NO_SAVE_STATES'
+     endif
+ 
+-    wasi_target = import('fs').read(libretro_stage1_path / 'ruby/mkxp-sandbox-ruby-target.txt').strip()
+-    if wasi_target.endswith('-wasip1') or wasi_target.endswith('-wasip1-threads') or wasi_target.endswith('-wasi') or wasi_target.endswith('-wasi-threads')
+-        global_args += '-DMKXPZ_WASI_VERSION_MAJOR=0'
+-        global_args += '-DMKXPZ_WASI_VERSION_MINOR=1'
+-    elif wasi_target.endswith('-wasip2')
+-        global_args += '-DMKXPZ_WASI_VERSION_MAJOR=0'
+-        global_args += '-DMKXPZ_WASI_VERSION_MINOR=2'
+-    else
+-        error('Unsupported WASI target "' + wasi_target + '".')
++    if not is_native_ruby
++        wasi_target = import('fs').read(libretro_stage1_path / 'ruby/mkxp-sandbox-ruby-target.txt').strip()
++        if wasi_target.endswith('-wasip1') or wasi_target.endswith('-wasip1-threads') or wasi_target.endswith('-wasi') or wasi_target.endswith('-wasi-threads')
++            global_args += '-DMKXPZ_WASI_VERSION_MAJOR=0'
++            global_args += '-DMKXPZ_WASI_VERSION_MINOR=1'
++        elif wasi_target.endswith('-wasip2')
++            global_args += '-DMKXPZ_WASI_VERSION_MAJOR=0'
++            global_args += '-DMKXPZ_WASI_VERSION_MINOR=2'
++        else
++            error('Unsupported WASI target "' + wasi_target + '".')
++        endif
++        message('WASI target: "' + wasi_target + '"')
+     endif
+-    message('WASI target: "' + wasi_target + '"')
+ else
+     global_args += '-DHAVE_NANOSLEEP'
+ endif
+@@ -702,6 +711,12 @@ if host_system == 'windows'
+     endif
+ endif
+ 
++if is_native_ruby
++    # The native binding is built without the desktop-only pieces (Steam, MiniFFI/SDL_LoadObject)
++    steamworks = false
++    miniffi = false
++endif
++
+ if not is_libretro
+     # Decide whether or not to use MiniFFI
+     miniffi = get_option('use_miniffi')
+@@ -733,12 +748,15 @@ endif
+ 
+ subdir('tools')
+ subdir('src')
+-subdir(is_libretro ? 'binding-sandbox' : 'binding')
++subdir(is_libretro and not is_native_ruby ? 'binding-sandbox' : 'binding')
+ subdir('shader')
+ subdir('assets')
+ 
+ global_include_dirs += include_directories('src')
+-if is_libretro
++if is_native_ruby
++    # Empty stand-ins for the sandbox's save-state headers that src/ includes in libretro builds (see binding/retro-native-stubs/)
++    global_include_dirs += include_directories('binding/retro-native-stubs')
++elif is_libretro
+     global_include_dirs += include_directories('binding-sandbox')
+ endif
+ global_include_dirs += include_directories('binding')
+@@ -768,7 +786,52 @@ global_dependencies += declare_dependency(
+     ),
+ )
+ 
+-if is_libretro
++if is_libretro and is_native_ruby
++    python = find_program('python3')
++
++    # The Ruby preload scripts (compatibility wrappers) that the wasm build packs into preload.zip with the Makefile
++    global_sources += custom_target(
++        'preload-zip-native',
++        input: [
++            'scripts/preload/kgl2_wrap.rb',
++            'scripts/preload/mkxp_wrap.rb',
++            'scripts/preload/ruby_classic_wrap.rb',
++            'scripts/preload/win32_wrap.rb',
++        ],
++        output: 'preload.zip.cpp',
++        command: [
++            python,
++            files('tools/native-preload-zip.py'),
++            embedtool,
++            '@OUTPUT@',
++            '@INPUT@',
++        ],
++    )
++
++    if core_is_static
++        global_dependencies_processed = []
++        foreach dep : global_dependencies
++            global_dependencies_processed += dep.as_link_whole()
++        endforeach
++    else
++        global_dependencies_processed = global_dependencies
++    endif
++
++    libretro = build_target(
++        meson.project_name() + '_libretro',
++        name_prefix: '',
++        target_type: core_is_static ? 'static_library' : 'shared_library',
++        dependencies: global_dependencies_processed,
++        c_args: global_args,
++        cpp_args: global_args + global_cpp_args,
++        link_args: global_link_args,
++        pic: use_pic,
++        gnu_symbol_visibility: 'hidden',
++        install: true,
++        include_directories: global_include_dirs,
++        sources: global_sources,
++    )
++elif is_libretro
+     libretro_ruby_sources = []
+     foreach i : range(import('fs').read(libretro_stage1_path / 'ruby/mkxp-sandbox-ruby-num-outputs.txt').to_int())
+         libretro_ruby_sources += libretro_stage1_path / 'ruby/mkxp-sandbox-ruby_@0@.c'.format(i)
+diff --git a/meson_options.txt b/meson_options.txt
+index d810a8a8..71afc58b 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -27,6 +27,7 @@ option('syntax_transform_patches', type: 'boolean', value: true, description: 'E
+ option('libretro', type: 'boolean', value: false, description: 'Build a libretro core instead of an executable')
+ option('libretro_stage1_path', type: 'string', value: 'libretro/build/libretro-stage1', description: 'Path to libretro-stage1 for libretro builds')
+ option('libretro_save_states', type: 'boolean', value: true, description: 'Enable support for save states in libretro builds')
++option('native_ruby', type: 'boolean', value: false, description: 'FanDex: libretro builds run the game\'s Ruby natively (MRI linked into the core, found through mri_version or mri_includes/mri_libpath/mri_library) instead of inside the wasm sandbox. Save states are not available in this mode.')
+ 
+ option('emscripten_threaded', type: 'boolean', value: true, description: 'Enable multithreading support in libretro Emscripten builds')
+ option('static_libstdcpp', type: 'boolean', value: false, description: 'Always statically link to the C++ standard library')
+diff --git a/src/audio/audio.cpp b/src/audio/audio.cpp
+index 3b795954..3ccc1ffc 100644
+--- a/src/audio/audio.cpp
++++ b/src/audio/audio.cpp
+@@ -27,6 +27,9 @@
+ #include "sharedmidistate.h"
+ #include "eventthread.h"
+ #include "forced-assert.h"
++#ifdef MKXPZ_RETRO_NATIVE
++#include "retro-native.h"
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ #include "mkxp-polyfill.h" // std::to_string
+ 
+@@ -416,6 +419,13 @@ Audio::Audio(RGSSThreadData &rtData)
+ 
+ #ifdef MKXPZ_RETRO
+ void Audio::render() {
++#ifdef MKXPZ_RETRO_NATIVE
++	if (mkxp_native::get_movie_from_audio_thread() != nullptr) {
++		AudioMutexGuard guard(mkxp_native::movie_mutex);
++		/* Same double check as below */
++		Graphics::streamMovieAudioProc(mkxp_native::get_movie_from_audio_thread());
++	}
++#else
+ 	if (mkxp_retro::sandbox->get_movie_from_audio_thread() != nullptr) {
+ 		AudioMutexGuard guard(mkxp_retro::sandbox->movie_mutex);
+ 		/* We need to call `get_movie_from_audio_thread()` a second time to avoid race
+@@ -423,6 +433,7 @@ void Audio::render() {
+ 		 * that the movie isn't null but before we lock the mutex */
+ 		Graphics::streamMovieAudioProc(mkxp_retro::sandbox->get_movie_from_audio_thread());
+ 	}
++#endif // MKXPZ_RETRO_NATIVE
+ 	p->meWatchProc();
+ 	for (int i = 0; i < (int)p->bgmTracks.size(); i++) {
+ 		p->bgmTracks[i]->render();
+diff --git a/src/core.cpp b/src/core.cpp
+index 9df67913..2aca63c6 100644
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -21,8 +21,12 @@
+ 
+ #include "core.h"
+ #include "core-options.h"
++#ifdef MKXPZ_RETRO_NATIVE
++#include "retro-native.h"
++#else
+ #include "binding-sandbox.h"
+ #include "sandbox-serial-util.h"
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ #include <atomic>
+ #include <cctype>
+@@ -42,7 +46,9 @@
+ 
+ #include "mkxp-polyfill.h" // std::mutex, std::stof, std::strtoul, std::to_string
+ #include "git-hash.h"
++#ifndef MKXPZ_RETRO_NATIVE
+ #include "binding-sandbox-hash.h"
++#endif // MKXPZ_RETRO_NATIVE
+ 
+ #include "al-util.h"
+ #include "audio.h"
+@@ -66,6 +72,21 @@
+ using namespace mkxp_retro;
+ using namespace mkxp_sandbox;
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++// With the native Ruby runner there is no sandbox object; this flag says whether a game is loaded and its Ruby is (or can be) running
++static bool native_game_active = false;
++static std::string native_game_dir;
++static std::string native_data_dir;
++static std::string native_ruby_lib_dir;
++#  define GAME_ACTIVE() (native_game_active)
++#  define GAME_MOVIE() (mkxp_native::get_movie_from_main_thread())
++#  define GAME_TRANSITIONING() (mkxp_native::transitioning)
++#else
++#  define GAME_ACTIVE() (mkxp_retro::sandbox.has_value())
++#  define GAME_MOVIE() (sb().get_movie_from_main_thread())
++#  define GAME_TRANSITIONING() (sb().transitioning)
++#endif // MKXPZ_RETRO_NATIVE
++
+ struct lock_guard {
+     std::mutex &mutex;
+ 
+@@ -344,7 +365,9 @@ static void fluid_log(int level, const char *message, void *data) {
+ }
+ 
+ static uint32_t *frame_buf;
++#ifndef MKXPZ_RETRO_NATIVE
+ boost::optional<struct sandbox> mkxp_retro::sandbox;
++#endif // MKXPZ_RETRO_NATIVE
+ boost::optional<Audio> mkxp_retro::audio;
+ boost::optional<Input> mkxp_retro::input;
+ boost::optional<FileSystem> mkxp_retro::fs;
+@@ -368,6 +391,7 @@ static const char *get_core_option(const char *key) {
+     return environment(RETRO_ENVIRONMENT_GET_VARIABLE, &variable) && variable.value != nullptr ? variable.value : "";
+ }
+ 
++#ifndef MKXPZ_RETRO_NATIVE
+ struct init : boost::asio::coroutine {
+     typedef decl_slots<VALUE> slots;
+ 
+@@ -458,6 +482,8 @@ struct main : boost::asio::coroutine {
+     }
+ };
+ 
++#endif // MKXPZ_RETRO_NATIVE
++
+ static void deinit_sandbox() {
+     bool shared_state_was_initialized = shared_state_initialized.load_relaxed();
+     shared_state_initialized = false;
+@@ -468,7 +494,14 @@ static void deinit_sandbox() {
+         sound_buf = nullptr;
+     }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++    // Ruby itself cannot be shut down and started again inside one process (see mkxp_native::ruby_was_started()),
++    // so the game's Ruby is simply abandoned here and the app has to start the game in a fresh process.
++    native_game_active = false;
++    mkxp_native::set_movie(nullptr);
++#else
+     mkxp_retro::sandbox.reset();
++#endif // MKXPZ_RETRO_NATIVE
+ 
+     thread_data.reset();
+ 
+@@ -858,8 +891,10 @@ static bool init_sandbox() {
+     std::vector<std::string> preload_scripts;
+     std::vector<std::string> postload_scripts;
+ 
++#ifndef MKXPZ_RETRO_NATIVE
+     // Mount /Dist
+     PHYSFS_mountMemory(dist_zip, dist_zip_len, nullptr, "/dist.zip", "/Dist", true);
++#endif // MKXPZ_RETRO_NATIVE
+ 
+     // Mount /System
+     {
+@@ -991,6 +1026,17 @@ static bool init_sandbox() {
+             return false;
+         }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++        // The game's own Ruby code reads and writes files with the operating system, so the game has to be an unpacked folder
++        if (parsed_game_path.length() == game_path.length() || parsed_game_path.empty()) {
++            LOG_PRINT(RETRO_LOG_ERROR, "The native Ruby core needs the game as an unpacked folder, not as an archive\n");
++            display_message(RETRO_LOG_ERROR, "Failed to initialize the mkxp-z game engine: the native Ruby core needs the game as an unpacked folder, not as an archive");
++            deinit_sandbox();
++            return false;
++        }
++        native_game_dir = parsed_game_path;
++#endif // MKXPZ_RETRO_NATIVE
++
+         conf.emplace();
+         set_core_options(*conf, preload_scripts, postload_scripts);
+ 
+@@ -1340,6 +1386,9 @@ static bool init_sandbox() {
+                 }
+             }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++            native_data_dir = save_path_subdir;
++#endif // MKXPZ_RETRO_NATIVE
+             LOG_PRINTF(RETRO_LOG_INFO, "Mounted game save directory from \"%s\"\n", save_path_subdir.c_str());
+         }
+     }
+@@ -1412,7 +1461,18 @@ static bool init_sandbox() {
+ 
+     input.emplace();
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++    if (mkxp_native::ruby_was_started()) {
++        LOG_PRINT(RETRO_LOG_ERROR, "The game's Ruby cannot be started a second time in the same process\n");
++        display_message(RETRO_LOG_ERROR, "Failed to initialize the mkxp-z game engine: native Ruby can only run one game per process; close and reopen the app");
++        deinit_sandbox();
++        return false;
++    }
++    mkxp_native::configure(native_game_dir, native_data_dir, system_path.empty() ? std::string() : system_path + "/ruby/lib/ruby");
++    native_game_active = true;
++#else
+     mkxp_retro::sandbox.emplace(*conf);
++#endif // MKXPZ_RETRO_NATIVE
+     Font::initDefaultDynAttribs();
+ 
+     av_info.geometry.base_width = screen_width = conf->enableHires ? (int)lround(conf->framebufferScalingFactor * DEF_SCREEN_W) : DEF_SCREEN_W;
+@@ -1434,7 +1494,9 @@ static bool init_sandbox() {
+     frame_time_remainder = 0;
+     retro_run_count = 0;
+ 
++#ifndef MKXPZ_RETRO_NATIVE
+     while (!sb().run<struct init>().has_value());
++#endif // MKXPZ_RETRO_NATIVE
+ 
+     return true;
+ }
+@@ -1522,18 +1584,23 @@ extern "C" RETRO_API void retro_set_controller_port_device(unsigned int port, un
+ }
+ 
+ extern "C" RETRO_API void retro_reset() {
++#ifdef MKXPZ_RETRO_NATIVE
++    // Ruby cannot be restarted in-process; soft-reset the game's scripts at their next Graphics.update (like F12 in mkxp-z)
++    mkxp_native::request_reset();
++#else
+     init_sandbox();
++#endif // MKXPZ_RETRO_NATIVE
+ }
+ 
+ extern "C" RETRO_API void retro_run() {
+     // We need to wait until the graphics context is initialized before initializing shared state,
+     // which is why we initialize it here instead of in `retro_load_game()`
+-    if (mkxp_retro::sandbox.has_value() && !shared_state_initialized.load_relaxed()) {
++    if (GAME_ACTIVE() && !shared_state_initialized.load_relaxed()) {
+         init_shared_state();
+     }
+-    assert(mkxp_retro::sandbox.has_value() == shared_state_initialized.load_relaxed());
++    assert(GAME_ACTIVE() == shared_state_initialized.load_relaxed());
+ 
+-    bool should_render = mkxp_retro::sandbox.has_value() && (frame_count == 0 || frame_time_remainder >= (uint64_t)frame_time_callback.reference);
++    bool should_render = GAME_ACTIVE() && (frame_count == 0 || frame_time_remainder >= (uint64_t)frame_time_callback.reference);
+ 
+     if (should_render) {
+         frame_time_remainder %= (uint64_t)frame_time_callback.reference;
+@@ -1548,13 +1615,13 @@ extern "C" RETRO_API void retro_run() {
+     input_polled = false;
+     message_displayed_recently = false;
+ 
+-    if (hw_render.context_type != RETRO_HW_CONTEXT_NONE && (should_render || (!dupe_supported && mkxp_retro::sandbox.has_value()))) {
++    if (hw_render.context_type != RETRO_HW_CONTEXT_NONE && (should_render || (!dupe_supported && GAME_ACTIVE()))) {
+         glState.refresh();
+     }
+ 
+     {
+         bool core_options_updated;
+-        if (mkxp_retro::sandbox.has_value() && environment(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &core_options_updated) && core_options_updated) {
++        if (GAME_ACTIVE() && environment(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &core_options_updated) && core_options_updated) {
+             {
+                 const char *value = get_core_option("mkxp-z_frameSkip");
+                 if (!std::strcmp(value, "enabled")) {
+@@ -1602,7 +1669,11 @@ extern "C" RETRO_API void retro_run() {
+     }
+ 
+     if (should_render) {
++#ifdef MKXPZ_RETRO_NATIVE
++        boost::optional<bool> result = mkxp_native::run_frame();
++#else
+         boost::optional<bool> result = sb().run<struct main>();
++#endif // MKXPZ_RETRO_NATIVE
+         if (texture_sync_is_eager) {
+             Bitmap::syncDiffs();
+         }
+@@ -1624,14 +1695,14 @@ extern "C" RETRO_API void retro_run() {
+             deinit_sandbox();
+             should_render = false;
+         }
+-    } else if (!dupe_supported && mkxp_retro::sandbox.has_value()) {
+-        shState->graphics().repaint(sb().transitioning);
++    } else if (!dupe_supported && GAME_ACTIVE()) {
++        shState->graphics().repaint(GAME_TRANSITIONING());
+     }
+ 
+-    bool movie_dupe_frame = should_render && mkxp_retro::sandbox->get_movie_from_main_thread() != nullptr && Graphics::getMovieDupeFrame(mkxp_retro::sandbox->get_movie_from_main_thread());
++    bool movie_dupe_frame = should_render && GAME_MOVIE() != nullptr && Graphics::getMovieDupeFrame(GAME_MOVIE());
+ 
+     if (!dupe_supported && movie_dupe_frame) {
+-        shState->graphics().repaint(sb().transitioning);
++        shState->graphics().repaint(GAME_TRANSITIONING());
+     }
+ 
+     // We need to call `input_poll()` at least once every time `retro_run()` is called
+@@ -1664,18 +1735,18 @@ extern "C" RETRO_API void retro_run() {
+             fb = frame_buf;
+         }
+     }
+-    if (mkxp_retro::sandbox.has_value()) {
++    if (GAME_ACTIVE()) {
+         screen_width = shState->graphics().displayContentWidth();
+         screen_height = shState->graphics().displayContentHeight();
+     }
+     video_refresh(fb, screen_width, screen_height, screen_width * 4);
+ 
+-    if (!threaded_audio_enabled && mkxp_retro::sandbox.has_value()) {
++    if (!threaded_audio_enabled && GAME_ACTIVE()) {
+         audio_render((uint64_t)std::ceil((double)((uint64_t)sample_rate * (retro_run_count + 1)) / av_info.timing.fps) - (uint64_t)std::ceil((double)((uint64_t)sample_rate * retro_run_count) / av_info.timing.fps));
+     }
+ 
+-    if (mkxp_retro::sandbox.has_value()) {
+-        retro_usec_t new_reference = 1000000 / (sb().get_movie_from_main_thread() != nullptr ? av_info.timing.fps : shState->graphics().getFrameRate());
++    if (GAME_ACTIVE()) {
++        retro_usec_t new_reference = 1000000 / (GAME_MOVIE() != nullptr ? av_info.timing.fps : shState->graphics().getFrameRate());
+         if (new_reference != frame_time_callback.reference) {
+             frame_time_callback.reference = new_reference;
+             frame_time_callback_enabled = environment(RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK, &frame_time_callback);
+@@ -1701,12 +1772,14 @@ extern "C" RETRO_API void retro_cheat_reset() {
+ }
+ 
+ extern "C" RETRO_API void retro_cheat_set(unsigned int index, bool enabled, const char *code) {
+-    if (!enabled || !mkxp_retro::sandbox.has_value()) {
++    if (!enabled || !GAME_ACTIVE()) {
+         return;
+     }
++#ifndef MKXPZ_RETRO_NATIVE
+     if ((wasm_size_t)sb().cheats.size() + 1 > (wasm_size_t)sb().cheats.size()) {
+         sb().cheats.emplace_back(index, code);
+     }
++#endif // MKXPZ_RETRO_NATIVE
+ }
+ 
+ extern "C" RETRO_API bool retro_load_game(const struct retro_game_info *info) {
+@@ -1734,12 +1807,19 @@ extern "C" RETRO_API bool retro_load_game(const struct retro_game_info *info) {
+             glState.refresh();
+             shState->sandbox_reinit();
+             shState->graphics().sandbox_reinit();
++#ifndef MKXPZ_RETRO_NATIVE
+             for (const auto &object : sb()->objects) {
+                 if (object.typenum > 0) {
+                     MKXPZ_FORCED_ASSERT(object.typenum <= SANDBOX_NUM_TYPENUMS);
+                     typenum_table[object.typenum - 1].reinit(object.ptr);
+                 }
+             }
++#else
++            // TODO(native): the sandbox keeps a registry of every engine object so it can rebuild their GL resources after the
++            // graphics context is lost and recreated. The native binding has no such registry yet, so objects created before the
++            // context was recreated (bitmaps, sprites, ...) are not rebuilt.
++            LOG_PRINT(RETRO_LOG_WARN, "The graphics context was recreated; the native Ruby core cannot rebuild the game's graphics yet\n");
++#endif // MKXPZ_RETRO_NATIVE
+         }
+     };
+     hw_render.context_destroy = []() {
+@@ -1856,7 +1936,11 @@ extern "C" RETRO_API void *retro_get_memory_data(unsigned int id) {
+ #ifdef MKXPZ_BIG_ENDIAN
+     return nullptr;
+ #else
+-    return (id & RETRO_MEMORY_MASK) == RETRO_MEMORY_SYSTEM_RAM && mkxp_retro::sandbox.has_value() ? sb()->instance().w2c_memory.data : nullptr;
++#ifdef MKXPZ_RETRO_NATIVE
++    return nullptr;
++#else
++    return (id & RETRO_MEMORY_MASK) == RETRO_MEMORY_SYSTEM_RAM && GAME_ACTIVE() ? sb()->instance().w2c_memory.data : nullptr;
++#endif // MKXPZ_RETRO_NATIVE
+ #endif // MKXPZ_BIG_ENDIAN
+ }
+ 
+@@ -1864,11 +1948,26 @@ extern "C" RETRO_API size_t retro_get_memory_size(unsigned int id) {
+ #ifdef MKXPZ_BIG_ENDIAN
+     return 0;
+ #else
+-    return (id & RETRO_MEMORY_MASK) == RETRO_MEMORY_SYSTEM_RAM && mkxp_retro::sandbox.has_value() ? sb()->memory_size() : 0;
++#ifdef MKXPZ_RETRO_NATIVE
++    return 0;
++#else
++    return (id & RETRO_MEMORY_MASK) == RETRO_MEMORY_SYSTEM_RAM && GAME_ACTIVE() ? sb()->memory_size() : 0;
++#endif // MKXPZ_RETRO_NATIVE
+ #endif // MKXPZ_BIG_ENDIAN
+ }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++// Save states need to snapshot the game's Ruby heap, which is only possible in the wasm sandbox (retro_serialize_size() returns 0)
++extern "C" RETRO_API bool retro_serialize(void *data, size_t size) {
++    return false;
++}
++
++extern "C" RETRO_API bool retro_unserialize(const void *data, size_t size) {
++    return false;
++}
++#else
+ #ifndef MKXPZ_SANDBOX_SERIAL_CORE_H
+ #define MKXPZ_SANDBOX_SERIAL_CORE_H
+ #include "sandbox-serial-core.h"
+ #endif // MKXPZ_SANDBOX_SERIAL_CORE_H
++#endif // MKXPZ_RETRO_NATIVE
+diff --git a/src/core.h b/src/core.h
+index 1a7ab1c9..ca98b6c2 100644
+--- a/src/core.h
++++ b/src/core.h
+@@ -23,7 +23,11 @@
+ #define MKXPZ_CORE_H
+ 
+ #include <libretro.h>
++#ifdef MKXPZ_RETRO_NATIVE
++#include <boost/optional.hpp>
++#else
+ #include "sandbox.h"
++#endif // MKXPZ_RETRO_NATIVE
+ #include "audio.h"
+ #include "filesystem.h"
+ #include "input.h"
+@@ -31,7 +35,9 @@
+ extern retro_log_printf_t mkxp_retro_log_printf;
+ 
+ namespace mkxp_retro {
++#ifndef MKXPZ_RETRO_NATIVE
+     extern boost::optional<struct mkxp_sandbox::sandbox> sandbox;
++#endif // MKXPZ_RETRO_NATIVE
+     extern boost::optional<Audio> audio;
+     extern boost::optional<Input> input;
+     extern boost::optional<FileSystem> fs;
+diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
+index 98890baf..a943cbce 100644
+--- a/src/filesystem/filesystem.cpp
++++ b/src/filesystem/filesystem.cpp
+@@ -837,6 +837,13 @@ FileSystem::File::~File() {
+   }
+ }
+ 
++#ifdef MKXPZ_RETRO_NATIVE
++// The game's Ruby runs natively, so its working directory is a real directory; engine-side paths are always relative to the virtual /Game
++#  define MKXPZ_FS_DEFAULT_CWD "/Game"
++#else
++#  define MKXPZ_FS_DEFAULT_CWD (mkxp_retro::sandbox.has_value() ? (const char *)mkxp_retro::sandbox->getcwd() : "/Game")
++#endif // MKXPZ_RETRO_NATIVE
++
+ static std::string normalizePath(const char *path, bool absolute, const char *current_working_directory = nullptr) {
+   // Replace backslashes with forward slashes
+   std::string path_str(path);
+@@ -848,9 +855,9 @@ static std::string normalizePath(const char *path, bool absolute, const char *cu
+ 
+   // If path doesn't start with a forward slash, prepend the current working directory before normalizing
+   if (path_str.empty()) {
+-    path_str = current_working_directory != nullptr ? current_working_directory : mkxp_retro::sandbox.has_value() ? (const char *)mkxp_retro::sandbox->getcwd() : "/Game";
++    path_str = current_working_directory != nullptr ? current_working_directory : MKXPZ_FS_DEFAULT_CWD;
+   } else if (path_str.front() != '/') {
+-    path_str = std::string(current_working_directory != nullptr ? current_working_directory : mkxp_retro::sandbox.has_value() ? (const char *)mkxp_retro::sandbox->getcwd() : "/Game") + '/' + path_str;
++    path_str = std::string(current_working_directory != nullptr ? current_working_directory : MKXPZ_FS_DEFAULT_CWD) + '/' + path_str;
+   }
+ 
+   // Lexically normalize the path
+diff --git a/src/sharedstate.cpp b/src/sharedstate.cpp
+index 342cdc2c..30b665e8 100644
+--- a/src/sharedstate.cpp
++++ b/src/sharedstate.cpp
+@@ -303,6 +303,12 @@ GSATT(Graphics&, graphics)
+ GSATT(Input&, input)
+ GSATT(Audio&, audio)
+ #endif // MKXPZ_RETRO
++#ifdef MKXPZ_RETRO_NATIVE
++// Native Ruby bindings (binding/) call these; the libretro core keeps the objects in globals instead of in SharedState
++FileSystem &SharedState::fileSystem() const { return *mkxp_retro::fs; }
++Input &SharedState::input() const { return *mkxp_retro::input; }
++Audio &SharedState::audio() const { return *mkxp_retro::audio; }
++#endif // MKXPZ_RETRO_NATIVE
+ GSATT(GLState&, _glState)
+ GSATT(ShaderSet&, shaders)
+ GSATT(TexPool&, texPool)
+diff --git a/tools/native-preload-zip.py b/tools/native-preload-zip.py
+new file mode 100755
+index 00000000..82090737
+--- /dev/null
++++ b/tools/native-preload-zip.py
+@@ -0,0 +1,17 @@
++#!/usr/bin/env python3
++# FanDex native-Ruby libretro build: packs the Ruby preload scripts into preload.zip (flat, like
++# libretro/Makefile does for the wasm build) and turns the zip into a C++ source with tools/embedtool.
++# usage: native-preload-zip.py <embedtool> <output.cpp> <script.rb>...
++import os
++import subprocess
++import sys
++import tempfile
++import zipfile
++
++embedtool, output, *scripts = sys.argv[1:]
++with tempfile.TemporaryDirectory() as tmp:
++    zip_path = os.path.join(tmp, "preload.zip")
++    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
++        for script in scripts:
++            z.write(script, os.path.basename(script))
++    subprocess.check_call([embedtool, zip_path, output, "preload_zip"])
