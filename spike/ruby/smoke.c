@@ -6,6 +6,7 @@
 __attribute__((used)) __thread char fandex_tls_pad[64] __attribute__((aligned(64)));
 
 void Init_ext(void);
+void Init_enc(void);
 static const char *script =
   "$stdout.sync = true\n"
   "puts 1+1\n"
@@ -25,8 +26,9 @@ int main(int argc, char **argv) {
   ruby_sysinit(&argc, &argv);
   RUBY_INIT_STACK;
   ruby_init();
-  Init_ext(); /* register statically linked extensions (normally done by ruby_options) */
   ruby_init_loadpath();
+  Init_enc(); /* statically linked encodings + transcoders (normally done by ruby_options) */
+  Init_ext(); /* statically linked extensions, must come after the load path is set up */
   rb_enc_set_default_external(rb_enc_from_encoding(rb_utf8_encoding()));
   rb_eval_string_protect(script, &state);
   if (state) {
