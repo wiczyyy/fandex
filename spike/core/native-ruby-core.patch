@@ -1,5 +1,5 @@
 diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
-index a1973006..b4eeb3bd 100644
+index a1973006..23353ae5 100644
 --- a/binding/binding-mri.cpp
 +++ b/binding/binding-mri.cpp
 @@ -23,7 +23,9 @@
@@ -148,13 +148,13 @@ index a1973006..b4eeb3bd 100644
      return s;
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpGetTitle) {
 +    RB_UNUSED_PARAM;
 +
 +    rb_check_argc(argc, 0);
-+
+ 
 +    return mkxp_str_new_cstr("");
 +}
 +#else
@@ -188,11 +188,11 @@ index a1973006..b4eeb3bd 100644
      return mkxp_str_new_cstr(platform.c_str());
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsMacHost) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -203,11 +203,11 @@ index a1973006..b4eeb3bd 100644
      return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_MACOS);
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsUsingRosetta) {
 +    RB_UNUSED_PARAM;
- 
++
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -218,11 +218,11 @@ index a1973006..b4eeb3bd 100644
      return rb_bool_new(mkxp_sys::isRosetta());
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsLinuxHost) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(true);
 +}
@@ -233,11 +233,11 @@ index a1973006..b4eeb3bd 100644
      return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_LINUX);
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsWindowsHost) {
 +    RB_UNUSED_PARAM;
- 
++
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -248,11 +248,11 @@ index a1973006..b4eeb3bd 100644
      return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_WINDOWS);
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsUsingWine) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -262,11 +262,11 @@ index a1973006..b4eeb3bd 100644
      return rb_bool_new(mkxp_sys::isWine());
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsReallyMacHost) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -276,11 +276,11 @@ index a1973006..b4eeb3bd 100644
      return rb_bool_new(mkxp_sys::getRealHostType() == mkxp_sys::WineHostType::Mac);
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsReallyLinuxHost) {
 +    RB_UNUSED_PARAM;
- 
++
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -290,11 +290,11 @@ index a1973006..b4eeb3bd 100644
      return rb_bool_new(mkxp_sys::getRealHostType() == mkxp_sys::WineHostType::Linux);
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsReallyWindowsHost) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -354,11 +354,11 @@ index a1973006..b4eeb3bd 100644
      return mkxp_str_new_cstr(mkxp_sys::getSystemLanguage().c_str());
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpUserName) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    const char *str;
 +    if (!mkxp_retro::environment(RETRO_ENVIRONMENT_GET_USERNAME, &str) || str == nullptr) {
 +        str = "";
@@ -408,11 +408,11 @@ index a1973006..b4eeb3bd 100644
      return hash;
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpSettingsMenu) {
 +    RB_UNUSED_PARAM;
- 
++
 +    return Qnil;
 +}
 +#else
@@ -424,11 +424,11 @@ index a1973006..b4eeb3bd 100644
      return Qnil;
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpCpuCount) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    return INT2NUM(1); // Same as the sandbox binding
 +}
 +#else
@@ -598,7 +598,7 @@ index a1973006..b4eeb3bd 100644
      
      return Qnil;
  }
-@@ -1324,6 +1643,114 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
+@@ -1324,6 +1643,210 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
      showMsg(ms);
  }
  
@@ -695,8 +695,104 @@ index a1973006..b4eeb3bd 100644
 +    return true;
 +}
 +
++/* FanDex: native MRI's require/require_relative/load only see the real disk, but preload scripts live in the engine's virtual
++ * file system (PhysFS: /System/Scripts/Preload/..., Scripts packed in the core). System.__vfs_read(path) returns the bytes of a
++ * virtual file (or nil); the Ruby prelude below routes require/require_relative/load of /System/ and /Dist/ paths through it and
++ * leaves everything else (stdlib, static extensions, real files) to MRI. */
++static VALUE vfsRead(VALUE self, VALUE path) {
++    (void)self;
++    std::string data;
++    if (!RB_TYPE_P(path, T_STRING) || !mkxp_native::read_virtual_file(StringValueCStr(path), data))
++        return Qnil;
++    VALUE ret = rb_str_new(data.data(), data.size());
++    rb_enc_associate(ret, rb_utf8_encoding());
++    return ret;
++}
++
++static const char *vfsPrelude = R"RUBY(
++module MkxpVFS
++  PREFIXES = ["/System/", "/Dist/"].freeze
++  LOADED = {}
++  def self.virtual?(path)
++    path.is_a?(String) && PREFIXES.any? { |x| path.start_with?(x) }
++  end
++  def self.find(path)
++    [path, path + ".rb"].each do |c|
++      return [c, System.__vfs_read(c)] if (d = System.__vfs_read(c))
++    end
++    nil
++  end
++  def self.run(file, data)
++    eval(data, TOPLEVEL_BINDING, file, 1)
++  end
++  def self.require_virtual(path)
++    found = find(File.expand_path(path))
++    return nil unless found
++    file, data = found
++    return false if LOADED[file]
++    LOADED[file] = true
++    begin
++      run(file, data)
++    rescue Exception
++      LOADED.delete(file)
++      raise
++    end
++    true
++  end
++end
++
++module Kernel
++  alias_method :__vfs_orig_require, :require
++  alias_method :__vfs_orig_require_relative, :require_relative
++  alias_method :__vfs_orig_load, :load
++  private :__vfs_orig_require, :__vfs_orig_require_relative, :__vfs_orig_load
++
++  def require(name)
++    s = name.respond_to?(:to_path) ? name.to_path : name
++    if MkxpVFS.virtual?(s)
++      r = MkxpVFS.require_virtual(s)
++      return r unless r.nil?
++    end
++    __vfs_orig_require(name)
++  end
++
++  def require_relative(name)
++    loc = caller_locations(1, 1)&.first
++    base = loc && (loc.absolute_path || loc.path)
++    if MkxpVFS.virtual?(base)
++      r = MkxpVFS.require_virtual(File.expand_path(name.to_s, File.dirname(base)))
++      return r unless r.nil?
++      raise LoadError, "cannot load such file -- " + File.expand_path(name.to_s, File.dirname(base))
++    end
++    __vfs_orig_require_relative(name)
++  end
++
++  def load(name, wrap = false)
++    s = name.respond_to?(:to_path) ? name.to_path : name
++    if MkxpVFS.virtual?(s) && (found = MkxpVFS.find(s))
++      MkxpVFS.run(found[0], found[1])
++      return true
++    end
++    __vfs_orig_load(name, wrap)
++  end
++  private :require, :require_relative, :load
++end
++)RUBY";
++
 +void mkxp_mri_retro_main(bool *ok) {
 +    Config &conf = shState->rtData().config;
++    {
++        VALUE sys = rb_define_module("System");
++        rb_define_module_function(sys, "__vfs_read", RUBY_METHOD_FUNC(vfsRead), 1);
++        int state = 0;
++        evalString(rb_str_new_cstr(vfsPrelude), rb_str_new_cstr("mkxp-vfs-prelude"), &state);
++        if (state) {
++            VALUE e = rb_errinfo();
++            rb_set_errinfo(Qnil);
++            VALUE m = NIL_P(e) ? Qnil : rb_funcall(e, rb_intern("message"), 0);
++            Debug() << "FanDex: virtual require prelude failed:" << (NIL_P(m) ? "?" : StringValueCStr(m));
++        }
++    }
 +
 +    std::string &customScript = conf.customScript;
 +    if (!customScript.empty())
@@ -713,7 +809,7 @@ index a1973006..b4eeb3bd 100644
  static void mriBindingExecute() {
      Config &conf = shState->rtData().config;
      
-@@ -1467,6 +1894,8 @@ static void mriBindingExecute() {
+@@ -1467,6 +1990,8 @@ static void mriBindingExecute() {
      shState->rtData().rqTermAck.set();
  }
  
