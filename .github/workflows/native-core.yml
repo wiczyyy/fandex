@@ -159,6 +159,14 @@ jobs:
           "$LLVM/llvm-nm" -D --defined-only $S | grep -c " retro_" || true
           echo "ruby symbols defined in .so (static link check):"; "$LLVM/llvm-nm" $S 2>/dev/null | grep -c -E " [Tt] (rb_|ruby_)" || true
           "$LLVM/llvm-nm" -D --undefined-only $S | grep -E " (rb_|ruby_|Init_)" | head || true
+      - name: Symbolize crash addresses (spike/core/symbolize-pcs.txt, return addresses from device tombstones)
+        run: |
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"; [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
+          LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          while read pc; do
+            a=$(printf '0x%x' $((0x$pc - 4)))
+            echo "$pc $("$LLVM/llvm-addr2line" -f -C -e out/libmkxp-z_libretro_android.so $a | tr '\n' ' ' | cut -c1-200)"
+          done < spike/core/symbolize-pcs.txt
       - name: Undefined symbols vs the NDK libs the core will load against (API 24)
         run: |
           NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"; [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
