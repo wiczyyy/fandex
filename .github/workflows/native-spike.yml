@@ -103,11 +103,13 @@ jobs:
           B="$RUNNER_TEMP/build"
           mkdir -p "$RUNNER_TEMP/pkg/staticlibs"
           find "$B/ext" "$B/enc" -name '*.a' -exec cp {} "$RUNNER_TEMP/pkg/staticlibs/" \; || true
+          cp "$B/ext/extinit.o" "$B/enc/encinit.o" "$RUNNER_TEMP/pkg/staticlibs/"
+          INITO="$RUNNER_TEMP/pkg/staticlibs/extinit.o $RUNNER_TEMP/pkg/staticlibs/encinit.o"
           EXTA=$(find "$RUNNER_TEMP/pkg/staticlibs" -name '*.a' | tr '\n' ' ')
           echo "ext archives: $EXTA"
           # Link everything statically (bionic static) so qemu-user on a glibc host can run it
           $CCX -static -O2 -fno-emulated-tls -I"$INC" -I"$ARCHINC" "$GITHUB_WORKSPACE/spike/ruby/smoke.c" -o "$RUNNER_TEMP/smoke-static" \
-            -Wl,--start-group "$OUT/lib/libruby-static.a" $EXTA "$RUNNER_TEMP/deps/lib/libyaml.a" "$RUNNER_TEMP/deps/lib/libz.a" -Wl,--end-group -lm -ldl 2>&1 | tail -60
+            $INITO -Wl,--start-group "$OUT/lib/libruby-static.a" $EXTA "$RUNNER_TEMP/deps/lib/libyaml.a" "$RUNNER_TEMP/deps/lib/libz.a" -Wl,--end-group -lm -ldl 2>&1 | tail -60
           file "$RUNNER_TEMP/smoke-static" || true; "$TC/bin/llvm-readelf" -SlW "$RUNNER_TEMP/smoke-static" | grep -E "TLS|tbss|tdata" || true; "$TC/bin/llvm-nm" "$RUNNER_TEMP/smoke-static" | grep -i "tls_pad" || true
           cd "$RUNNER_TEMP"
           qemu-aarch64 ./smoke-static || echo "smoke run exit: $?"
