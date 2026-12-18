@@ -106,7 +106,7 @@ jobs:
           EXTA=$(find "$RUNNER_TEMP/pkg/staticlibs" -name '*.a' | tr '\n' ' ')
           echo "ext archives: $EXTA"
           # Link everything statically (bionic static) so qemu-user on a glibc host can run it
-          $CCX -static -O2 -I"$INC" -I"$ARCHINC" "$GITHUB_WORKSPACE/spike/ruby/smoke.c" -o "$RUNNER_TEMP/smoke-static" \
+          $CCX -static -O2 -fno-emulated-tls -I"$INC" -I"$ARCHINC" "$GITHUB_WORKSPACE/spike/ruby/smoke.c" -o "$RUNNER_TEMP/smoke-static" \
             -Wl,--start-group "$OUT/lib/libruby-static.a" $EXTA "$RUNNER_TEMP/deps/lib/libyaml.a" "$RUNNER_TEMP/deps/lib/libz.a" -Wl,--end-group -lm -ldl 2>&1 | tail -60
           file "$RUNNER_TEMP/smoke-static" || true; "$TC/bin/llvm-readelf" -SlW "$RUNNER_TEMP/smoke-static" | grep -E "TLS|tbss|tdata" || true; "$TC/bin/llvm-nm" "$RUNNER_TEMP/smoke-static" | grep -i "tls_pad" || true
           cd "$RUNNER_TEMP"
