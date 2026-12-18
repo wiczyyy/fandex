@@ -35,3 +35,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: picture trace
 - merged main: Insurgence getstate
 - merged main: file char guard
+- native syntax-transform patch (old-Ruby compatibility mode now applied natively; Pokémon Z starter fix)

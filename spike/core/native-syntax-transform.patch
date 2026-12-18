@@ -1,0 +1,33 @@
+diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
+index e035842..45a8ef9 100644
+--- a/binding/binding-mri.cpp
++++ b/binding/binding-mri.cpp
+@@ -276,6 +276,28 @@ static VALUE legacy_kernel_match(VALUE self, VALUE other) {
+ #endif // MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES
+ 
+ static void mriBindingInit() {
++#if defined(MKXPZ_RETRO_NATIVE) && defined(MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES)
++    {
++        /* The desktop build sets the syntax transform target in main.cpp; the libretro core has no such step, so the
++         * old-Ruby compatibility mode (mkxp.json "syntaxTransform") never turned on. Do what initSyntaxTransform does. */
++        extern unsigned int mkxp_syntax_transform_target_ruby_version_major, mkxp_syntax_transform_target_ruby_version_minor, mkxp_syntax_transform_target_ruby_version_teeny;
++        const Config &stc = shState->config();
++        int maj = -1, min = -1, tee = -1;
++        if (stc.syntaxTransform == 1) {
++            maj = std::max(0, stc.syntaxTransformCustomVersionMajor);
++            min = std::max(0, stc.syntaxTransformCustomVersionMinor);
++            tee = std::max(0, stc.syntaxTransformCustomVersionTeeny);
++        } else if (stc.syntaxTransform == 2) {
++            maj = 1;
++            min = stc.rgssVersion >= 3 ? 9 : 8;
++            tee = stc.rgssVersion >= 3 ? 2 : 1;
++        }
++        mkxp_syntax_transform_target_ruby_version_major = maj;
++        mkxp_syntax_transform_target_ruby_version_minor = min;
++        mkxp_syntax_transform_target_ruby_version_teeny = tee;
++        Debug() << "Syntax transform (native):" << stc.syntaxTransform << maj << min << tee;
++    }
++#endif
+ #ifdef MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES
+ #if RAPI_MAJOR > 1 || (RAPI_MAJOR == 1 && RAPI_MINOR > 8)
+     SYNTAX_TRANSFORM_DEFINE_METHOD(rb_cArray, "choice", legacy_array_choice, -1, 1, 8, -1);

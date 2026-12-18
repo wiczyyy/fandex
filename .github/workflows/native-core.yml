@@ -124,6 +124,7 @@ jobs:
           git apply ../engine-patches/android/mkxp-z-fandex-android-ruby-cflags.patch
           git apply ../engine-patches/android/mkxp-z-fandex-gc-env.patch
           git apply ../spike/core/native-ruby-core.patch
+          git apply ../spike/core/native-syntax-transform.patch
       - name: Build core
         run: |
           set -e
