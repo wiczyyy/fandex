@@ -3002,7 +3002,19 @@ module FanDex
           end
           t = Time.now
           begin
-            fandex_prof_load(*a, &b)
+            begin
+              fandex_prof_load(*a, &b)
+            rescue ::NoMethodError => e
+              # Still "undefined method call" with a piece of text where a
+              # function belongs (Insurgence 2.0 on the Thor): try again with
+              # only the data, and note what the game really passed.
+              raise unless a.size >= 2 && e.message.to_s.include?("`call'")
+              unless @fandex_marshal_retry_said
+                @fandex_marshal_retry_said = true
+                FanDex.log("Data reader: retried without its extra values (#{a[1..-1].map { |x| x.class }.join(', ')}) after #{e.message[0, 80]}")
+              end
+              fandex_prof_load(a[0], &b)
+            end
           ensure
             FanDex::Prof.add("saved data", Time.now - t)
           end
