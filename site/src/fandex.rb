@@ -3813,6 +3813,7 @@ if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
       r = fandex_fz_freeze(*a)
       @fandex_frozen = true
       @fandex_fz_count = 0
+      @fandex_fz_since = (::Process.clock_gettime(::Process::CLOCK_MONOTONIC) rescue nil)
       r
     end
     def transition(*a)
@@ -3824,10 +3825,17 @@ if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
       if @fandex_frozen
         @fandex_fz_count = (@fandex_fz_count || 0) + 1
         on_map = (defined?(::Scene_Map) && $scene.is_a?(::Scene_Map)) rescue false
-        if @fandex_fz_count > 30 && @fandex_fz_count < 1500 && !on_map
+        # On the map a short freeze is normal (changing maps), so wait until the
+        # screen has stood frozen for 3 whole seconds before stepping in: Decay on
+        # the website and Pokemon World Frontier sat on a frozen black map for good.
+        stuck_on_map = false
+        if on_map && @fandex_fz_since && @fandex_fz_count > 30
+          stuck_on_map = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - @fandex_fz_since) > 3.0) rescue false
+        end
+        if (@fandex_fz_count > 30 && @fandex_fz_count < 1500 && !on_map) || stuck_on_map
           unless @fandex_fz_noted
             @fandex_fz_noted = true
-            FanDex.log("Game kept updating a frozen screen; letting time run") rescue nil
+            FanDex.log("Game kept updating a frozen screen#{stuck_on_map ? " on the map" : ""}; letting time run") rescue nil
           end
           b = (brightness rescue 255)
           begin
