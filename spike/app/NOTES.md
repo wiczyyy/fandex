@@ -30,3 +30,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main (fandex.rb picture change); rebuild
 - merged main: HM7 flat fallback
 - merged main: ensure-retry fix
+- merged main: key trace
