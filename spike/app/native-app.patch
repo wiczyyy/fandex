@@ -31,6 +31,25 @@ index 9a504c7..210794d 100644
              android:screenOrientation="sensorLandscape"
              android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
              android:theme="@style/Theme.FanDex.Game" />
+diff --git a/android/app/src/main/java/app/fandex/CrashReport.kt b/android/app/src/main/java/app/fandex/CrashReport.kt
+index e5bc74f..f37333b 100644
+--- a/android/app/src/main/java/app/fandex/CrashReport.kt
++++ b/android/app/src/main/java/app/fandex/CrashReport.kt
+@@ -110,8 +110,12 @@ object CrashReport {
+         // unless the game had frozen first.
+         if (crash == null && stuck == null && Build.VERSION.SDK_INT >= 30) {
+             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+-            val r = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull()?.reason }.getOrNull()
+-            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || r == android.app.ApplicationExitInfo.REASON_EXIT_SELF) {
++            val ei = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull() }.getOrNull()
++            val r = ei?.reason
++            // Native-Ruby test build: the game process kills itself with SIGKILL (reason SIGNALED, status 9) when a game is closed.
++            // A real native crash is SIGABRT/SIGSEGV (reason CRASH_NATIVE), so this is not one.
++            val ownKill = r == android.app.ApplicationExitInfo.REASON_SIGNALED && ei?.status == 9
++            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || r == android.app.ApplicationExitInfo.REASON_EXIT_SELF || ownKill) {
+                 runningFile(ctx).delete()
+                 return
+             }
 diff --git a/android/app/src/main/java/app/fandex/GameActivity.kt b/android/app/src/main/java/app/fandex/GameActivity.kt
 index faf84c6..fd9e508 100644
 --- a/android/app/src/main/java/app/fandex/GameActivity.kt
