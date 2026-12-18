@@ -23,8 +23,8 @@ int main(int argc, char **argv) {
   rb_enc_set_default_external(rb_enc_from_encoding(rb_utf8_encoding()));
   rb_eval_string_protect(script, &state);
   if (state) {
-    VALUE err = rb_errinfo();
-    fprintf(stderr, "ruby error: %s\n", StringValueCStr(rb_obj_as_string(err)));
+    VALUE msg = rb_obj_as_string(rb_errinfo());
+    fprintf(stderr, "ruby error: %s\n", StringValueCStr(msg));
     return 1;
   }
   return ruby_cleanup(0);

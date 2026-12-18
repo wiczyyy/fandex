@@ -99,11 +99,14 @@ jobs:
           CCX="$TC/bin/aarch64-linux-android${ANDROID_API}-clang"
           INC="$OUT/include/ruby-3.3.0"
           ARCHINC="$(ls -d $INC/aarch64-linux-android*)"
-          EXTA=$(find "$OUT/lib/ruby" -name '*.a' | tr '\n' ' ')
+          B="$RUNNER_TEMP/build"
+          mkdir -p "$RUNNER_TEMP/pkg/staticlibs"
+          find "$B/ext" "$B/enc" -name '*.a' -exec cp {} "$RUNNER_TEMP/pkg/staticlibs/" \; || true
+          EXTA=$(find "$RUNNER_TEMP/pkg/staticlibs" -name '*.a' | tr '\n' ' ')
           echo "ext archives: $EXTA"
           # Link everything statically (bionic static) so qemu-user on a glibc host can run it
           $CCX -static -O2 -I"$INC" -I"$ARCHINC" "$GITHUB_WORKSPACE/spike/ruby/smoke.c" -o "$RUNNER_TEMP/smoke-static" \
-            "$OUT/lib/libruby-static.a" $EXTA "$RUNNER_TEMP/deps/lib/libyaml.a" "$RUNNER_TEMP/deps/lib/libz.a" -lm -ldl -lpthread -lcrypt 2>&1 | tail -40 || true
+            -Wl,--start-group "$OUT/lib/libruby-static.a" $EXTA "$RUNNER_TEMP/deps/lib/libyaml.a" "$RUNNER_TEMP/deps/lib/libz.a" -Wl,--end-group -lm -ldl -lpthread 2>&1 | tail -60
           file "$RUNNER_TEMP/smoke-static" || true
           cd "$RUNNER_TEMP"
           qemu-aarch64 ./smoke-static || echo "smoke run exit: $?"
