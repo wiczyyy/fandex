@@ -3144,6 +3144,38 @@ module FanDex
     log("H-Mode7 fallback skipped: #{e.class}")
   end
 
+  # Games that read the keyboard the Windows way (Pokemon Insurgence) go
+  # through the engine's Windows key emulation. The first times a Windows key
+  # reads as pressed, write which one and which engine keys were down, so a
+  # report shows a button that presses more than it should.
+  def self.hook_key_trace
+    return if @kt_hooked
+    return unless ::Object.private_method_defined?(:common_keystate) || ::Object.method_defined?(:common_keystate)
+    @kt_hooked = true
+    ::Object.class_eval do
+      alias_method :fandex_common_keystate, :common_keystate
+      def common_keystate(vkey)
+        r = fandex_common_keystate(vkey)
+        FanDex.note_vk(vkey, r) if r == 1
+        r
+      end
+      private :common_keystate, :fandex_common_keystate
+    end
+  rescue StandardError => e
+    log("Key trace skipped: #{e.class}")
+  end
+
+  def self.note_vk(vkey, r)
+    @vk_seen ||= {}
+    return if @vk_seen.size >= 40 || @vk_seen[vkey]
+    @vk_seen[vkey] = true
+    down = []
+    (::Input.raw_key_states rescue []).each_with_index { |v, i| down << i if v }
+    log(format("Windows key read as pressed: 0x%02X (engine keys down: %s)", vkey.to_i, down.first(12).join(",")))
+  rescue StandardError
+    nil
+  end
+
   # Classes the game defines later (after this file): time building and
   # clearing a map's scenery, so a pause when walking between maps names it.
   def self.hook_prof_late
@@ -3151,6 +3183,7 @@ module FanDex
     return unless defined?(::Spriteset_Map)
     @prof_late_done = true
     hook_hm7
+    hook_key_trace
     ::Spriteset_Map.class_eval do
       %w[initialize dispose].each do |m|
         next unless private_method_defined?(m) || method_defined?(m)
