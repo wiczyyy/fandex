@@ -3922,6 +3922,31 @@ if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
       r
     end
     def update(*a)
+      # A screen that gives no frames makes update return at once, so the game
+      # spins at thousands of updates a second (World Frontier's black screen
+      # after New Game, with the freeze not seen above). When that goes on for 3
+      # seconds, end the engine's freeze with the engine's own transition (it does
+      # nothing if the screen is not frozen) so the picture and the clock move.
+      begin
+        now = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
+        @fandex_rate_t ||= now
+        @fandex_rate_n = (@fandex_rate_n || 0) + 1
+        if now - @fandex_rate_t >= 1.0
+          @fandex_spin = @fandex_rate_n > 500 ? (@fandex_spin || 0) + 1 : 0
+          rate = @fandex_rate_n
+          @fandex_rate_t = now
+          @fandex_rate_n = 0
+          if @fandex_spin >= 3 && (@fandex_unfrozen || 0) < 6
+            @fandex_unfrozen = (@fandex_unfrozen || 0) + 1
+            @fandex_spin = 0
+            FanDex.log("Screen gave no frames for 3 s (#{rate} updates a second); ending the freeze")
+            @fandex_frozen = false
+            fandex_fz_transition(0)
+          end
+        end
+      rescue StandardError
+        nil
+      end
       if @fandex_frozen
         @fandex_fz_count = (@fandex_fz_count || 0) + 1
         on_map = (defined?(::Scene_Map) && $scene.is_a?(::Scene_Map)) rescue false
