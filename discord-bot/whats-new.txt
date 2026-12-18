@@ -1,3 +1,8 @@
+# 0.1.323
+- Games with many events on the map (Unbreakable Ties) run a little lighter. The Thor still shows lag there, which is being looked into.
+- Pokémon World Frontier: fixed the crash on the character select screen (FanDex's dialogue log called itself over and over). Together with the earlier fixes, a new game should now get past the intro.
+- Still being worked on: widescreen being off-centre in Pokémon Z, slow loading of Anil and World Frontier on the Thor, and characters disappearing in a cutscene in Unbreakable Ties.
+
 # 0.1.322
 - Pokémon World Frontier: fixed the crash on the character select screen (FanDex's dialogue log called itself over and over). Together with the earlier fixes, a new game should now get past the intro.
 - Still being worked on: widescreen being off-centre in Pokémon Z, and slow loading of Anil and World Frontier on the Thor.

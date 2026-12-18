@@ -2918,6 +2918,8 @@ module FanDex
 
     def self.far?(ev)
       return false unless $game_player && ev.is_a?(::Game_Event)
+      # The cheap distance test first: most events are near, so they stop here.
+      return false unless (ev.x - $game_player.x).abs > RANGE_X || (ev.y - $game_player.y).abs > RANGE_Y
       return false if ev.instance_variable_get(:@trigger).to_i >= 3
       return false if ev.instance_variable_get(:@move_route_forcing)
       return false if ev.instance_variable_get(:@starting)
