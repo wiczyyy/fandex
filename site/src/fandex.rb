@@ -3096,13 +3096,103 @@ module FanDex
   end
 end
 
+# The engine's own JSON reader accepts what games write in their settings
+# files (// comments, a comma before the closing brace); Ruby's strict reader
+# does not. Used only when the strict one fails.
+module FanDex
+  # Pass 1 drops comments, pass 2 drops a comma that sits right before } or ].
+  # Both skip anything inside quotes. Plain loops: games redefine String helpers.
+  def self.json_relaxed(s)
+    json_drop_commas(json_drop_comments(s.to_s))
+  end
+
+  def self.json_drop_comments(src)
+    out = +""
+    i = 0
+    n = src.length
+    in_str = false
+    while i < n
+      c = src[i]
+      if in_str
+        out << c
+        if c == "\\" && i + 1 < n
+          out << src[i + 1]
+          i += 1
+        elsif c == "\""
+          in_str = false
+        end
+        i += 1
+      elsif c == "\""
+        in_str = true
+        out << c
+        i += 1
+      elsif c == "/" && src[i + 1] == "/"
+        i += 1 while i < n && src[i] != "\n"
+      elsif c == "/" && src[i + 1] == "*"
+        i += 2
+        i += 1 while i < n && !(src[i] == "*" && src[i + 1] == "/")
+        i += 2
+      else
+        out << c
+        i += 1
+      end
+    end
+    out
+  end
+
+  def self.json_drop_commas(src)
+    out = +""
+    i = 0
+    n = src.length
+    in_str = false
+    while i < n
+      c = src[i]
+      if in_str
+        out << c
+        if c == "\\" && i + 1 < n
+          out << src[i + 1]
+          i += 1
+        elsif c == "\""
+          in_str = false
+        end
+        i += 1
+      elsif c == "\""
+        in_str = true
+        out << c
+        i += 1
+      elsif c == ","
+        j = i + 1
+        j += 1 while j < n && (src[j] == " " || src[j] == "\t" || src[j] == "\r" || src[j] == "\n")
+        out << c unless j < n && (src[j] == "}" || src[j] == "]")
+        i += 1
+      else
+        out << c
+        i += 1
+      end
+    end
+    out
+  end
+end
+
 module HTTPLite; end
 unless ::HTTPLite.const_defined?(:JSON, false)
   module HTTPLite
     module JSON
+      # Games write "rescue HTTPLite::JSON::ParserError" around reading JSON.
+      class ParserError < ::StandardError; end
+
       def self.parse(s, *_a)
         j = FanDex.json_module
-        j ? j.parse(s) : FanDex::MiniJSON.parse(s)
+        begin
+          j ? j.parse(s) : FanDex::MiniJSON.parse(s)
+        rescue ::StandardError
+          begin
+            t = FanDex.json_relaxed(s)
+            j ? j.parse(t) : FanDex::MiniJSON.parse(t)
+          rescue ::StandardError => e
+            raise ParserError, "Failed to parse JSON: #{e.message}"[0, 300]
+          end
+        end
       end
 
       def self.stringify(o, *_a)
