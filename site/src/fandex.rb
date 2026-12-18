@@ -1635,6 +1635,10 @@ module FanDex
       def want_pc
         @pc_wanted = true
         FanDex.log("Gameplay: PC asked for")
+        # Only now put FanDex's step into Scene_Map#update: some games add their
+        # own step to it too (Unbreakable Ties' link script), and two of them
+        # calling each other ran the game out of stack.
+        hook_pc
       end
 
       def pc_wanted?
@@ -1655,7 +1659,6 @@ module FanDex
         hook_encounters
         hook_check_move
         hook_run
-        hook_pc
         FanDex.hook_same_text
       rescue StandardError
         nil
@@ -1816,8 +1819,15 @@ module FanDex
         ::Scene_Map.class_eval do
           alias_method :fandex_gp_update, :update
           def update(*a, &b)
+            # Called again from inside itself: another script wrapped update too.
+            return nil if @fandex_gp_busy
             FanDex::Gameplay.open_pc if FanDex::Gameplay.pc_wanted?
-            fandex_gp_update(*a, &b)
+            @fandex_gp_busy = true
+            begin
+              fandex_gp_update(*a, &b)
+            ensure
+              @fandex_gp_busy = false
+            end
           end
         end
         @done[:pc] = true
