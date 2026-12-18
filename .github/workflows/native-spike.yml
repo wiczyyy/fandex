@@ -82,7 +82,7 @@ jobs:
             AR="$TC/bin/llvm-ar" RANLIB="$TC/bin/llvm-ranlib" NM="$TC/bin/llvm-nm" \
             STRIP="$TC/bin/llvm-strip" OBJCOPY="$TC/bin/llvm-objcopy" \
             CFLAGS="-O3 -fPIC" LDFLAGS="-L$RUNNER_TEMP/deps/lib" \
-            ac_cv_func_getpwent=no ac_cv_func_getgrent=no
+            ac_cv_func_getpwent=no ac_cv_func_getgrent=no ac_cv_header_langinfo_h=no ac_cv_func_nl_langinfo=no
 
       - name: Build + install Ruby
         run: |
