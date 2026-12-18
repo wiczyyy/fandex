@@ -1226,6 +1226,19 @@ class << TOPLEVEL_BINDING.receiver
   end
 end
 
+# RPG Maker XP games (RGSS1) have the engine run their scripts with eval called
+# on nil, not on the main object, so the wrapper above never sees them in the
+# native build. Send those through the same wrapper, with the top-level binding
+# the engine's own call ends up using.
+class NilClass
+  def eval(src, bnd = nil, file = nil, line = nil)
+    args = [src, bnd || TOPLEVEL_BINDING]
+    args << file if file
+    args << line if file && line
+    TOPLEVEL_BINDING.receiver.__send__(:eval, *args)
+  end
+end
+
 # Essentials 21.1 (Pokemon Anil's options screen) writes "rescue
 # HTTPLite::JSON::ParserError" around reading its settings file, but the engine
 # never made that name: when anything fails there, the rescue itself stops the
