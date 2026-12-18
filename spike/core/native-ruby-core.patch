@@ -1135,10 +1135,10 @@ index d7857fd3..22d1b6a8 100644
  #else
      playMovieInternal(&args);
 diff --git a/binding/input-binding.cpp b/binding/input-binding.cpp
-index 2c9742cc..35c9b9e9 100644
+index 2c9742cc..2bab0eb5 100644
 --- a/binding/input-binding.cpp
 +++ b/binding/input-binding.cpp
-@@ -19,15 +19,28 @@
+@@ -19,15 +19,29 @@
   ** along with mkxp.  If not, see <http://www.gnu.org/licenses/>.
   */
  
@@ -1146,6 +1146,7 @@ index 2c9742cc..35c9b9e9 100644
  #include <SDL_joystick.h>
 +#endif
  #include <string>
++#include <strings.h>
  
  
 +#ifndef MKXPZ_RETRO_NATIVE
@@ -1167,7 +1168,7 @@ index 2c9742cc..35c9b9e9 100644
  #include "sharedstate.h"
  #include "src/util/util.h"
  
-@@ -74,8 +87,13 @@ static int getButtonArg(VALUE *argv) {
+@@ -74,8 +88,13 @@ static int getButtonArg(VALUE *argv) {
  static int getScancodeArg(VALUE *argv) {
      const char *scancode = rb_id2name(SYM2ID(*argv));
      int code{};
@@ -1181,12 +1182,40 @@ index 2c9742cc..35c9b9e9 100644
      } catch (...) {
          throw Exception(Exception::RuntimeError, "%s is not a valid name of an SDL scancode.", scancode);
      }
-@@ -86,8 +104,13 @@ static int getScancodeArg(VALUE *argv) {
+@@ -86,8 +105,41 @@ static int getScancodeArg(VALUE *argv) {
  static int getControllerButtonArg(VALUE *argv) {
      const char *button = rb_id2name(SYM2ID(*argv));
      int btn{};
 +#ifdef MKXPZ_RETRO_NATIVE
-+    throw Exception(Exception::RuntimeError, "%s: SDL controller button names are not supported in libretro builds.", button);
++    {
++        static const struct { const char *name; int value; } names[] = {
++        {"a", SDL_CONTROLLER_BUTTON_A},
++        {"b", SDL_CONTROLLER_BUTTON_B},
++        {"x", SDL_CONTROLLER_BUTTON_X},
++        {"y", SDL_CONTROLLER_BUTTON_Y},
++        {"back", SDL_CONTROLLER_BUTTON_BACK},
++        {"guide", SDL_CONTROLLER_BUTTON_GUIDE},
++        {"start", SDL_CONTROLLER_BUTTON_START},
++        {"leftstick", SDL_CONTROLLER_BUTTON_LEFTSTICK},
++        {"rightstick", SDL_CONTROLLER_BUTTON_RIGHTSTICK},
++        {"leftshoulder", SDL_CONTROLLER_BUTTON_LEFTSHOULDER},
++        {"rightshoulder", SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},
++        {"dpad_up", SDL_CONTROLLER_BUTTON_DPAD_UP},
++        {"dpad_down", SDL_CONTROLLER_BUTTON_DPAD_DOWN},
++        {"dpad_left", SDL_CONTROLLER_BUTTON_DPAD_LEFT},
++        {"dpad_right", SDL_CONTROLLER_BUTTON_DPAD_RIGHT},
++        {"misc1", SDL_CONTROLLER_BUTTON_MISC1},
++        {"paddle1", SDL_CONTROLLER_BUTTON_PADDLE1},
++        {"paddle2", SDL_CONTROLLER_BUTTON_PADDLE2},
++        {"paddle3", SDL_CONTROLLER_BUTTON_PADDLE3},
++        {"paddle4", SDL_CONTROLLER_BUTTON_PADDLE4},
++        {"touchpad", SDL_CONTROLLER_BUTTON_TOUCHPAD},
++        };
++        for (const auto &n : names)
++            if (strcasecmp(n.name, button) == 0)
++                return n.value;
++        throw Exception(Exception::RuntimeError, "%s is not a valid name of an SDL Controller button.", button);
++    }
 +#endif
      try {
 +#ifndef MKXPZ_RETRO_NATIVE
@@ -1195,7 +1224,115 @@ index 2c9742cc..35c9b9e9 100644
      } catch (...) {
          throw Exception(Exception::RuntimeError, "%s is not a valid name of an SDL Controller button.", button);
      }
-@@ -343,7 +366,9 @@ RB_METHOD(inputControllerPowerLevel) {
+@@ -179,12 +231,17 @@ RB_METHOD_GUARD(inputPressEx) {
+     VALUE button;
+     rb_scan_args(argc, argv, "1", &button);
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    /* Same as binding-sandbox: integers are scancodes (never Windows virtual keys), symbols are button names */
++    return rb_bool_new(shState->input().isPressedEx(getButtonArg(&button), false));
++#else
+     if (SYMBOL_P(button)) {
+         int num = getScancodeArg(&button);
+         return rb_bool_new(shState->input().isPressedEx(num, 0));
+     }
+     
+     return rb_bool_new(shState->input().isPressedEx(NUM2INT(button), 1));
++#endif
+ }
+ RB_METHOD_GUARD_END
+ 
+@@ -194,12 +251,17 @@ RB_METHOD_GUARD(inputTriggerEx) {
+     VALUE button;
+     rb_scan_args(argc, argv, "1", &button);
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    /* Same as binding-sandbox: integers are scancodes (never Windows virtual keys), symbols are button names */
++    return rb_bool_new(shState->input().isTriggeredEx(getButtonArg(&button), false));
++#else
+     if (SYMBOL_P(button)) {
+         int num = getScancodeArg(&button);
+         return rb_bool_new(shState->input().isTriggeredEx(num, 0));
+     }
+     
+     return rb_bool_new(shState->input().isTriggeredEx(NUM2INT(button), 1));
++#endif
+ }
+ RB_METHOD_GUARD_END
+ 
+@@ -209,12 +271,17 @@ RB_METHOD_GUARD(inputRepeatEx) {
+     VALUE button;
+     rb_scan_args(argc, argv, "1", &button);
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    /* Same as binding-sandbox: integers are scancodes (never Windows virtual keys), symbols are button names */
++    return rb_bool_new(shState->input().isRepeatedEx(getButtonArg(&button), false));
++#else
+     if (SYMBOL_P(button)) {
+         int num = getScancodeArg(&button);
+         return rb_bool_new(shState->input().isRepeatedEx(num, 0));
+     }
+     
+     return rb_bool_new(shState->input().isRepeatedEx(NUM2INT(button), 1));
++#endif
+ }
+ RB_METHOD_GUARD_END
+ 
+@@ -224,12 +291,17 @@ RB_METHOD_GUARD(inputReleaseEx) {
+     VALUE button;
+     rb_scan_args(argc, argv, "1", &button);
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    /* Same as binding-sandbox: integers are scancodes (never Windows virtual keys), symbols are button names */
++    return rb_bool_new(shState->input().isReleasedEx(getButtonArg(&button), false));
++#else
+     if (SYMBOL_P(button)) {
+         int num = getScancodeArg(&button);
+         return rb_bool_new(shState->input().isReleasedEx(num, 0));
+     }
+     
+     return rb_bool_new(shState->input().isReleasedEx(NUM2INT(button), 1));
++#endif
+ }
+ RB_METHOD_GUARD_END
+ 
+@@ -239,12 +311,17 @@ RB_METHOD_GUARD(inputCountEx) {
+     VALUE button;
+     rb_scan_args(argc, argv, "1", &button);
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    /* Same as binding-sandbox: integers are scancodes (never Windows virtual keys), symbols are button names */
++    return UINT2NUM(shState->input().repeatcount(getButtonArg(&button), false));
++#else
+     if (SYMBOL_P(button)) {
+         int num = getScancodeArg(&button);
+         return UINT2NUM(shState->input().repeatcount(num, 0));
+     }
+     
+     return UINT2NUM(shState->input().repeatcount(NUM2INT(button), 1));
++#endif
+ }
+ RB_METHOD_GUARD_END
+ 
+@@ -254,12 +331,17 @@ RB_METHOD_GUARD(inputRepeatTimeEx) {
+     VALUE button;
+     rb_scan_args(argc, argv, "1", &button);
+     
++#ifdef MKXPZ_RETRO_NATIVE
++    /* Same as binding-sandbox: integers are scancodes (never Windows virtual keys), symbols are button names */
++    return rb_float_new(shState->input().repeatTimeEx(getButtonArg(&button), false));
++#else
+     if (SYMBOL_P(button)) {
+         int num = getScancodeArg(&button);
+         return rb_float_new(shState->input().repeatTimeEx(num, 0));
+     }
+     
+     return rb_float_new(shState->input().repeatTimeEx(NUM2INT(button), 1));
++#endif
+ }
+ RB_METHOD_GUARD_END
+ 
+@@ -343,7 +425,9 @@ RB_METHOD(inputControllerPowerLevel) {
          ret = M_SYMBOL("UNKNOWN");
      
      switch (shState->input().getControllerPowerLevel()) {
@@ -1205,7 +1342,7 @@ index 2c9742cc..35c9b9e9 100644
              POWERCASE(ret, WIRED);
              POWERCASE(ret, FULL);
              POWERCASE(ret, MEDIUM);
-@@ -362,7 +387,7 @@ RB_METHOD(inputControllerPowerLevel) {
+@@ -362,7 +446,7 @@ RB_METHOD(inputControllerPowerLevel) {
  RB_METHOD(inputControllerGet##n##Axis) {\
  RB_UNUSED_PARAM;\
  VALUE ret = rb_ary_new(); \
@@ -1214,7 +1351,7 @@ index 2c9742cc..35c9b9e9 100644
  rb_ary_push(ret, rb_float_new(0)); rb_ary_push(ret, rb_float_new(0)); \
  }\
  rb_ary_push(ret, rb_float_new(shState->input().getControllerAxisValue(SDL_CONTROLLER_AXIS_##ax1) / 32767.0)); \
-@@ -510,10 +535,10 @@ RB_METHOD(inputSetMode) {
+@@ -510,10 +594,10 @@ RB_METHOD(inputSetMode) {
  
  RB_METHOD(inputGets) {
      RB_UNUSED_PARAM;
