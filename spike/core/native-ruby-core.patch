@@ -1,5 +1,5 @@
 diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
-index a1973006..b2ced116 100644
+index a1973006..fd472a55 100644
 --- a/binding/binding-mri.cpp
 +++ b/binding/binding-mri.cpp
 @@ -23,7 +23,9 @@
@@ -12,7 +12,16 @@ index a1973006..b2ced116 100644
  
  #include "util/util.h"
  #include "util/sdl-util.h"
-@@ -59,10 +61,16 @@ extern "C" {
+@@ -50,6 +52,8 @@ extern "C" {
+ #include <ruby/encoding.h>
+ #endif
+ }
++#undef snprintf
++#undef vsnprintf
+ 
+ #ifdef __WIN32__
+ #include "binding-mri-win32.h"
+@@ -59,10 +63,16 @@ extern "C" {
  #include <string>
  #include <zlib.h>
  
@@ -29,7 +38,7 @@ index a1973006..b2ced116 100644
  
  #ifndef MKXPZ_BUILD_XCODE
  #  include "git-hash.h"
-@@ -74,7 +82,11 @@ extern const char module_rpg3[];
+@@ -74,7 +84,11 @@ extern const char module_rpg3[];
  
  static VALUE topSelf;
  
@@ -41,7 +50,7 @@ index a1973006..b2ced116 100644
  static void mriBindingTerminate();
  static void mriBindingReset();
  
-@@ -109,7 +121,12 @@ void MiniFFIBindingInit();
+@@ -109,7 +123,12 @@ void MiniFFIBindingInit();
  void CUSLBindingInit();
  #endif
  
@@ -54,7 +63,7 @@ index a1973006..b2ced116 100644
  
  RB_METHOD(mkxpDelta);
  RB_METHOD(mriPrint);
-@@ -311,7 +328,17 @@ static void mriBindingInit() {
+@@ -311,7 +330,17 @@ static void mriBindingInit() {
      CUSLBindingInit();
  #endif
      
@@ -72,7 +81,7 @@ index a1973006..b2ced116 100644
      
      if (rgssVer >= 3) {
          _rb_define_module_function(rb_mKernel, "rgss_main", mriRgssMain);
-@@ -426,7 +453,12 @@ static void mriBindingInit() {
+@@ -426,7 +455,12 @@ static void mriBindingInit() {
  }
  
  static void showMsg(const std::string &msg) {
@@ -85,7 +94,7 @@ index a1973006..b2ced116 100644
  }
  
  static void printP(int argc, VALUE *argv, const char *convMethod,
-@@ -475,6 +507,16 @@ RB_METHOD(mkxpDelta) {
+@@ -475,6 +509,16 @@ RB_METHOD(mkxpDelta) {
      return rb_float_new(shState->runTime());
  }
  
@@ -102,7 +111,7 @@ index a1973006..b2ced116 100644
  RB_METHOD(mkxpDataDirectory) {
      RB_UNUSED_PARAM;
      
-@@ -486,7 +528,19 @@ RB_METHOD(mkxpDataDirectory) {
+@@ -486,7 +530,19 @@ RB_METHOD(mkxpDataDirectory) {
      
      return ret;
  }
@@ -122,7 +131,7 @@ index a1973006..b2ced116 100644
  RB_METHOD(mkxpSetTitle) {
      RB_UNUSED_PARAM;
      
-@@ -497,7 +551,17 @@ RB_METHOD(mkxpSetTitle) {
+@@ -497,7 +553,17 @@ RB_METHOD(mkxpSetTitle) {
      shState->eThread().requestWindowRename(RSTRING_PTR(s));
      return s;
  }
@@ -140,7 +149,7 @@ index a1973006..b2ced116 100644
  RB_METHOD(mkxpGetTitle) {
      RB_UNUSED_PARAM;
      
-@@ -505,6 +569,7 @@ RB_METHOD(mkxpGetTitle) {
+@@ -505,6 +571,7 @@ RB_METHOD(mkxpGetTitle) {
      
      return mkxp_str_new_cstr(SDL_GetWindowTitle(shState->sdlWindow()));
  }
@@ -148,7 +157,7 @@ index a1973006..b2ced116 100644
  
  RB_METHOD(mkxpDesensitize) {
      RB_UNUSED_PARAM;
-@@ -527,6 +592,13 @@ RB_METHOD(mkxpPuts) {
+@@ -527,6 +594,13 @@ RB_METHOD(mkxpPuts) {
      return Qnil;
  }
  
@@ -162,7 +171,7 @@ index a1973006..b2ced116 100644
  RB_METHOD(mkxpPlatform) {
      RB_UNUSED_PARAM;
      
-@@ -556,62 +628,186 @@ RB_METHOD(mkxpPlatform) {
+@@ -556,62 +630,186 @@ RB_METHOD(mkxpPlatform) {
      
      return mkxp_str_new_cstr(platform.c_str());
  }
@@ -349,7 +358,7 @@ index a1973006..b2ced116 100644
  RB_METHOD(mkxpUserName) {
      RB_UNUSED_PARAM;
      
-@@ -624,6 +820,7 @@ RB_METHOD(mkxpUserName) {
+@@ -624,6 +822,7 @@ RB_METHOD(mkxpUserName) {
      return mkxp_str_new_cstr(mkxp_sys::getUserName().c_str());
  #endif
  }
@@ -357,7 +366,7 @@ index a1973006..b2ced116 100644
  
  RB_METHOD(mkxpGameTitle) {
      RB_UNUSED_PARAM;
-@@ -631,6 +828,24 @@ RB_METHOD(mkxpGameTitle) {
+@@ -631,6 +830,24 @@ RB_METHOD(mkxpGameTitle) {
      return mkxp_str_new_cstr(shState->config().game.title.c_str());
  }
  
@@ -382,7 +391,7 @@ index a1973006..b2ced116 100644
  RB_METHOD(mkxpPowerState) {
      RB_UNUSED_PARAM;
      
-@@ -650,7 +865,15 @@ RB_METHOD(mkxpPowerState) {
+@@ -650,7 +867,15 @@ RB_METHOD(mkxpPowerState) {
      
      return hash;
  }
@@ -398,7 +407,7 @@ index a1973006..b2ced116 100644
  RB_METHOD(mkxpSettingsMenu) {
      RB_UNUSED_PARAM;
      
-@@ -658,18 +881,35 @@ RB_METHOD(mkxpSettingsMenu) {
+@@ -658,18 +883,35 @@ RB_METHOD(mkxpSettingsMenu) {
      
      return Qnil;
  }
@@ -434,7 +443,7 @@ index a1973006..b2ced116 100644
  
  RB_METHOD_GUARD(mkxpReloadPathCache) {
      RB_UNUSED_PARAM;
-@@ -679,6 +919,16 @@ RB_METHOD_GUARD(mkxpReloadPathCache) {
+@@ -679,6 +921,16 @@ RB_METHOD_GUARD(mkxpReloadPathCache) {
  }
  RB_METHOD_GUARD_END
  
@@ -451,7 +460,7 @@ index a1973006..b2ced116 100644
  RB_METHOD_GUARD(mkxpAddPath) {
      RB_UNUSED_PARAM;
      
-@@ -698,7 +948,18 @@ RB_METHOD_GUARD(mkxpAddPath) {
+@@ -698,7 +950,18 @@ RB_METHOD_GUARD(mkxpAddPath) {
      return path;
  }
  RB_METHOD_GUARD_END
@@ -470,7 +479,7 @@ index a1973006..b2ced116 100644
  RB_METHOD_GUARD(mkxpRemovePath) {
      RB_UNUSED_PARAM;
      
-@@ -715,6 +976,7 @@ RB_METHOD_GUARD(mkxpRemovePath) {
+@@ -715,6 +978,7 @@ RB_METHOD_GUARD(mkxpRemovePath) {
      return path;
  }
  RB_METHOD_GUARD_END
@@ -478,7 +487,7 @@ index a1973006..b2ced116 100644
  
  RB_METHOD(mkxpFileExists) {
      RB_UNUSED_PARAM;
-@@ -783,6 +1045,16 @@ RB_METHOD_GUARD_END
+@@ -783,6 +1047,16 @@ RB_METHOD_GUARD_END
  #define OPENARGS ""
  #endif
  
@@ -495,7 +504,7 @@ index a1973006..b2ced116 100644
  RB_METHOD_GUARD(mkxpLaunch) {
      RB_UNUSED_PARAM;
      
-@@ -822,6 +1094,7 @@ RB_METHOD_GUARD(mkxpLaunch) {
+@@ -822,6 +1096,7 @@ RB_METHOD_GUARD(mkxpLaunch) {
      return RUBY_Qnil;
  }
  RB_METHOD_GUARD_END
@@ -503,7 +512,7 @@ index a1973006..b2ced116 100644
  
  RB_METHOD_GUARD(mkxpParseCSV) {
      RB_UNUSED_PARAM;
-@@ -947,6 +1220,25 @@ static VALUE rgssMainRescue(VALUE arg, VALUE exc) {
+@@ -947,6 +1222,25 @@ static VALUE rgssMainRescue(VALUE arg, VALUE exc) {
      return Qnil;
  }
  
@@ -529,7 +538,7 @@ index a1973006..b2ced116 100644
  static bool processReset(bool rubyExc) {
  	const char *str = "Audio.__reset__; Graphics.__reset__;";
  	
-@@ -960,6 +1252,7 @@ static bool processReset(bool rubyExc) {
+@@ -960,6 +1254,7 @@ static bool processReset(bool rubyExc) {
  	
  	return 0;
  }
@@ -537,7 +546,7 @@ index a1973006..b2ced116 100644
  
  struct evalArg {
      VALUE string;
-@@ -979,10 +1272,18 @@ static VALUE evalString(VALUE string, VALUE filename, int *state) {
+@@ -979,10 +1274,18 @@ static VALUE evalString(VALUE string, VALUE filename, int *state) {
  static void runCustomScript(const std::string &filename) {
      std::string scriptData;
      
@@ -556,7 +565,7 @@ index a1973006..b2ced116 100644
      
      evalString(mkxp_str_new(scriptData.c_str(), scriptData.size()),
                 mkxp_str_new(filename.c_str(), filename.size()), NULL);
-@@ -1028,8 +1329,20 @@ RB_METHOD_GUARD_END
+@@ -1028,8 +1331,20 @@ RB_METHOD_GUARD_END
  RB_METHOD_GUARD(mriRgssStop) {
      RB_UNUSED_PARAM;
      
@@ -577,7 +586,7 @@ index a1973006..b2ced116 100644
      
      return Qnil;
  }
-@@ -1324,6 +1637,119 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
+@@ -1324,6 +1639,119 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
      showMsg(ms);
  }
  
@@ -697,7 +706,7 @@ index a1973006..b2ced116 100644
  static void mriBindingExecute() {
      Config &conf = shState->rtData().config;
      
-@@ -1467,6 +1893,8 @@ static void mriBindingExecute() {
+@@ -1467,6 +1895,8 @@ static void mriBindingExecute() {
      shState->rtData().rqTermAck.set();
  }
  
@@ -706,6 +715,19 @@ index a1973006..b2ced116 100644
  static void mriBindingTerminate() { throw Exception(Exception::SystemExit, " "); }
  
  static void mriBindingReset() { throw Exception(Exception::Reset, " "); }
+diff --git a/binding/binding-util.h b/binding/binding-util.h
+index 09025309..5e05def8 100644
+--- a/binding/binding-util.h
++++ b/binding/binding-util.h
+@@ -23,6 +23,8 @@
+ #define BINDING_UTIL_H
+ 
+ #include <ruby.h>
++#undef snprintf
++#undef vsnprintf /* FanDex: ruby/subst.h maps these to ruby_snprintf, which breaks boost's std::snprintf */
+ #ifndef MKXPZ_LEGACY_RUBY
+ #include <ruby/version.h>
+ #else
 diff --git a/binding/filesystem-binding.cpp b/binding/filesystem-binding.cpp
 index 8261fec8..7619840b 100644
 --- a/binding/filesystem-binding.cpp
@@ -965,7 +987,7 @@ index d7857fd3..22d1b6a8 100644
  #else
      playMovieInternal(&args);
 diff --git a/binding/input-binding.cpp b/binding/input-binding.cpp
-index 2c9742cc..5b9c5682 100644
+index 2c9742cc..35c9b9e9 100644
 --- a/binding/input-binding.cpp
 +++ b/binding/input-binding.cpp
 @@ -19,15 +19,28 @@
@@ -997,7 +1019,45 @@ index 2c9742cc..5b9c5682 100644
  #include "sharedstate.h"
  #include "src/util/util.h"
  
-@@ -362,7 +375,7 @@ RB_METHOD(inputControllerPowerLevel) {
+@@ -74,8 +87,13 @@ static int getButtonArg(VALUE *argv) {
+ static int getScancodeArg(VALUE *argv) {
+     const char *scancode = rb_id2name(SYM2ID(*argv));
+     int code{};
++#ifdef MKXPZ_RETRO_NATIVE
++    throw Exception(Exception::RuntimeError, "%s: SDL scancode names are not supported in libretro builds.", scancode);
++#endif
+     try {
++#ifndef MKXPZ_RETRO_NATIVE
+         code = strToScancode[scancode];
++#endif
+     } catch (...) {
+         throw Exception(Exception::RuntimeError, "%s is not a valid name of an SDL scancode.", scancode);
+     }
+@@ -86,8 +104,13 @@ static int getScancodeArg(VALUE *argv) {
+ static int getControllerButtonArg(VALUE *argv) {
+     const char *button = rb_id2name(SYM2ID(*argv));
+     int btn{};
++#ifdef MKXPZ_RETRO_NATIVE
++    throw Exception(Exception::RuntimeError, "%s: SDL controller button names are not supported in libretro builds.", button);
++#endif
+     try {
++#ifndef MKXPZ_RETRO_NATIVE
+         btn = strToGCButton[button];
++#endif
+     } catch (...) {
+         throw Exception(Exception::RuntimeError, "%s is not a valid name of an SDL Controller button.", button);
+     }
+@@ -343,7 +366,9 @@ RB_METHOD(inputControllerPowerLevel) {
+         ret = M_SYMBOL("UNKNOWN");
+     
+     switch (shState->input().getControllerPowerLevel()) {
++#ifndef MKXPZ_RETRO_NATIVE
+             POWERCASE(ret, MAX);
++#endif
+             POWERCASE(ret, WIRED);
+             POWERCASE(ret, FULL);
+             POWERCASE(ret, MEDIUM);
+@@ -362,7 +387,7 @@ RB_METHOD(inputControllerPowerLevel) {
  RB_METHOD(inputControllerGet##n##Axis) {\
  RB_UNUSED_PARAM;\
  VALUE ret = rb_ary_new(); \
@@ -1006,7 +1066,7 @@ index 2c9742cc..5b9c5682 100644
  rb_ary_push(ret, rb_float_new(0)); rb_ary_push(ret, rb_float_new(0)); \
  }\
  rb_ary_push(ret, rb_float_new(shState->input().getControllerAxisValue(SDL_CONTROLLER_AXIS_##ax1) / 32767.0)); \
-@@ -510,10 +523,10 @@ RB_METHOD(inputSetMode) {
+@@ -510,10 +535,10 @@ RB_METHOD(inputSetMode) {
  
  RB_METHOD(inputGets) {
      RB_UNUSED_PARAM;
@@ -1287,10 +1347,10 @@ index 00000000..e9044b14
 +#endif // MKXPZ_SANDBOX_WASM_TYPES_H
 diff --git a/binding/retro-native.cpp b/binding/retro-native.cpp
 new file mode 100644
-index 00000000..a60275e3
+index 00000000..02940660
 --- /dev/null
 +++ b/binding/retro-native.cpp
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,285 @@
 +/*
 +** retro-native.cpp
 +**
@@ -1316,6 +1376,8 @@ index 00000000..a60275e3
 +extern "C" {
 +#include <ruby.h>
 +}
++#undef snprintf
++#undef vsnprintf
 +
 +#include <physfs.h>
 +#include <libretro.h>
@@ -1661,7 +1723,7 @@ index 00000000..27a0c871
 +
 +#endif // MKXPZ_RETRO_NATIVE_H
 diff --git a/meson.build b/meson.build
-index f23262be..e84c0b68 100644
+index f23262be..7748ff9f 100644
 --- a/meson.build
 +++ b/meson.build
 @@ -8,6 +8,7 @@ compilers = {'c': meson.get_compiler('c'), 'cpp': meson.get_compiler('cpp')}
@@ -1672,7 +1734,23 @@ index f23262be..e84c0b68 100644
  is_emscripten = host_system == 'emscripten'
  core_is_static = is_libretro and (is_emscripten or host_system == 'none' or host_system == 'bare')
  is_vitasdk = core_is_static and host_cpu_family == 'arm' and compilers['c'].has_header_symbol('sys/config.h', '__vita__')
-@@ -67,6 +68,15 @@ if is_libretro
+@@ -32,9 +33,14 @@ global_cpp_args = []
+ global_link_args = []
+ link_test_args = []
+ 
+-if is_libretro
++if is_libretro and not get_option('native_ruby')
+     global_cpp_args += '-fno-rtti'
+ endif
++if is_libretro and get_option('native_ruby')
++    # FanDex: the boost_assert patch includes mkxp-polyfill.h in the middle of boost::source_location, which only works if the
++    # standard headers it pulls in were already included (they are first, in the sandbox build, through sandbox.h).
++    global_cpp_args += ['-include', meson.current_source_dir() / 'src/mkxp-polyfill.h']
++endif
+ 
+ sizeof = {'void*': compilers['cpp'].sizeof('void*'),
+           'long': compilers['cpp'].sizeof('long')
+@@ -67,6 +73,15 @@ if is_libretro
      libretro_stage1_path = get_option('libretro_stage1_path')
  
      global_args += '-DMKXPZ_RETRO'
@@ -1688,7 +1766,7 @@ index f23262be..e84c0b68 100644
      # https://github.com/android/ndk/issues/442
      if host_system == 'android' and sizeof['void*'] == 4 and android_api_level < 24
          global_args += '-D_FILE_OFFSET_BITS=32'
-@@ -75,21 +85,23 @@ if is_libretro
+@@ -75,21 +90,23 @@ if is_libretro
      endif
      global_args += '-D_TIME_BITS=64'
  
@@ -1723,7 +1801,7 @@ index f23262be..e84c0b68 100644
  else
      global_args += '-DHAVE_NANOSLEEP'
  endif
-@@ -702,6 +714,12 @@ if host_system == 'windows'
+@@ -702,6 +719,12 @@ if host_system == 'windows'
      endif
  endif
  
@@ -1736,7 +1814,7 @@ index f23262be..e84c0b68 100644
  if not is_libretro
      # Decide whether or not to use MiniFFI
      miniffi = get_option('use_miniffi')
-@@ -733,12 +751,15 @@ endif
+@@ -733,12 +756,15 @@ endif
  
  subdir('tools')
  subdir('src')
@@ -1754,7 +1832,7 @@ index f23262be..e84c0b68 100644
      global_include_dirs += include_directories('binding-sandbox')
  endif
  global_include_dirs += include_directories('binding')
-@@ -768,7 +789,52 @@ global_dependencies += declare_dependency(
+@@ -768,7 +794,52 @@ global_dependencies += declare_dependency(
      ),
  )
  
@@ -2217,6 +2295,18 @@ index 1a7ab1c9..ca98b6c2 100644
      extern boost::optional<Audio> audio;
      extern boost::optional<Input> input;
      extern boost::optional<FileSystem> fs;
+diff --git a/src/display/bitmap.cpp b/src/display/bitmap.cpp
+index 80ba5a0f..61728dda 100644
+--- a/src/display/bitmap.cpp
++++ b/src/display/bitmap.cpp
+@@ -19,6 +19,7 @@
+  ** along with mkxp.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <unordered_set>
+ #include "bitmap.h"
+ #include "plane.h"
+ #include "sprite.h"
 diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
 index 472504ba..9b1d6c8c 100644
 --- a/src/filesystem/filesystem.cpp
