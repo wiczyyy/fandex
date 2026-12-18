@@ -526,6 +526,38 @@ module FanDex
     log("2.5D default skipped: #{e.class}")
   end
 
+  # A small, fixed piece of Ruby work (loops, method calls, arrays, hashes,
+  # strings: the kind of thing game scripts do). Run once when a game starts, and
+  # shown on every "Speed:" line as "ruby test N ms" (lower is faster), so reports
+  # from different devices and app versions can be compared.
+  def self.ruby_bench
+    return @bench_ms if defined?(@bench_ms)
+    @bench_ms = nil
+    best = nil
+    3.times do
+      t0 = Time.now.to_f
+      sum = 0
+      i = 0
+      while i < 150_000
+        sum += (i * 3) % 7
+        i += 1
+      end
+      arr = Array.new(20_000) { |k| (k * 7919) % 10_007 }
+      arr.sort!
+      arr.map! { |v| v + 1 }
+      h = {}
+      arr.each_with_index { |v, k| h[v] = k }
+      str = +""
+      3000.times { |k| str << "x#{k}," }
+      str.split(",").size
+      dt = (Time.now.to_f - t0) * 1000.0
+      best = dt if best.nil? || dt < best
+    end
+    @bench_ms = best.round
+  rescue StandardError
+    @bench_ms = nil
+  end
+
   def self.time_frame(t0, t1)
     # Real time: the engine's own clock only counts frames, so it can't see
     # a frame that took long.
@@ -534,6 +566,10 @@ module FanDex
     watch_freezes unless @watcher
     memo_map_lookups unless @map_memo_done
     @frame += 1
+    if @frame == 120 && !defined?(@bench_ms)
+      ruby_bench
+      log("Ruby speed test: #{@bench_ms} ms (lower is faster)") if @bench_ms
+    end
     @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
     f = @tf
     gap = now - f[:last]
@@ -584,9 +620,9 @@ module FanDex
         nn = [f[:n], 1].max
         gc_ms = ((GC.stat(:time) rescue 0) - (f[:gc0] || 0))
         scene = ($scene.class.to_s rescue "?")[0, 24]
-        log(format("Speed: %.0f fps, FanDex %.1f ms a frame, %d slow frames (over 50 ms), slowest %.0f ms | per frame: game scripts %.1f ms, engine drawing %.1f ms, clean-up %d ms in all | screen %s",
+        log(format("Speed: %.0f fps, FanDex %.1f ms a frame, %d slow frames (over 50 ms), slowest %.0f ms | per frame: game scripts %.1f ms, engine drawing %.1f ms, clean-up %d ms in all | ruby test %s ms | screen %s",
                    fps, f[:ours] * 1000 / nn, f[:slow], f[:worst] * 1000,
-                   f[:scripts] * 1000 / nn, f[:engine] * 1000 / nn, gc_ms, scene))
+                   f[:scripts] * 1000 / nn, f[:engine] * 1000 / nn, gc_ms, (@bench_ms || "n/a"), scene))
       end
       @tf = { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
       start_script_sampling(fps, scene, now)
