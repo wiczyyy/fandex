@@ -135,7 +135,7 @@ jobs:
           cat cross.ini
           ARCHINC="$(ls -d $RB/Dist/include/ruby-3.3.0/aarch64-linux-android*)"
           EXTA="$(ls $RB/staticlibs/*.a | tr '\n' ' ')"
-          LINKX="$RB/staticlibs/extinit.o $RB/staticlibs/encinit.o -Wl,--start-group $EXTA $RB/deps/libyaml.a $RB/deps/libz.a -Wl,--end-group -Wl,--exclude-libs,ALL"
+          LINKX="$RB/staticlibs/extinit.o $RB/staticlibs/encinit.o $EXTA $RB/deps/libyaml.a $RB/deps/libz.a -Wl,--exclude-libs,ALL"
           export CFLAGS= CXXFLAGS= LDFLAGS= CC= CXX= LD= AR= AS= NM= OBJCOPY= OBJDUMP= RANLIB= STRIP= STRINGS= CLICOLOR_FORCE=1
           meson setup build --cross-file cross.ini -Dlibretro=true -Dnative_ruby=true -Dlibretro_save_states=false \
             -Demscripten_threaded=false -Db_lto=true -Db_lto_mode=thin -Dstatic_libstdcpp=false -Dneon=false \
