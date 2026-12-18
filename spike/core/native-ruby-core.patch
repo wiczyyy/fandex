@@ -2334,19 +2334,6 @@ index 3b795954..3ccc1ffc 100644
  	p->meWatchProc();
  	for (int i = 0; i < (int)p->bgmTracks.size(); i++) {
  		p->bgmTracks[i]->render();
-diff --git a/src/audio/midisource.cpp b/src/audio/midisource.cpp
-index f4817ad5..eaafa81c 100644
---- a/src/audio/midisource.cpp
-+++ b/src/audio/midisource.cpp
-@@ -867,7 +867,7 @@ struct MidiSource : ALDataSource, MidiReadHandler
- 	{
- 		size_t bufOffset = offset * TICK_FRAMES * 2;
- 		uint64_t len = count * TICK_FRAMES;
--		void *buffer = &synthBuf[bufOffset];
-+		void *buffer = synthBuf.data() + bufOffset;
- 
- 		fluid.synth_write_s16(synth, len, buffer, 0, 2, buffer, 1, 2);
- 	}
 diff --git a/src/audio/sndfilesource.cpp b/src/audio/sndfilesource.cpp
 index ea965256..bb0e91d7 100644
 --- a/src/audio/sndfilesource.cpp
