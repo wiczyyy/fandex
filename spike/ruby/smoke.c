@@ -7,7 +7,7 @@ __attribute__((used)) __thread char fandex_tls_pad[64] __attribute__((aligned(64
 
 static const char *script =
   "puts 1+1\n"
-  "puts RUBY_DESCRIPTION\n"
+  "puts RUBY_VERSION + \" \" + RUBY_PLATFORM\n"
   "%w[zlib stringio strscan date json psych digest pathname etc monitor io/wait socket ripper objspace coverage cgi/escape fcntl continuation].each do |l|\n"
   "  begin; require l; rescue LoadError => e; puts \"MISSING #{l}: #{e.message}\"; end\n"
   "end\n"
