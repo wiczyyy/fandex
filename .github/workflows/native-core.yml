@@ -1,0 +1,157 @@
+# Spike: native-Ruby Android libretro core (see spike/core/NOTES.md). Artifacts only, never publishes.
+name: native-core (android arm64, native Ruby)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-spike]
+    paths:
+      - 'spike/**'
+      - '.github/workflows/native-core.yml'
+
+permissions:
+  contents: read
+
+env:
+  RUBY_VERSION_FULL: 3.3.10
+  ANDROID_API: 24
+
+jobs:
+  ruby:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init mkxp-z submodule (syntax-transform patches)
+        run: git submodule update --init --depth 1 mkxp-z
+      - name: Host tools + baseruby
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf bison gperf
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Locate NDK
+        run: |
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"
+          [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
+          echo "TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64" >> "$GITHUB_ENV"
+          echo "NDK: $NDK"
+      - name: Fetch + patch Ruby
+        run: |
+          set -e
+          git clone -q --depth 1 -b "v$(echo $RUBY_VERSION_FULL | tr . _)" https://github.com/ruby/ruby "$RUNNER_TEMP/ruby-src"
+          cd "$RUNNER_TEMP/ruby-src"
+          for p in "$GITHUB_WORKSPACE"/mkxp-z/syntax-transform/3.3/0*.patch; do git apply "$p"; done
+          ruby tool/downloader.rb -d tool -e gnu config.guess config.sub
+          autoreconf -i
+      - name: Cross-build zlib and libyaml
+        run: |
+          set -e
+          export CC="$TC/bin/aarch64-linux-android${ANDROID_API}-clang" AR="$TC/bin/llvm-ar" RANLIB="$TC/bin/llvm-ranlib"
+          PREFIX="$RUNNER_TEMP/deps"; mkdir -p "$PREFIX" "$RUNNER_TEMP/dl"; cd "$RUNNER_TEMP/dl"
+          curl -fsSL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz | tar xz
+          (cd zlib-1.3.1 && CFLAGS="-O2 -fPIC" ./configure --static --prefix="$PREFIX" && make -j$(nproc) && make install) >/dev/null
+          curl -fsSL https://github.com/yaml/libyaml/releases/download/0.2.5/yaml-0.2.5.tar.gz | tar xz
+          (cd yaml-0.2.5 && CFLAGS="-O2 -fPIC" ./configure --host=aarch64-linux-android --enable-static --disable-shared --prefix="$PREFIX" && make -j$(nproc) && make install) >/dev/null
+      - name: Configure, build, install Ruby
+        run: |
+          set -e
+          EXTS="cgi/escape,continuation,coverage,date,digest/bubblebabble,digest,digest/md5,digest/rmd160,digest/sha1,digest/sha2,etc,fcntl,fiber,json,json/generator,json/parser,nkf,objspace,pathname,psych,racc/cparse,rbconfig/sizeof,ripper,stringio,strscan,monitor,zlib,io/wait,socket"
+          mkdir -p "$RUNNER_TEMP/build" && cd "$RUNNER_TEMP/build"
+          "$RUNNER_TEMP/ruby-src/configure" --prefix=/Dist --host=aarch64-linux-android --with-baseruby="$(which ruby)" \
+            --disable-shared --enable-install-static-library --with-static-linked-ext --with-ext="$EXTS" \
+            --with-libyaml-dir="$RUNNER_TEMP/deps" --with-zlib-dir="$RUNNER_TEMP/deps" \
+            --disable-rubygems --disable-install-doc --disable-jit-support --without-gmp --disable-rpath \
+            CC="$TC/bin/aarch64-linux-android${ANDROID_API}-clang" CXX="$TC/bin/aarch64-linux-android${ANDROID_API}-clang++" \
+            AR="$TC/bin/llvm-ar" RANLIB="$TC/bin/llvm-ranlib" NM="$TC/bin/llvm-nm" STRIP="$TC/bin/llvm-strip" OBJCOPY="$TC/bin/llvm-objcopy" \
+            CFLAGS="-O3 -fPIC -include $GITHUB_WORKSPACE/spike/ruby/android24-compat.h" LDFLAGS="-L$RUNNER_TEMP/deps/lib" \
+            ac_cv_header_langinfo_h=no ac_cv_func_nl_langinfo=no ac_cv_func_lgamma_r=no ac_cv_func_memcmp_working=yes >/dev/null
+          make -j$(nproc) >/dev/null
+          make install DESTDIR="$RUNNER_TEMP/out" >/dev/null
+          B="$RUNNER_TEMP/build"; P="$RUNNER_TEMP/pkg"; mkdir -p "$P/staticlibs" "$P/deps"
+          find "$B/ext" "$B/enc" -name '*.a' -exec cp {} "$P/staticlibs/" \;
+          cp "$B/ext/extinit.o" "$B/enc/encinit.o" "$P/staticlibs/"
+          cp "$RUNNER_TEMP/deps/lib/libyaml.a" "$RUNNER_TEMP/deps/lib/libz.a" "$P/deps/"
+          cp -r "$RUNNER_TEMP/out/Dist" "$P/Dist"
+          ls "$P/staticlibs" | head -50
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-core-ruby
+          path: ${{ runner.temp }}/pkg
+
+  core:
+    needs: ruby
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init engine submodule
+        run: git submodule update --init --recursive mkxp-z
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build cmake python3
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-core-ruby
+          path: ${{ runner.temp }}/rb
+      - name: Apply FanDex engine patches (same order as android.yml) + native Ruby patch
+        run: |
+          set -e
+          cd mkxp-z
+          for p in path-index memory-log audio-limiter shader-precision sndfile-clip float-audio glyph-cache; do
+            git apply ../engine-patches/mkxp-z-fandex-$p.patch
+          done
+          cp ../engine-patches/physfs-fandex-speed.patch subprojects/packagefiles/
+          sed -i 's/^diff_files = \(.*\)$/diff_files = \1, physfs-fandex-speed.patch/' subprojects/physfs.wrap
+          git apply ../engine-patches/android/mkxp-z-fandex-android-ruby-cflags.patch
+          git apply ../engine-patches/android/mkxp-z-fandex-gc-env.patch
+          git apply ../spike/core/native-ruby-core.patch
+      - name: Build core
+        run: |
+          set -e
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"
+          [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          RB="$RUNNER_TEMP/rb"
+          cd mkxp-z
+          make -f Makefile.libretro cross.ini platform=android-arm64 ANDROID_NDK_CLANG="$TC" ANDROID_NDK_LLVM="$TC"
+          # native Ruby was built for API 24
+          sed -i 's/linux-android21/linux-android24/' cross.ini
+          cat cross.ini
+          ARCHINC="$(ls -d $RB/Dist/include/ruby-3.3.0/aarch64-linux-android*)"
+          EXTA="$(ls $RB/staticlibs/*.a | tr '\n' ' ')"
+          LINKX="$RB/staticlibs/extinit.o $RB/staticlibs/encinit.o -Wl,--start-group $EXTA $RB/deps/libyaml.a $RB/deps/libz.a -Wl,--end-group -Wl,--exclude-libs,ALL"
+          export CFLAGS= CXXFLAGS= LDFLAGS= CC= CXX= LD= AR= AS= NM= OBJCOPY= OBJDUMP= RANLIB= STRIP= STRINGS= CLICOLOR_FORCE=1
+          meson setup build --cross-file cross.ini -Dlibretro=true -Dnative_ruby=true -Dlibretro_save_states=false \
+            -Demscripten_threaded=false -Db_lto=true -Db_lto_mode=thin -Dstatic_libstdcpp=false -Dneon=false \
+            -Dmri_includes="$RB/Dist/include/ruby-3.3.0" -Dmri_libpath="$RB/Dist/lib" -Dmri_library=ruby-static \
+            -Dc_args="-I$ARCHINC" -Dcpp_args="-I$ARCHINC -fdeclspec" -Dcpp_link_args="$LINKX" -Dc_link_args="$LINKX" > "$RUNNER_TEMP/meson.log" 2>&1 || { tail -60 "$RUNNER_TEMP/meson.log"; exit 1; }
+          tail -5 "$RUNNER_TEMP/meson.log"
+          (cd build && ninja -j $(nproc) -k 0 > "$RUNNER_TEMP/ninja.log" 2>&1) || { grep -E "error|FAILED|undefined" "$RUNNER_TEMP/ninja.log" | head -80; exit 1; }
+          mkdir -p ../out
+          cp build/mkxp-z_libretro.so ../out/libmkxp-z_libretro_android.so
+          ls -la ../out
+      - name: Inspect
+        run: |
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"; [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
+          LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          S=out/libmkxp-z_libretro_android.so
+          "$LLVM/llvm-readelf" -d $S | grep NEEDED
+          echo "undefined (non-weak) dynamic symbols:"; "$LLVM/llvm-nm" -D --undefined-only $S | wc -l
+          "$LLVM/llvm-nm" -D --defined-only $S | grep -c " retro_" || true
+          echo "ruby symbols defined in .so (static link check):"; "$LLVM/llvm-nm" $S 2>/dev/null | grep -c -E " [Tt] (rb_|ruby_)" || true
+          "$LLVM/llvm-nm" -D --undefined-only $S | grep -E " (rb_|ruby_|Init_)" | head || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-core-so
+          path: out/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-core-logs
+          path: |
+            ${{ runner.temp }}/meson.log
+            ${{ runner.temp }}/ninja.log
