@@ -326,6 +326,7 @@ module FanDex
     hook_map_tileset unless @map_tileset_hooked
     hook_prof_late unless @prof_late_done
     hook_play_time unless @pt_hooked
+    hook_file_char unless @fc_hooked
     hook_pic_trace unless @pic_hooked
     hook_win_getstate unless @gs_hooked
     rehook_input
@@ -3147,6 +3148,28 @@ module FanDex
     log("H-Mode7 fallback skipped: #{e.class}")
   end
 
+  # pbGetFileChar reads the first byte of a file to tell picture types apart.
+  # Asked for a folder (an autotile slot with no name, Pokemon Z's first map),
+  # modern Ruby opens it and then fails to read ("Is a directory"); the old
+  # engine said "no file". Answer nil, as for a missing file.
+  def self.hook_file_char
+    return unless ::Object.private_method_defined?(:pbGetFileChar) || ::Object.method_defined?(:pbGetFileChar)
+    @fc_hooked = true
+    ::Object.class_eval do
+      alias_method :fandex_pbGetFileChar, :pbGetFileChar
+      def pbGetFileChar(*a, &b)
+        fandex_pbGetFileChar(*a, &b)
+      rescue ::SystemCallError
+        nil
+      end
+      private :pbGetFileChar, :fandex_pbGetFileChar
+    end
+    log("File type check guarded (folders count as no file)")
+  rescue StandardError => e
+    @fc_hooked = true
+    log("File type guard skipped: #{e.class}")
+  end
+
   # Essentials' title screen asks how long the title song is
   # (getPlayTime, reading the .ogg file's pages). Games written for very old
   # Ruby do this with code modern Ruby can't run (Pokemon Z stopped at its title
@@ -3222,7 +3245,7 @@ module FanDex
     bm = sp.bitmap
     return unless bm
     key = [sp.instance_variable_get(:@picture_name), bm.object_id]
-    return if @pic_seen.size >= 12 || @pic_seen[key]
+    return if @pic_seen.size >= 300 || @pic_seen[key]
     @pic_seen[key] = true
     vp = sp.viewport
     log(format("Event picture: %s bitmap %sx%s%s visible=%s x=%s y=%s z=%s opacity=%s zoom=%s,%s blend=%s viewport=%s",
