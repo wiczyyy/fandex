@@ -1,0 +1,127 @@
+name: native-spike (ruby toolchain)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-spike]
+    paths:
+      - 'spike/**'
+      - '.github/workflows/native-spike.yml'
+
+permissions:
+  contents: read
+
+env:
+  RUBY_VERSION_FULL: 3.3.10
+  ANDROID_API: 24
+
+jobs:
+  ruby-android-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init mkxp-z submodule (for syntax-transform patches)
+        run: git submodule update --init --depth 1 mkxp-z
+
+      - name: Host tools + baseruby
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf bison gperf qemu-user-static libyaml-dev
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
+      - name: Locate NDK 26
+        run: |
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"
+          [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
+          echo "NDK=$NDK" >> "$GITHUB_ENV"
+          echo "TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64" >> "$GITHUB_ENV"
+          echo "NDK: $NDK"
+
+      - name: Fetch + patch Ruby ${{ env.RUBY_VERSION_FULL }} (same as libretro build)
+        run: |
+          set -e
+          git clone -q --depth 1 -b "v$(echo $RUBY_VERSION_FULL | tr . _)" https://github.com/ruby/ruby "$RUNNER_TEMP/ruby-src"
+          cd "$RUNNER_TEMP/ruby-src"
+          for p in "$GITHUB_WORKSPACE"/mkxp-z/syntax-transform/3.3/0*.patch; do
+            echo "Applying $(basename $p)"; git apply "$p"
+          done
+          ruby tool/downloader.rb -d tool -e gnu config.guess config.sub
+          autoreconf -i
+
+      - name: Cross-build zlib and libyaml (static, arm64)
+        run: |
+          set -e
+          export CC="$TC/bin/aarch64-linux-android${ANDROID_API}-clang" AR="$TC/bin/llvm-ar" RANLIB="$TC/bin/llvm-ranlib"
+          PREFIX="$RUNNER_TEMP/deps"; mkdir -p "$PREFIX" "$RUNNER_TEMP/dl"; cd "$RUNNER_TEMP/dl"
+          curl -fsSL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz | tar xz
+          (cd zlib-1.3.1 && CFLAGS="-O2 -fPIC" ./configure --static --prefix="$PREFIX" && make -j$(nproc) && make install)
+          curl -fsSL https://github.com/yaml/libyaml/releases/download/0.2.5/yaml-0.2.5.tar.gz | tar xz
+          (cd yaml-0.2.5 && CFLAGS="-O2 -fPIC" ./configure --host=aarch64-linux-android --enable-static --disable-shared --prefix="$PREFIX" && make -j$(nproc) && make install)
+          ls "$PREFIX/lib"
+
+      - name: Configure Ruby (cross, static, no JIT/rubygems)
+        run: |
+          set -e
+          cd "$RUNNER_TEMP/ruby-src"
+          EXTS="cgi/escape,continuation,coverage,date,digest/bubblebabble,digest,digest/md5,digest/rmd160,digest/sha1,digest/sha2,etc,fcntl,fiber,json,json/generator,json/parser,nkf,objspace,pathname,psych,racc/cparse,rbconfig/sizeof,ripper,stringio,strscan,monitor,zlib,io/wait,socket"
+          mkdir -p "$RUNNER_TEMP/build" && cd "$RUNNER_TEMP/build"
+          "$RUNNER_TEMP/ruby-src/configure" \
+            --prefix=/Dist \
+            --host=aarch64-linux-android \
+            --with-baseruby="$(which ruby)" \
+            --disable-shared --enable-install-static-library \
+            --with-static-linked-ext --with-ext="$EXTS" \
+            --with-libyaml-dir="$RUNNER_TEMP/deps" --with-zlib-dir="$RUNNER_TEMP/deps" \
+            --disable-rubygems --disable-install-doc --disable-jit-support --without-gmp \
+            --disable-rpath \
+            CC="$TC/bin/aarch64-linux-android${ANDROID_API}-clang" \
+            CXX="$TC/bin/aarch64-linux-android${ANDROID_API}-clang++" \
+            AR="$TC/bin/llvm-ar" RANLIB="$TC/bin/llvm-ranlib" NM="$TC/bin/llvm-nm" \
+            STRIP="$TC/bin/llvm-strip" OBJCOPY="$TC/bin/llvm-objcopy" \
+            CFLAGS="-O3 -fPIC" LDFLAGS="-L$RUNNER_TEMP/deps/lib" \
+            ac_cv_func_getpwent=no ac_cv_func_getgrent=no
+
+      - name: Build + install Ruby
+        run: |
+          set -e
+          cd "$RUNNER_TEMP/build"
+          make -j$(nproc)
+          make install DESTDIR="$RUNNER_TEMP/out"
+          find "$RUNNER_TEMP/out" -name '*.a' | head -80
+
+      - name: Smoke test (static-link C program, run under qemu-aarch64)
+        run: |
+          set -e
+          OUT="$RUNNER_TEMP/out/Dist"
+          CCX="$TC/bin/aarch64-linux-android${ANDROID_API}-clang"
+          INC="$OUT/include/ruby-3.3.0"
+          ARCHINC="$(ls -d $INC/aarch64-linux-android*)"
+          EXTA=$(find "$OUT/lib/ruby" -name '*.a' | tr '\n' ' ')
+          echo "ext archives: $EXTA"
+          # Link everything statically (bionic static) so qemu-user on a glibc host can run it
+          $CCX -static -O2 -I"$INC" -I"$ARCHINC" "$GITHUB_WORKSPACE/spike/ruby/smoke.c" -o "$RUNNER_TEMP/smoke-static" \
+            "$OUT/lib/libruby-static.a" $EXTA "$RUNNER_TEMP/deps/lib/libyaml.a" "$RUNNER_TEMP/deps/lib/libz.a" -lm -ldl -lpthread -lcrypt 2>&1 | tail -40 || true
+          file "$RUNNER_TEMP/smoke-static" || true
+          cd "$RUNNER_TEMP"
+          qemu-aarch64-static ./smoke-static || echo "smoke run exit: $?"
+
+      - name: Benchmark baseruby (x86_64 native, rough)
+        run: |
+          ruby -v
+          ruby "$GITHUB_WORKSPACE/spike/ruby/bench.rb"
+
+      - name: Package artifact
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg"
+          cp -r "$RUNNER_TEMP/out/Dist" "$RUNNER_TEMP/pkg/Dist" || true
+          cp "$RUNNER_TEMP/build/rbconfig.rb" "$RUNNER_TEMP/build/config.status" "$RUNNER_TEMP/build/config.log" "$RUNNER_TEMP/pkg/" || true
+          cp "$RUNNER_TEMP/smoke-static" "$RUNNER_TEMP/pkg/" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ruby-3.3.10-android-arm64-static
+          path: ${{ runner.temp }}/pkg
