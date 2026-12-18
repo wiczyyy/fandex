@@ -19,6 +19,7 @@ static const char *script =
 
 int main(int argc, char **argv) {
   int state = 0;
+  *(volatile char *)&fandex_tls_pad[0] = 1;
   ruby_sysinit(&argc, &argv);
   RUBY_INIT_STACK;
   ruby_init();
