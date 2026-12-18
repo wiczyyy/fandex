@@ -3100,12 +3100,30 @@ module FanDex
 end
 
 module FanDex
+  # Pokemon Insurgence draws some maps with its H-Mode7 effect, which needs a
+  # native library that only exists for Windows. Where it can't load, the
+  # game stopped at the first map ("H-Mode7 library is not available"). Draw
+  # those maps as ordinary flat maps instead.
+  def self.hook_hm7
+    return unless defined?(::HM7) && defined?(::Game_System) && ::HM7.respond_to?(:available?)
+    return if ::HM7.available?
+    ::Game_System.class_eval do
+      def hm7=(v)
+        @hm7 = v && (::HM7.available? rescue false) ? v : false
+      end
+    end
+    log("H-Mode7 effect not available here: those maps are drawn flat")
+  rescue StandardError => e
+    log("H-Mode7 fallback skipped: #{e.class}")
+  end
+
   # Classes the game defines later (after this file): time building and
   # clearing a map's scenery, so a pause when walking between maps names it.
   def self.hook_prof_late
     return if @prof_late_done
     return unless defined?(::Spriteset_Map)
     @prof_late_done = true
+    hook_hm7
     ::Spriteset_Map.class_eval do
       %w[initialize dispose].each do |m|
         next unless private_method_defined?(m) || method_defined?(m)
