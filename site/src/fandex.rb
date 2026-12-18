@@ -325,6 +325,7 @@ module FanDex
     # These look for a class the game defines later, so they try every frame.
     hook_map_tileset unless @map_tileset_hooked
     hook_prof_late unless @prof_late_done
+    hook_play_time unless @pt_hooked
     rehook_input
     default_25d_off if n % 60 == 0 && !@d25_off
     check_cheats
@@ -3142,6 +3143,31 @@ module FanDex
     log("H-Mode7 effect not available here: those maps are drawn flat")
   rescue StandardError => e
     log("H-Mode7 fallback skipped: #{e.class}")
+  end
+
+  # Essentials' title screen asks how long the title song is
+  # (getPlayTime, reading the .ogg file's pages). Games written for very old
+  # Ruby do this with code modern Ruby can't run (Pokemon Z stopped at its title
+  # screen with "undefined method `times' for String"). The length is only used
+  # to loop the song, so a failure there answers 0 instead of stopping the game.
+  def self.hook_play_time
+    return unless ::Object.private_method_defined?(:getPlayTime) || ::Object.method_defined?(:getPlayTime)
+    @pt_hooked = true
+    ::Object.class_eval do
+      alias_method :fandex_getPlayTime, :getPlayTime
+      def getPlayTime(*a, &b)
+        fandex_getPlayTime(*a, &b)
+      rescue ::NoMethodError, ::TypeError, ::ArgumentError => e
+        FanDex.log("Song length not read (#{e.class}); using 0") unless @fandex_pt_logged
+        @fandex_pt_logged = true
+        0
+      end
+      private :getPlayTime, :fandex_getPlayTime
+    end
+    log("Song length reading guarded")
+  rescue StandardError => e
+    @pt_hooked = true
+    log("Song length guard skipped: #{e.class}")
   end
 
   # Games that read the keyboard the Windows way (Pokemon Insurgence) go
