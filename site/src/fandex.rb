@@ -516,6 +516,7 @@ module FanDex
     @d25_title = (::System.game_title.to_s rescue "") unless defined?(@d25_title)
     return unless @d25_title =~ /frontier/i
     ps.instance_variable_set(:@fandex_25d_default, true)
+    log("2.5D check: mode #{::Visual25D.enabled.inspect}, in the save #{(ps.visual25d_enabled.inspect rescue 'unknown')}")
     if ::Visual25D.enabled
       ::Visual25D.enabled = false
       log("2.5D mode switched off for this save (it is slow on phones and handhelds; turn it back on in Options if you like)")
