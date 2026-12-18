@@ -82,13 +82,14 @@ jobs:
             AR="$TC/bin/llvm-ar" RANLIB="$TC/bin/llvm-ranlib" NM="$TC/bin/llvm-nm" \
             STRIP="$TC/bin/llvm-strip" OBJCOPY="$TC/bin/llvm-objcopy" \
             CFLAGS="-O3 -fPIC -include $GITHUB_WORKSPACE/spike/ruby/android24-compat.h" LDFLAGS="-L$RUNNER_TEMP/deps/lib" \
-            ac_cv_header_langinfo_h=no ac_cv_func_nl_langinfo=no ac_cv_func_lgamma_r=no
+            ac_cv_header_langinfo_h=no ac_cv_func_nl_langinfo=no ac_cv_func_lgamma_r=no ac_cv_func_memcmp_working=yes
 
       - name: Build + install Ruby
         run: |
           set -e
           cd "$RUNNER_TEMP/build"
           make -j$(nproc)
+          echo '--- missing/ replacements compiled in:'; ls missing 2>/dev/null; grep -E '^(LIBOBJS|MISSING) *=' Makefile
           make install DESTDIR="$RUNNER_TEMP/out"
           find "$RUNNER_TEMP/out" -name '*.a' | head -80
 
