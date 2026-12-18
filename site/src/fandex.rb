@@ -326,6 +326,7 @@ module FanDex
     hook_map_tileset unless @map_tileset_hooked
     hook_prof_late unless @prof_late_done
     hook_play_time unless @pt_hooked
+    hook_pic_trace unless @pic_hooked
     rehook_input
     default_25d_off if n % 60 == 0 && !@d25_off
     check_cheats
@@ -3168,6 +3169,41 @@ module FanDex
   rescue StandardError => e
     @pt_hooked = true
     log("Song length guard skipped: #{e.class}")
+  end
+
+  # Pictures a game's events show on screen (Unbreakable Ties' character
+  # portraits): the first few are written to the log with how they are set up,
+  # so a report shows why one does not appear.
+  def self.hook_pic_trace
+    return unless defined?(::Sprite_Picture)
+    @pic_hooked = true
+    @pic_seen = {}
+    ::Sprite_Picture.class_eval do
+      alias_method :fandex_pic_update, :update
+      def update(*a, &b)
+        r = fandex_pic_update(*a, &b)
+        FanDex.note_pic(self)
+        r
+      end
+    end
+  rescue StandardError => e
+    @pic_hooked = true
+    log("Picture trace skipped: #{e.class}")
+  end
+
+  def self.note_pic(sp)
+    bm = sp.bitmap
+    return unless bm
+    key = [sp.instance_variable_get(:@picture_name), bm.object_id]
+    return if @pic_seen.size >= 12 || @pic_seen[key]
+    @pic_seen[key] = true
+    vp = sp.viewport
+    log(format("Event picture: %s bitmap %sx%s%s visible=%s x=%s y=%s z=%s opacity=%s zoom=%s,%s blend=%s viewport=%s",
+               key[0].inspect, (bm.width rescue "?"), (bm.height rescue "?"), ((bm.disposed? rescue false) ? " DISPOSED" : ""),
+               sp.visible, sp.x, sp.y, sp.z, sp.opacity, sp.zoom_x, sp.zoom_y, sp.blend_type,
+               vp ? "#{vp.rect.x},#{vp.rect.y},#{vp.rect.width},#{vp.rect.height} z#{vp.z} vis#{vp.visible}" : "none"))
+  rescue StandardError => e
+    log("Picture trace error: #{e.class} #{e.message[0, 60]}") if (@pic_err = (@pic_err || 0) + 1) <= 2
   end
 
   # Games that read the keyboard the Windows way (Pokemon Insurgence) go
