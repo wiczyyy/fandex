@@ -3,7 +3,10 @@
 Branch `native-core` of `/home/claude/spike-core` (clone, nothing pushed). Patch: `spike/core/native-ruby-core.patch`
 (apply with `git -C mkxp-z apply spike/core/native-ruby-core.patch`, pinned submodule 5cd3203).
 
-## Status: what was run and what was not
+## Update (join run)
+The patch now COMPILES AND LINKS for Android arm64 in CI (`.github/workflows/native-core.yml`, run 50319301589) against the cross-built Ruby of spike/ruby. Compile fixes made: polyfill force-include (boost_assert patch), -frtti on, `#undef snprintf` after ruby.h, missing includes, a corrupted hunk in binding-mri.cpp, input-binding SDL name tables stubbed, json2rb/rb2json copied to binding/json-rb.cpp, meson option `native_ruby_link_args` for extinit.o/encinit.o/ext archives. Not run on any device.
+
+## Status: what was run and what was not (original, before the join)
 
 RAN (host x86_64 Linux, stock MRI 3.3.6, gcc, `spike/core/fiber-test/`):
 - `fiber_test.c`: the hand-off design (retro_run -> Ruby Fiber -> Graphics.update -> back) with 8 MiB machine stack Fibers.
