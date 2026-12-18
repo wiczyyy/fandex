@@ -2,6 +2,9 @@
    bionic only declares these in API 26+. Stubs are fine: games never enumerate users. */
 #ifndef FANDEX_ANDROID24_COMPAT_H
 #define FANDEX_ANDROID24_COMPAT_H
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
 #include <sys/types.h>
 #include <pwd.h>
 #include <grp.h>
