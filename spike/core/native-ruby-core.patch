@@ -1,5 +1,5 @@
 diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
-index a1973006..23353ae5 100644
+index a1973006..e035842f 100644
 --- a/binding/binding-mri.cpp
 +++ b/binding/binding-mri.cpp
 @@ -23,7 +23,9 @@
@@ -148,13 +148,13 @@ index a1973006..23353ae5 100644
      return s;
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpGetTitle) {
 +    RB_UNUSED_PARAM;
 +
 +    rb_check_argc(argc, 0);
- 
++
 +    return mkxp_str_new_cstr("");
 +}
 +#else
@@ -248,11 +248,11 @@ index a1973006..23353ae5 100644
      return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_WINDOWS);
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsUsingWine) {
 +    RB_UNUSED_PARAM;
- 
++
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -262,11 +262,11 @@ index a1973006..23353ae5 100644
      return rb_bool_new(mkxp_sys::isWine());
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsReallyMacHost) {
 +    RB_UNUSED_PARAM;
- 
++
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -276,11 +276,11 @@ index a1973006..23353ae5 100644
      return rb_bool_new(mkxp_sys::getRealHostType() == mkxp_sys::WineHostType::Mac);
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsReallyLinuxHost) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -290,11 +290,11 @@ index a1973006..23353ae5 100644
      return rb_bool_new(mkxp_sys::getRealHostType() == mkxp_sys::WineHostType::Linux);
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsReallyWindowsHost) {
 +    RB_UNUSED_PARAM;
- 
++
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -358,12 +358,12 @@ index a1973006..23353ae5 100644
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpUserName) {
 +    RB_UNUSED_PARAM;
- 
++
 +    const char *str;
 +    if (!mkxp_retro::environment(RETRO_ENVIRONMENT_GET_USERNAME, &str) || str == nullptr) {
 +        str = "";
 +    }
-+
+ 
 +    return mkxp_str_new_cstr(str);
 +}
 +#else
@@ -424,11 +424,11 @@ index a1973006..23353ae5 100644
      return Qnil;
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpCpuCount) {
 +    RB_UNUSED_PARAM;
- 
++
 +    return INT2NUM(1); // Same as the sandbox binding
 +}
 +#else
@@ -598,7 +598,7 @@ index a1973006..23353ae5 100644
      
      return Qnil;
  }
-@@ -1324,6 +1643,210 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
+@@ -1324,6 +1643,255 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
      showMsg(ms);
  }
  
@@ -741,6 +741,51 @@ index a1973006..23353ae5 100644
 +  end
 +end
 +
++class MkxpLogIO
++  def initialize(name)
++    @buf = +""
++    @name = name
++  end
++  def write(*args)
++    n = 0
++    args.each do |a|
++      s = a.to_s
++      n += s.bytesize
++      @buf << s.dup.force_encoding("UTF-8").scrub
++    end
++    while (i = @buf.index("\n"))
++      System.puts(@buf.slice!(0, i + 1).chomp)
++    end
++    n
++  end
++  def <<(s); write(s); self; end
++  def print(*a); write(*a); nil; end
++  def puts(*a)
++    if a.empty?
++      write("\n")
++    else
++      a.flatten.each { |x| s = x.to_s; write(s.end_with?("\n") ? s : s + "\n") }
++    end
++    nil
++  end
++  def printf(*a); write(format(*a)); nil; end
++  def putc(c); write(c.is_a?(Integer) ? c.chr : c.to_s[0]); c; end
++  def flush; self; end
++  def fsync; 0; end
++  def sync; true; end
++  def sync=(v); v; end
++  def tty?; false; end
++  alias isatty tty?
++  def fileno; @name == "stderr" ? 2 : 1; end
++  def external_encoding; Encoding::UTF_8; end
++  def set_encoding(*); self; end
++  def binmode; self; end
++  def close; nil; end
++  def closed?; false; end
++end
++$stdout = MkxpLogIO.new("stdout")
++$stderr = MkxpLogIO.new("stderr")
++
 +module Kernel
 +  alias_method :__vfs_orig_require, :require
 +  alias_method :__vfs_orig_require_relative, :require_relative
@@ -809,7 +854,7 @@ index a1973006..23353ae5 100644
  static void mriBindingExecute() {
      Config &conf = shState->rtData().config;
      
-@@ -1467,6 +1990,8 @@ static void mriBindingExecute() {
+@@ -1467,6 +2035,8 @@ static void mriBindingExecute() {
      shState->rtData().rqTermAck.set();
  }
  

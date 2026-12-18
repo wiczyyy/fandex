@@ -54,6 +54,9 @@ jobs:
           git clone -q --depth 1 -b "v$(echo $RUBY_VERSION_FULL | tr . _)" https://github.com/ruby/ruby "$RUNNER_TEMP/ruby-src"
           cd "$RUNNER_TEMP/ruby-src"
           for p in "$GITHUB_WORKSPACE"/mkxp-z/syntax-transform/3.3/0*.patch; do git apply "$p"; done
+          # FanDex games rely on the engine's Ruby leniency: no public/private enforcement (Essentials calls Kernel.pbXxx),
+          # superclass mismatch tolerance, lax sprintf arg count. (ruby-prng-time.patch is NOT applied: it makes the RNG seed constant.)
+          git apply "$GITHUB_WORKSPACE"/mkxp-z/libretro/ruby-compat.patch
           ruby tool/downloader.rb -d tool -e gnu config.guess config.sub
           autoreconf -i
       - name: Cross-build zlib and libyaml
