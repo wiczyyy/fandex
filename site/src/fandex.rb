@@ -201,27 +201,7 @@ module Graphics
         FanDex.report_size
       end
       fd_t0 = Time.now.to_f
-      FanDex.match_screen_size if (@fandex_size_checks = (@fandex_size_checks || 0) + 1) % 60 == 1
-      FanDex.hook_events
-      FanDex.hook_blur
-      FanDex.hook_tiles
-      FanDex.hook_map_tileset
-      FanDex.hook_text_entry
-      FanDex.rehook_input
-      FanDex.hook_transfer
-      FanDex.hook_still_tiles
-      FanDex.hook_map_log
-      FanDex.hook_shadows
-      FanDex.hook_messages
-      FanDex.default_25d_off
-      FanDex.hook_prof_late
-      FanDex::Talk.hook
-      FanDex::MapOpt.install if FanDex::MAP_OPT
-      FanDex.check_cheats
-      FanDex::Gameplay.tick
-      FanDex.ensure_exists(true)
-      FanDex.fix_caller(true)
-      FanDex.companion_tick if FanDex.respond_to?(:companion_tick)
+      FanDex.frame_hooks
       if FanDex::MODE == "wide"
         FanDex.hook_map_scene
         FanDex.start_wide_mid_scene if !FanDex.wide_on && defined?(::Scene_Map) && $scene.is_a?(::Scene_Map) && FanDex.playing?
@@ -234,9 +214,10 @@ module Graphics
       fd_t1 = Time.now.to_f
       r = fandex_original_update(*args)
       # The engine's own drawing (a new map's tiles are put together here).
-      fd_dt = Time.now.to_f - fd_t1
+      fd_t2 = Time.now.to_f
+      fd_dt = fd_t2 - fd_t1
       FanDex::Prof.add("screen drawing", fd_dt) if fd_dt > 0.05 && defined?(FanDex::Prof)
-      FanDex.time_frame(fd_t0, fd_t1)
+      FanDex.time_frame(fd_t0, fd_t1, fd_t2)
       r
     end
 
@@ -277,7 +258,9 @@ module FanDex
   end
 
   def self.note_sound_where
-    w = (caller(2) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }[0, 4]
+    # Only the top of the stack is built (a whole stack of strings for every
+    # sound was the cost); FanDex's own lines are a handful at most.
+    w = (caller(2, 14) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") }[0, 4]
     @sound_where = w.join(" < ")[0, 400]
   rescue StandardError
     nil
@@ -311,6 +294,49 @@ module FanDex
 
   def self.heartbeat
     @heartbeat || Time.now.to_f
+  end
+
+  # Everything FanDex does on each Graphics.update before the engine draws, in
+  # one place. The one-time hooks used to be tried on every frame by a call each,
+  # most of them counting calls and acting on every 30th; now they are tried on
+  # frames 1, 31, 61... only (the same frames), and the cheap checks that must
+  # stay frequent are done here without a call each.
+  def self.hook_n
+    @hook_n
+  end
+
+  def self.frame_hooks
+    n = @hook_n = (@hook_n || 0) + 1
+    match_screen_size if n % 60 == 1
+    if n % 30 == 1
+      hook_events
+      hook_blur
+      hook_tiles
+      hook_text_entry
+      hook_transfer
+      hook_still_tiles
+      hook_map_log
+      hook_shadows
+      hook_messages
+      Talk.hook
+      MapOpt.install if MAP_OPT
+    end
+    # These look for a class the game defines later, so they try every frame.
+    hook_map_tileset unless @map_tileset_hooked
+    hook_prof_late unless @prof_late_done
+    rehook_input
+    default_25d_off if n % 60 == 0 && !@d25_off
+    check_cheats
+    Gameplay.tick
+    # Put back if a game removes them (cheap checks, so rarely: every frame
+    # while the game's scripts load, then every 30th).
+    if n < 300 || n % 30 == 0
+      ensure_exists(true)
+      fix_caller(true)
+    end
+    if @has_companion || (@has_companion = respond_to?(:companion_tick))
+      companion_tick
+    end
   end
 
   class RandomizerStuck < ::StandardError; end
@@ -507,8 +533,7 @@ module FanDex
   # off, once. The choice lives in the save ($PokemonSystem), so a player who turns
   # it back on in the game's options keeps it on.
   def self.default_25d_off
-    @d25_n = (@d25_n || 0) + 1
-    return unless @d25_n % 60 == 0
+    # Called by frame_hooks every 60th frame, and not again once it has failed.
     return unless defined?(::Visual25D) && $PokemonSystem && ::Visual25D.respond_to?(:enabled=)
     return unless ($scene.is_a?(::Scene_Map) rescue false)
     ps = $PokemonSystem
@@ -522,7 +547,7 @@ module FanDex
       log("2.5D mode switched off for this save (it is slow on phones and handhelds; turn it back on in Options if you like)")
     end
   rescue StandardError => e
-    @d25_n = -100000000
+    @d25_off = true
     log("2.5D default skipped: #{e.class}")
   end
 
@@ -558,10 +583,10 @@ module FanDex
     @bench_ms = nil
   end
 
-  def self.time_frame(t0, t1)
+  def self.time_frame(t0, t1, now = nil)
     # Real time: the engine's own clock only counts frames, so it can't see
-    # a frame that took long.
-    now = Time.now.to_f
+    # a frame that took long. (The caller passes the time it already took.)
+    now ||= Time.now.to_f
     @heartbeat = now
     watch_freezes unless @watcher
     memo_map_lookups unless @map_memo_done
@@ -609,7 +634,7 @@ module FanDex
         end
       end
     else
-      FanDex::Prof.take
+      FanDex::Prof.clear
     end
     @last_work = nil
     (@sampler[:last] = now) if @sampler
@@ -627,7 +652,7 @@ module FanDex
       @tf = { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
       start_script_sampling(fps, scene, now)
     end
-    sample_scripts_tick(now)
+    sample_scripts_tick(now) if @sampler
   rescue StandardError
     nil
   end
@@ -913,8 +938,6 @@ module FanDex
 
   def self.hook_events
     return if @events_hooked
-    @event_hook_tries = (@event_hook_tries || 0) + 1
-    return unless @event_hook_tries % 30 == 1
     return unless defined?(::Event) && ::Event.is_a?(Class)
     ::Event.class_eval do
       [:trigger, :trigger2].each do |name|
@@ -1105,8 +1128,6 @@ module FanDex
   # method, a Sprite method, or a module function (EliteBattle).
   def self.hook_blur
     return if @blur_hooked
-    @blur_tries = (@blur_tries || 0) + 1
-    return unless @blur_tries % 30 == 1
     done = []
     owners = []
     owners << Object
@@ -1239,8 +1260,6 @@ module FanDex
   # keyboard version (PokemonEntryScene).
   def self.hook_text_entry
     return if @text_entry_hooked
-    @text_entry_tries = (@text_entry_tries || 0) + 1
-    return unless @text_entry_tries % 30 == 1
     return unless defined?(::PokemonEntryScene) && defined?(::PokemonEntryScene2)
     @text_entry_hooked = true
     # In the web player there's a real keyboard: leave the game's own choice
@@ -1313,8 +1332,6 @@ module FanDex
 
   def self.hook_transfer
     return if @transfer_hooked
-    @transfer_tries = (@transfer_tries || 0) + 1
-    return unless @transfer_tries % 30 == 1
     return unless defined?(::Scene_Map) && ::Scene_Map.method_defined?(:transfer_player)
     @transfer_hooked = true
     ::Scene_Map.class_eval do
@@ -1706,21 +1723,38 @@ module FanDex
         @pc_wanted ? true : false
       end
 
+      # What tick does on each frame of a 60-frame round (the same frames as
+      # before: every 60th from 1, every 20th from 5 and from 11, 30 of 60,
+      # and every 30th from 2 for the hooks).
+      TICK_PLAN = Array.new(60) do |m|
+        if m == 1 then :settings
+        elsif m % 20 == 5 then :edit
+        elsif m % 20 == 11 then :save
+        elsif m == 30 then :shinies
+        elsif m % 30 == 2 then :hooks
+        elsif m == 0 then :maybe_keys
+        end
+      end.freeze
+
       def tick
-        @n = (@n || 0) + 1
-        read_settings if @n % 60 == 1
-        check_edit if @n % 20 == 5
-        check_save if @n % 20 == 11
-        watch_party_shinies if @n % 60 == 30
-        write_keys if @n == 240
-        return unless @n % 30 == 2
-        return if @n > 40_000
-        hook_wild_made
-        hook_storage
-        hook_encounters
-        hook_check_move
-        hook_run
-        FanDex.hook_same_text
+        n = @n = (@n || 0) + 1
+        plan = TICK_PLAN[n % 60]
+        return unless plan
+        case plan
+        when :settings then read_settings
+        when :edit then check_edit
+        when :save then check_save
+        when :shinies then watch_party_shinies
+        when :maybe_keys then write_keys if n == 240
+        else
+          return if n > 40_000
+          hook_wild_made
+          hook_storage
+          hook_encounters
+          hook_check_move
+          hook_run
+          FanDex.hook_same_text
+        end
       rescue StandardError
         nil
       end
@@ -1904,14 +1938,19 @@ module FanDex
   def self.check_cheats
     return unless defined?(::Input) && ::Input.respond_to?(:fandex_pressex?)
     held = ::Input.fandex_pressex?(104)
+    # Nothing held, and no number was down last frame: nothing to do.
+    return if !held && !@cheat_any
     @cheat_keys ||= {}
+    any = false
     (1..6).each do |n|
       down = held && ::Input.fandex_pressex?(29 + n)
       if down && !@cheat_keys[n]
         n == 6 ? FanDex::Gameplay.want_pc : run_cheat(n)
       end
       @cheat_keys[n] = down
+      any ||= down ? true : false
     end
+    @cheat_any = any
   rescue StandardError => e
     log("Cheat failed: #{e.class}: #{e.message}")
   end
@@ -1966,8 +2005,6 @@ module FanDex
   # frame, so Essentials v20+ doesn't redraw them every few frames.
   def self.hook_still_tiles
     return if @still_hooked || !STILL_TILES
-    @still_tries = (@still_tries || 0) + 1
-    return unless @still_tries % 30 == 1
     return unless defined?(::TilemapRenderer::AutotileBitmaps)
     k = ::TilemapRenderer::AutotileBitmaps
     return unless k.method_defined?(:set_current_frame)
@@ -1992,8 +2029,6 @@ module FanDex
 
   def self.hook_map_log
     return if @maplog_hooked
-    @maplog_tries = (@maplog_tries || 0) + 1
-    return unless @maplog_tries % 30 == 1
     return unless defined?(::Game_Map) && ::Game_Map.method_defined?(:setup)
     @maplog_hooked = true
     ::Game_Map.class_eval do
@@ -2175,8 +2210,6 @@ module FanDex
 
   def self.hook_shadows
     return if @shadows_hooked
-    @shadows_tries = (@shadows_tries || 0) + 1
-    return unless @shadows_tries % 30 == 1
     return unless defined?(::Sprite_Character) && ::Sprite_Character.method_defined?(:make_shadow)
     @shadows_hooked = true
     ::Sprite_Character.class_eval do
@@ -2210,8 +2243,6 @@ module FanDex
   # Hand the fallback the copy already in memory instead.
   def self.hook_messages
     return if @msgs_hooked
-    @msgs_tries = (@msgs_tries || 0) + 1
-    return unless @msgs_tries % 30 == 1
     return unless defined?(::Messages) && defined?(::MessageTypes)
     return unless ::Messages.method_defined?(:loadMessageFile) && ::Messages.method_defined?(:delayedLoad)
     @msgs_hooked = true
@@ -2281,8 +2312,6 @@ module FanDex
 
   def self.hook_tiles
     return if @tiles_hooked
-    @tiles_tries = (@tiles_tries || 0) + 1
-    return unless @tiles_tries % 30 == 1
     return unless defined?(::RPG::Cache) && ::RPG::Cache.respond_to?(:tileEx)
     @tiles_hooked = true
     ::RPG::Cache.singleton_class.class_eval do
@@ -2699,6 +2728,13 @@ module FanDex
       r
     end
 
+    # take, when the answer isn't wanted: starts a new empty list only if the
+    # old one has anything in it (most frames note nothing).
+    def self.clear
+      @acc = {} unless @acc.empty?
+      nil
+    end
+
     def self.install
       return if @installed
       @installed = true
@@ -2709,22 +2745,26 @@ module FanDex
           next unless method_defined?(m)
           alias_method :"fandex_prof_#{m}", m
           label = { "blt" => "picture copying", "stretch_blt" => "picture copying", "draw_text" => "text drawing" }[m] || "picture effects"
+          # Worked out once here, not on every call (a new symbol per call).
+          plain = :"fandex_prof_#{m}"
+          is_text = (m == "draw_text")
           define_method(m) do |*a, &b|
             t = Time.now
             begin
-              send(:"fandex_prof_#{m}", *a, &b)
+              send(plain, *a, &b)
             ensure
               FanDex::Prof.add(label, Time.now - t)
-              FanDex.note_text_caller if m == "draw_text"
+              FanDex.note_text_caller if is_text
             end
           end
         end
         %w[get_pixel set_pixel].each do |m|
           next unless method_defined?(m)
           alias_method :"fandex_prof_#{m}", m
+          plain = :"fandex_prof_#{m}"
           define_method(m) do |*a, &b|
-            FanDex::Prof.add("pixel by pixel", 0.0)
-            send(:"fandex_prof_#{m}", *a, &b)
+            FanDex::Prof.add("pixel by pixel".freeze, 0.0)
+            send(plain, *a, &b)
           end
         end
       end
@@ -2736,12 +2776,13 @@ module FanDex
             next unless method_defined?(m)
             next if mod == ::Dir && m != "exist?"
             alias_method :"fandex_prof_#{m}", m
+            plain = :"fandex_prof_#{m}"
             define_method(m) do |*a, &b|
               t = Time.now
               begin
-                send(:"fandex_prof_#{m}", *a, &b)
+                send(plain, *a, &b)
               ensure
-                FanDex::Prof.add("file checks", Time.now - t)
+                FanDex::Prof.add("file checks".freeze, Time.now - t)
               end
             end
           end
@@ -2771,13 +2812,14 @@ module FanDex
           %w[se_play me_play bgm_play bgs_play].each do |m|
             next unless method_defined?(m)
             alias_method :"fandex_prof_#{m}", m
+            plain = :"fandex_prof_#{m}"
             define_method(m) do |*a, &b|
               t = Time.now
               FanDex.note_sound_where
               begin
-                send(:"fandex_prof_#{m}", *a, &b)
+                send(plain, *a, &b)
               ensure
-                FanDex::Prof.add("sounds", Time.now - t)
+                FanDex::Prof.add("sounds".freeze, Time.now - t)
               end
             end
           end
@@ -2952,15 +2994,17 @@ if defined?(::Audio)
     %w[bgm_play me_play se_play].each do |m|
       next unless method_defined?(m)
       alias_method :"fandex_log_#{m}", m
+      plain = :"fandex_log_#{m}"
+      is_se = (m == 'se_play')
+      kind = m == 'me_play' ? 'jingle' : (is_se ? 'sound' : 'music')
+      limit = is_se ? 40 : 30
       define_method(m) do |name, *a, &b|
         n = (@fandex_sound_logs = (@fandex_sound_logs || 0) + 1)
-        kind = m == 'me_play' ? 'jingle' : (m == 'se_play' ? 'sound' : 'music')
-        limit = m == 'se_play' ? 40 : 30
-        @fandex_se_logs = (@fandex_se_logs || 0) + 1 if m == 'se_play'
-        if (m == 'se_play' ? @fandex_se_logs : n) <= limit
+        @fandex_se_logs = (@fandex_se_logs || 0) + 1 if is_se
+        if (is_se ? @fandex_se_logs : n) <= limit
           FanDex.log("Sound: #{kind} #{name.to_s.split('/').last.to_s[0, 50]} (#{fandex_sound_kind(name)}) volume #{a[0] || 100} pitch #{a[1] || 100}")
         end
-        send(:"fandex_log_#{m}", name, *a, &b)
+        send(plain, name, *a, &b)
       end
     end
   end
@@ -2978,26 +3022,49 @@ module FanDex
     RANGE_Y = 11
 
     def self.far?(ev)
-      return false unless $game_player && ev.is_a?(::Game_Event)
+      pl = $game_player
+      return false unless pl
       # The cheap distance test first: most events are near, so they stop here.
-      return false unless (ev.x - $game_player.x).abs > RANGE_X || (ev.y - $game_player.y).abs > RANGE_Y
-      return false if ev.instance_variable_get(:@trigger).to_i >= 3
-      return false if ev.instance_variable_get(:@move_route_forcing)
-      return false if ev.instance_variable_get(:@starting)
-      int = ev.instance_variable_get(:@interpreter)
-      return false if int && int.respond_to?(:running?) && int.running?
-      (ev.x - $game_player.x).abs > RANGE_X || (ev.y - $game_player.y).abs > RANGE_Y
+      dx = ev.x - pl.x
+      unless dx > RANGE_X || dx < -RANGE_X
+        dy = ev.y - pl.y
+        return false unless dy > RANGE_Y || dy < -RANGE_Y
+      end
+      return false unless ev.is_a?(::Game_Event)
+      # Far from the player is not far from the screen: a cutscene moves the
+      # camera to other characters (Unbreakable Ties' conversations), and those
+      # must stay visible and moving. Near the camera is never "far".
+      return false if near_camera?(ev)
+      # Events that must keep going (read inside the event, in one call).
+      !ev.fandex_busy?
+    rescue StandardError
+      false
+    end
+
+    # The map's own scroll position is in 1/128 of a tile; the screen is
+    # Graphics.width / 32 tiles wide.
+    def self.near_camera?(ev)
+      gm = $game_map
+      cx = gm.display_x / 128.0 + ::Graphics.width / 64.0
+      cy = gm.display_y / 128.0 + ::Graphics.height / 64.0
+      (ev.x - cx).abs <= RANGE_X && (ev.y - cy).abs <= RANGE_Y
     rescue StandardError
       false
     end
 
     def self.install
       return if @installed
-      @tries = (@tries || 0) + 1
-      return unless @tries % 30 == 1
       return unless defined?(::Game_Event) && ::Game_Event.method_defined?(:update)
       @installed = true
       ::Game_Event.class_eval do
+        # True when this event must keep updating wherever it is: autorun and
+        # parallel scripts, a forced move route, about to start, or running.
+        def fandex_busy?
+          return true if @trigger.to_i >= 3
+          return true if @move_route_forcing || @starting
+          int = @interpreter
+          (int && int.respond_to?(:running?) && int.running?) ? true : false
+        end
         alias_method :fandex_mapopt_update, :update
         def update(*a, &b)
           return if FanDex::MapOpt.far?(self)
@@ -3620,13 +3687,24 @@ module FanDex
 
   # Typing only while the FanDex keyboard is open or a real keyboard is in
   # use: a controller's A arrives as the Z key, which must not type a Z.
+  # The answer is looked up again after 8 frames, or 300 asks in case frames
+  # aren't passing. (It used to be every 30th ask, and every key check the game
+  # makes asks, so a busy game wrote and read files several times a frame.)
+  @typing_check = 0
+  @typing_at = 0
   def self.typing_on?
-    @typing_check = (@typing_check || 0) + 1
-    if @typing.nil? || @typing_check % 30 == 0
-      t = shared_read("fandex-companion/typing.json") rescue nil
-      @typing = PLATFORM != "android" || (t.to_s.include?("true"))
+    t = @typing
+    unless t.nil?
+      c = (@typing_check += 1)
+      return t if c < 300 && @frame - @typing_at < 8
     end
-    @typing
+    @typing_check = 0
+    @typing_at = @frame
+    unless PLATFORM == "android"
+      return @typing = true
+    end
+    r = shared_read("fandex-companion/typing.json") rescue nil
+    @typing = r.to_s.include?("true")
   end
 
   def self.typed_text
@@ -3781,7 +3859,7 @@ if defined?(::Input)
   class << ::Input
     %w[triggerex? pressex? repeatex? releaseex?].each do |name|
       next unless method_defined?(name)
-      plain = "fandex_#{name}"
+      plain = :"fandex_#{name}"
       alias_method plain, name
       define_method(name) do |code, *rest|
         # Games that map the keyboard themselves (Essentials v21's
@@ -3814,18 +3892,29 @@ if defined?(::Input)
         FANDEX_BUTTON_KEYS[b] = codes
       end
       LETTER_KEYS = [0x1B, 0x06, 0x04, 0x16, 0x07, 0x14, 0x1A, 0x2C].freeze
+      # Per button: the keys that are never letters, and the letter keys (which
+      # are left alone while the FanDex keyboard types). Built once.
+      FANDEX_BUTTON_SPLIT = {}
+      FANDEX_BUTTON_KEYS.each do |b, codes|
+        FANDEX_BUTTON_SPLIT[b] = [codes.reject { |c| LETTER_KEYS.include?(c) }.freeze,
+                                  codes.select { |c| LETTER_KEYS.include?(c) }.freeze].freeze
+      end
       { :trigger? => :fandex_triggerex?, :press? => :fandex_pressex?, :repeat? => :fandex_repeatex? }.each do |name, raw|
         next unless method_defined?(name) && method_defined?(raw)
-        plain = "fandex_btn_#{name}"
+        plain = :"fandex_btn_#{name}"
         next if method_defined?(plain)
         alias_method plain, name
         define_method(name) do |button, *rest|
           r = send(plain, button, *rest)
           return r if r
-          codes = FANDEX_BUTTON_KEYS[button]
+          codes = FANDEX_BUTTON_SPLIT[button]
           return r unless codes
+          others, letters = codes
+          return true if others.any? { |c| (send(raw, c) rescue false) }
+          return false if letters.empty?
           typing = FanDex.typing_on? rescue false
-          codes.any? { |c| !(typing && LETTER_KEYS.include?(c)) && (send(raw, c) rescue false) }
+          return false if typing
+          letters.any? { |c| (send(raw, c) rescue false) }
         end
       end
     end
@@ -4431,14 +4520,14 @@ module FanDex
         @frame = (@frame || 0) + 1
         battle_command
         export_icon
-        t { where_tick } unless @battle
+        where_tick unless @battle || @where_done # (where_tick catches its own errors)
         if defined?(::Game_Map) && $game_map && $game_player && @grid_id != $game_map.map_id
           t { grid_step($game_map.map_id) }
         end
         # Each part is made on its own frame, so their costs never stack up
         # into one long pause (that stuttered battles in Gadir Deluxe).
         step = @frame % 20
-        return unless [0, 4, 8, 12, 16].include?(step)
+        return unless step % 4 == 0 # 0, 4, 8, 12, 16
         return unless defined?(::Game_Map) && $game_map && $game_player
         @parts ||= {}
         @extra ||= {}
@@ -5833,8 +5922,9 @@ module FanDex
     class << self
       def hook
         return if @hooked
-        @tries = (@tries || 0) + 1
-        return unless @tries % 30 == 1
+        # Called by FanDex.frame_hooks on frames 1, 31, 61... (the count of
+        # frames, as the 30-call count it used to keep itself).
+        @tries = FanDex.hook_n
         return unless Companion.on?
         # Newer Essentials: a plain method (def pbMessageDisplay). Older
         # Essentials (GS Vitro and other games of that age): Kernel.pbMessageDisplay.
