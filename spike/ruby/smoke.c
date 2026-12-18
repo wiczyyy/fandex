@@ -7,6 +7,7 @@ __attribute__((used)) __thread char fandex_tls_pad[64] __attribute__((aligned(64
 
 void Init_ext(void);
 static const char *script =
+  "$stdout.sync = true\n"
   "puts 1+1\n"
   "puts RUBY_VERSION + \" \" + RUBY_PLATFORM\n"
   "%w[zlib stringio strscan date json psych digest pathname etc monitor io/wait socket ripper objspace coverage cgi/escape fcntl continuation].each do |l|\n"
