@@ -1661,7 +1661,7 @@ index 00000000..27a0c871
 +
 +#endif // MKXPZ_RETRO_NATIVE_H
 diff --git a/meson.build b/meson.build
-index d596a04e..01c0eb09 100644
+index f23262be..e84c0b68 100644
 --- a/meson.build
 +++ b/meson.build
 @@ -8,6 +8,7 @@ compilers = {'c': meson.get_compiler('c'), 'cpp': meson.get_compiler('cpp')}
@@ -1672,7 +1672,7 @@ index d596a04e..01c0eb09 100644
  is_emscripten = host_system == 'emscripten'
  core_is_static = is_libretro and (is_emscripten or host_system == 'none' or host_system == 'bare')
  is_vitasdk = core_is_static and host_cpu_family == 'arm' and compilers['c'].has_header_symbol('sys/config.h', '__vita__')
-@@ -67,6 +68,12 @@ if is_libretro
+@@ -67,6 +68,15 @@ if is_libretro
      libretro_stage1_path = get_option('libretro_stage1_path')
  
      global_args += '-DMKXPZ_RETRO'
@@ -1681,11 +1681,14 @@ index d596a04e..01c0eb09 100644
 +        # generated headers and save states are not part of this build.
 +        global_args += '-DMKXPZ_RETRO_NATIVE'
 +        global_args += '-DMKXPZ_RETRO_NO_SAVE_STATES'
++        if get_option('native_ruby_link_args') != ''
++            global_link_args += get_option('native_ruby_link_args').split(' ')
++        endif
 +    endif
      # https://github.com/android/ndk/issues/442
      if host_system == 'android' and sizeof['void*'] == 4 and android_api_level < 24
          global_args += '-D_FILE_OFFSET_BITS=32'
-@@ -75,21 +82,23 @@ if is_libretro
+@@ -75,21 +85,23 @@ if is_libretro
      endif
      global_args += '-D_TIME_BITS=64'
  
@@ -1720,7 +1723,7 @@ index d596a04e..01c0eb09 100644
  else
      global_args += '-DHAVE_NANOSLEEP'
  endif
-@@ -702,6 +711,12 @@ if host_system == 'windows'
+@@ -702,6 +714,12 @@ if host_system == 'windows'
      endif
  endif
  
@@ -1733,7 +1736,7 @@ index d596a04e..01c0eb09 100644
  if not is_libretro
      # Decide whether or not to use MiniFFI
      miniffi = get_option('use_miniffi')
-@@ -733,12 +748,15 @@ endif
+@@ -733,12 +751,15 @@ endif
  
  subdir('tools')
  subdir('src')
@@ -1751,7 +1754,7 @@ index d596a04e..01c0eb09 100644
      global_include_dirs += include_directories('binding-sandbox')
  endif
  global_include_dirs += include_directories('binding')
-@@ -768,7 +786,52 @@ global_dependencies += declare_dependency(
+@@ -768,7 +789,52 @@ global_dependencies += declare_dependency(
      ),
  )
  
@@ -1806,10 +1809,10 @@ index d596a04e..01c0eb09 100644
      foreach i : range(import('fs').read(libretro_stage1_path / 'ruby/mkxp-sandbox-ruby-num-outputs.txt').to_int())
          libretro_ruby_sources += libretro_stage1_path / 'ruby/mkxp-sandbox-ruby_@0@.c'.format(i)
 diff --git a/meson_options.txt b/meson_options.txt
-index d810a8a8..71afc58b 100644
+index d810a8a8..7011520a 100644
 --- a/meson_options.txt
 +++ b/meson_options.txt
-@@ -27,6 +27,7 @@ option('syntax_transform_patches', type: 'boolean', value: true, description: 'E
+@@ -27,7 +27,9 @@ option('syntax_transform_patches', type: 'boolean', value: true, description: 'E
  option('libretro', type: 'boolean', value: false, description: 'Build a libretro core instead of an executable')
  option('libretro_stage1_path', type: 'string', value: 'libretro/build/libretro-stage1', description: 'Path to libretro-stage1 for libretro builds')
  option('libretro_save_states', type: 'boolean', value: true, description: 'Enable support for save states in libretro builds')
@@ -1817,6 +1820,8 @@ index d810a8a8..71afc58b 100644
  
  option('emscripten_threaded', type: 'boolean', value: true, description: 'Enable multithreading support in libretro Emscripten builds')
  option('static_libstdcpp', type: 'boolean', value: false, description: 'Always statically link to the C++ standard library')
+ option('neon', type: 'boolean', value: false, description: 'Enable NEON support in 32-bit ARM cross builds')
++option('native_ruby_link_args', type: 'string', value: '', description: 'FanDex: extra linker arguments (space separated) for native_ruby builds: extinit.o, encinit.o and the static extension archives of the MRI build')
 diff --git a/src/audio/audio.cpp b/src/audio/audio.cpp
 index 3b795954..3ccc1ffc 100644
 --- a/src/audio/audio.cpp
@@ -1854,7 +1859,7 @@ index 3b795954..3ccc1ffc 100644
  	for (int i = 0; i < (int)p->bgmTracks.size(); i++) {
  		p->bgmTracks[i]->render();
 diff --git a/src/core.cpp b/src/core.cpp
-index 9df67913..2aca63c6 100644
+index df5bd948..df3b116f 100644
 --- a/src/core.cpp
 +++ b/src/core.cpp
 @@ -21,8 +21,12 @@
@@ -1983,7 +1988,7 @@ index 9df67913..2aca63c6 100644
              LOG_PRINTF(RETRO_LOG_INFO, "Mounted game save directory from \"%s\"\n", save_path_subdir.c_str());
          }
      }
-@@ -1412,7 +1461,18 @@ static bool init_sandbox() {
+@@ -1416,7 +1465,18 @@ static bool init_sandbox() {
  
      input.emplace();
  
@@ -2002,7 +2007,7 @@ index 9df67913..2aca63c6 100644
      Font::initDefaultDynAttribs();
  
      av_info.geometry.base_width = screen_width = conf->enableHires ? (int)lround(conf->framebufferScalingFactor * DEF_SCREEN_W) : DEF_SCREEN_W;
-@@ -1434,7 +1494,9 @@ static bool init_sandbox() {
+@@ -1438,7 +1498,9 @@ static bool init_sandbox() {
      frame_time_remainder = 0;
      retro_run_count = 0;
  
@@ -2012,7 +2017,7 @@ index 9df67913..2aca63c6 100644
  
      return true;
  }
-@@ -1522,18 +1584,23 @@ extern "C" RETRO_API void retro_set_controller_port_device(unsigned int port, un
+@@ -1526,18 +1588,23 @@ extern "C" RETRO_API void retro_set_controller_port_device(unsigned int port, un
  }
  
  extern "C" RETRO_API void retro_reset() {
@@ -2039,7 +2044,7 @@ index 9df67913..2aca63c6 100644
  
      if (should_render) {
          frame_time_remainder %= (uint64_t)frame_time_callback.reference;
-@@ -1548,13 +1615,13 @@ extern "C" RETRO_API void retro_run() {
+@@ -1552,13 +1619,13 @@ extern "C" RETRO_API void retro_run() {
      input_polled = false;
      message_displayed_recently = false;
  
@@ -2055,7 +2060,7 @@ index 9df67913..2aca63c6 100644
              {
                  const char *value = get_core_option("mkxp-z_frameSkip");
                  if (!std::strcmp(value, "enabled")) {
-@@ -1602,7 +1669,11 @@ extern "C" RETRO_API void retro_run() {
+@@ -1606,7 +1673,11 @@ extern "C" RETRO_API void retro_run() {
      }
  
      if (should_render) {
@@ -2067,7 +2072,7 @@ index 9df67913..2aca63c6 100644
          if (texture_sync_is_eager) {
              Bitmap::syncDiffs();
          }
-@@ -1624,14 +1695,14 @@ extern "C" RETRO_API void retro_run() {
+@@ -1628,14 +1699,14 @@ extern "C" RETRO_API void retro_run() {
              deinit_sandbox();
              should_render = false;
          }
@@ -2086,7 +2091,7 @@ index 9df67913..2aca63c6 100644
      }
  
      // We need to call `input_poll()` at least once every time `retro_run()` is called
-@@ -1664,18 +1735,18 @@ extern "C" RETRO_API void retro_run() {
+@@ -1668,18 +1739,18 @@ extern "C" RETRO_API void retro_run() {
              fb = frame_buf;
          }
      }
@@ -2109,7 +2114,7 @@ index 9df67913..2aca63c6 100644
          if (new_reference != frame_time_callback.reference) {
              frame_time_callback.reference = new_reference;
              frame_time_callback_enabled = environment(RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK, &frame_time_callback);
-@@ -1701,12 +1772,14 @@ extern "C" RETRO_API void retro_cheat_reset() {
+@@ -1705,12 +1776,14 @@ extern "C" RETRO_API void retro_cheat_reset() {
  }
  
  extern "C" RETRO_API void retro_cheat_set(unsigned int index, bool enabled, const char *code) {
@@ -2125,7 +2130,7 @@ index 9df67913..2aca63c6 100644
  }
  
  extern "C" RETRO_API bool retro_load_game(const struct retro_game_info *info) {
-@@ -1734,12 +1807,19 @@ extern "C" RETRO_API bool retro_load_game(const struct retro_game_info *info) {
+@@ -1738,12 +1811,19 @@ extern "C" RETRO_API bool retro_load_game(const struct retro_game_info *info) {
              glState.refresh();
              shState->sandbox_reinit();
              shState->graphics().sandbox_reinit();
@@ -2145,7 +2150,7 @@ index 9df67913..2aca63c6 100644
          }
      };
      hw_render.context_destroy = []() {
-@@ -1856,7 +1936,11 @@ extern "C" RETRO_API void *retro_get_memory_data(unsigned int id) {
+@@ -1860,7 +1940,11 @@ extern "C" RETRO_API void *retro_get_memory_data(unsigned int id) {
  #ifdef MKXPZ_BIG_ENDIAN
      return nullptr;
  #else
@@ -2158,7 +2163,7 @@ index 9df67913..2aca63c6 100644
  #endif // MKXPZ_BIG_ENDIAN
  }
  
-@@ -1864,11 +1948,26 @@ extern "C" RETRO_API size_t retro_get_memory_size(unsigned int id) {
+@@ -1868,11 +1952,26 @@ extern "C" RETRO_API size_t retro_get_memory_size(unsigned int id) {
  #ifdef MKXPZ_BIG_ENDIAN
      return 0;
  #else
@@ -2213,10 +2218,10 @@ index 1a7ab1c9..ca98b6c2 100644
      extern boost::optional<Input> input;
      extern boost::optional<FileSystem> fs;
 diff --git a/src/filesystem/filesystem.cpp b/src/filesystem/filesystem.cpp
-index 98890baf..a943cbce 100644
+index 472504ba..9b1d6c8c 100644
 --- a/src/filesystem/filesystem.cpp
 +++ b/src/filesystem/filesystem.cpp
-@@ -837,6 +837,13 @@ FileSystem::File::~File() {
+@@ -1111,6 +1111,13 @@ FileSystem::File::~File() {
    }
  }
  
@@ -2230,7 +2235,7 @@ index 98890baf..a943cbce 100644
  static std::string normalizePath(const char *path, bool absolute, const char *current_working_directory = nullptr) {
    // Replace backslashes with forward slashes
    std::string path_str(path);
-@@ -848,9 +855,9 @@ static std::string normalizePath(const char *path, bool absolute, const char *cu
+@@ -1122,9 +1129,9 @@ static std::string normalizePath(const char *path, bool absolute, const char *cu
  
    // If path doesn't start with a forward slash, prepend the current working directory before normalizing
    if (path_str.empty()) {

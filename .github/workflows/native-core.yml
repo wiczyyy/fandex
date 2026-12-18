@@ -22,22 +22,33 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Saved native Ruby build
+        id: rbcache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pkg
+          key: native-ruby-1-${{ hashFiles('spike/ruby/android24-compat.h') }}-${{ hashFiles('.github/workflows/native-core.yml') }}-${{ env.RUBY_VERSION_FULL }}
       - name: Init mkxp-z submodule (syntax-transform patches)
+        if: steps.rbcache.outputs.cache-hit != 'true'
         run: git submodule update --init --depth 1 mkxp-z
       - name: Host tools + baseruby
+        if: steps.rbcache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y autoconf bison gperf
       - uses: ruby/setup-ruby@v1
+        if: steps.rbcache.outputs.cache-hit != 'true'
         with:
           ruby-version: '3.3'
       - name: Locate NDK
+        if: steps.rbcache.outputs.cache-hit != 'true'
         run: |
           NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"
           [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
           echo "TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64" >> "$GITHUB_ENV"
           echo "NDK: $NDK"
       - name: Fetch + patch Ruby
+        if: steps.rbcache.outputs.cache-hit != 'true'
         run: |
           set -e
           git clone -q --depth 1 -b "v$(echo $RUBY_VERSION_FULL | tr . _)" https://github.com/ruby/ruby "$RUNNER_TEMP/ruby-src"
@@ -46,6 +57,7 @@ jobs:
           ruby tool/downloader.rb -d tool -e gnu config.guess config.sub
           autoreconf -i
       - name: Cross-build zlib and libyaml
+        if: steps.rbcache.outputs.cache-hit != 'true'
         run: |
           set -e
           export CC="$TC/bin/aarch64-linux-android${ANDROID_API}-clang" AR="$TC/bin/llvm-ar" RANLIB="$TC/bin/llvm-ranlib"
@@ -55,6 +67,7 @@ jobs:
           curl -fsSL https://github.com/yaml/libyaml/releases/download/0.2.5/yaml-0.2.5.tar.gz | tar xz
           (cd yaml-0.2.5 && CFLAGS="-O2 -fPIC" ./configure --host=aarch64-linux-android --enable-static --disable-shared --prefix="$PREFIX" && make -j$(nproc) && make install) >/dev/null
       - name: Configure, build, install Ruby
+        if: steps.rbcache.outputs.cache-hit != 'true'
         run: |
           set -e
           EXTS="cgi/escape,continuation,coverage,date,digest/bubblebabble,digest,digest/md5,digest/rmd160,digest/sha1,digest/sha2,etc,fcntl,fiber,json,json/generator,json/parser,nkf,objspace,pathname,psych,racc/cparse,rbconfig/sizeof,ripper,stringio,strscan,monitor,zlib,io/wait,socket"
@@ -127,7 +140,7 @@ jobs:
           meson setup build --cross-file cross.ini -Dlibretro=true -Dnative_ruby=true -Dlibretro_save_states=false \
             -Demscripten_threaded=false -Db_lto=true -Db_lto_mode=thin -Dstatic_libstdcpp=false -Dneon=false \
             -Dmri_includes="$RB/Dist/include/ruby-3.3.0" -Dmri_libpath="$RB/Dist/lib" -Dmri_library=ruby-static \
-            -Dc_args="-I$ARCHINC" -Dcpp_args="-I$ARCHINC -fdeclspec" -Dcpp_link_args="$LINKX" -Dc_link_args="$LINKX" > "$RUNNER_TEMP/meson.log" 2>&1 || { tail -60 "$RUNNER_TEMP/meson.log"; exit 1; }
+            -Dc_args="-I$ARCHINC" -Dcpp_args="-I$ARCHINC -fdeclspec" "-Dnative_ruby_link_args=$LINKX" > "$RUNNER_TEMP/meson.log" 2>&1 || { tail -60 "$RUNNER_TEMP/meson.log"; exit 1; }
           tail -5 "$RUNNER_TEMP/meson.log"
           (cd build && ninja -j $(nproc) -k 0 > "$RUNNER_TEMP/ninja.log" 2>&1) || { grep -E "error|FAILED|undefined" "$RUNNER_TEMP/ninja.log" | head -80; exit 1; }
           mkdir -p ../out
