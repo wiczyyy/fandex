@@ -29,3 +29,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - 2026-12-18: picture-copy cache off natively, picture-file log
 - merged main (fandex.rb picture change); rebuild
 - merged main: HM7 flat fallback
+- merged main: ensure-retry fix
