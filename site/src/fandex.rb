@@ -1180,6 +1180,26 @@ module FanDex
     lines[i] = fixed
     lines.join
   end
+
+  # Very old Ruby (1.8) allowed "when 0:" in a case statement; modern Ruby
+  # refuses it with "unexpected ':'" (Pokemon GS Vitro's sound scripts).
+  # Rewrite only the lines Ruby names to "when 0 then", which means the same.
+  def self.fix_when_colon_lines(src, err)
+    return nil unless src.is_a?(::String)
+    nums = err.message.to_s.scan(/:(\d+): syntax error, unexpected ':'/).flatten.map(&:to_i).uniq
+    return nil if nums.empty?
+    lines = src.lines
+    changed = false
+    nums.each do |n|
+      i = n - 1
+      next if i < 0 || i >= lines.length
+      fixed = lines[i].sub(/\A(\s*when\s+[^:#\r\n]*[^:\s])\s*:(?!:)/) { "#{$1} then" }
+      next if fixed == lines[i]
+      lines[i] = fixed
+      changed = true
+    end
+    changed ? lines.join : nil
+  end
 end
 
 class << TOPLEVEL_BINDING.receiver
@@ -1192,8 +1212,13 @@ class << TOPLEVEL_BINDING.receiver
     rescue ::SyntaxError => e
       tries += 1
       fixed = tries <= 12 ? FanDex.fix_multibyte_line(src, e) : nil
-      raise unless fixed
-      FanDex.log("Script #{file}: fixed an old-style byte escape on line #{e.message[/:(\d+): invalid/, 1]}") if tries == 1
+      if fixed
+        FanDex.log("Script #{file}: fixed an old-style byte escape on line #{e.message[/:(\d+): invalid/, 1]}") if tries == 1
+      else
+        fixed = tries <= 12 ? FanDex.fix_when_colon_lines(src, e) : nil
+        raise unless fixed
+        FanDex.log("Script #{file}: fixed old-style 'when x:' lines")
+      end
       src = fixed
       retry
     end
