@@ -223,6 +223,8 @@ jobs:
     needs: [core, rtp]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
     env:
       LIBRETRODROID_COMMIT: aa8a84c
     steps:
@@ -268,3 +270,12 @@ jobs:
         with:
           name: FanDex-native-test-apk
           path: FanDex-native-test.apk
+      - name: Publish as an experimental pre-release (never the latest release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "native-test-${{ github.run_number }}" FanDex-native-test.apk \
+            --prerelease --latest=false \
+            --title "FanDex Native Test ${{ github.run_number }} (experimental)" \
+            --notes "Experimental build that runs game Ruby natively instead of in the sandbox. Installs next to the normal FanDex. Not for everyday play." \
+            --target "${{ github.sha }}"
