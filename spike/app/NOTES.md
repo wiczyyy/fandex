@@ -32,3 +32,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: ensure-retry fix
 - merged main: key trace
 - merged main: play time guard
+- merged main: picture trace
