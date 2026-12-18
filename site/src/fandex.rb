@@ -2619,8 +2619,16 @@ module FanDex
                 end
               end
             end
-            FanDex::Paths.note_missing(a[0]) unless FanDex::Paths.raw_exist?(q)
+            found = FanDex::Paths.raw_exist?(q)
+            FanDex::Paths.note_missing(a[0]) unless found
             a = [q]
+            if found
+              st = FanDex::PicMemo.stamp(q)
+              return self if st && FanDex::PicMemo.copy_into(self, q, st)
+              fandex_raw_initialize(q)
+              FanDex::PicMemo.keep(self, q, st) if st
+              return self
+            end
           end
           fandex_raw_initialize(*a)
         end
@@ -2631,6 +2639,86 @@ module FanDex
     end
   end
 end
+# Pictures kept in memory (Gadir Deluxe, #159): many games throw away a map's
+# tileset, autotiles and character pictures when the player walks to another
+# map, then read and unpack the same files again, a 0.1-0.2 s pause at every
+# door. A copy of each picture file loaded is kept (up to a set amount of
+# memory, oldest dropped first), and a picture asked for again is copied from
+# it, which is much quicker than reading the file. The game always gets its
+# own copy, and a file changed on disk is read again.
+module FanDex
+  module PicMemo
+    LIMIT = 32 * 1024 * 1024 # all kept pictures together, in bytes
+    BIG = 12 * 1024 * 1024   # a single picture bigger than this isn't kept
+    @list = {} # key => [kept copy, file stamp, bytes]; oldest first
+    @bytes = 0
+    @off = false
+    @hits = 0
+
+    def self.stamp(path)
+      return nil if @off
+      s = ::File.stat(path)
+      [s.mtime.to_i, s.size]
+    rescue StandardError
+      nil
+    end
+
+    def self.copy_into(bm, path, st)
+      key = [bm.class, path]
+      x = @list.delete(key)
+      return false unless x
+      if x[1] != st || (x[0].disposed? rescue true)
+        drop(x)
+        return false
+      end
+      bm.send(:initialize_copy, x[0])
+      (bm.font = ::Font.new) rescue nil # today's default font, as a fresh load gets
+      @list[key] = x
+      @hits += 1
+      FanDex.log("Pictures: reusing kept copies (quicker map changes)") if @hits == 1
+      true
+    rescue StandardError => e
+      drop(x) if x
+      off(e)
+      false
+    end
+
+    def self.keep(bm, path, st)
+      return if @off
+      return if (bm.disposed? rescue true)
+      return if (bm.respond_to?(:animated?) && bm.animated?) || (bm.respond_to?(:hires) && bm.hires)
+      bytes = bm.width * bm.height * 4
+      return if bytes > BIG
+      kept = bm.class.allocate
+      kept.send(:initialize_copy, bm)
+      key = [bm.class, path]
+      old = @list.delete(key)
+      drop(old) if old
+      @list[key] = [kept, st, bytes]
+      @bytes += bytes
+      while @bytes > LIMIT && !@list.empty?
+        k = @list.keys.first
+        drop(@list.delete(k))
+      end
+    rescue StandardError => e
+      off(e)
+    end
+
+    def self.drop(e)
+      @bytes -= e[2]
+      (e[0].dispose unless e[0].disposed?) rescue nil
+    end
+
+    def self.off(e)
+      return if @off
+      @off = true
+      @list.each_value { |x| drop(x) }
+      @list = {}
+      FanDex.log("Pictures: keeping copies switched off (#{e.class})")
+    end
+  end
+end
+
 # Only in the app: the web player's engine already finds files in any case.
 FanDex::Paths.install if "%FANDEX_PLATFORM%" == "android"
 
