@@ -29,6 +29,8 @@ env:
 jobs:
   # The engine takes a long time to build, so it is kept between runs and only
   # rebuilt when the engine sources change or ENGINE_VERSION is bumped.
+  # Only the patches directly in engine-patches/ count here: engine-patches/android/
+  # (Android-only patches) and engine-patches/proposed/ (notes) don't change this engine.
   engine-cache:
     name: Check for a saved engine build
     runs-on: ubuntu-latest
@@ -45,7 +47,7 @@ jobs:
           path: |
             retroarch/mkxp-z_libretro.js
             retroarch/mkxp-z_libretro.wasm
-          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/**') }}
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/*') }}
           lookup-only: true
 
   download-rpg-maker-xp-rtp:
@@ -245,7 +247,7 @@ jobs:
           path: |
             retroarch/mkxp-z_libretro.js
             retroarch/mkxp-z_libretro.wasm
-          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/**') }}
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/*') }}
   build-site:
     needs:
       - engine-cache
@@ -268,7 +270,7 @@ jobs:
           path: |
             retroarch/mkxp-z_libretro.js
             retroarch/mkxp-z_libretro.wasm
-          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/**') }}
+          key: engine-${{ env.ENGINE_VERSION }}-${{ hashFiles('.gitmodules', 'engine-patches/*') }}
           fail-on-cache-miss: true
 
       - name: Download freshly built engine

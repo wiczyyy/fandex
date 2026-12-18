@@ -1,0 +1,17 @@
+--- a/binding-sandbox/wasi.cpp
++++ b/binding-sandbox/wasi.cpp
+@@ -48,6 +48,14 @@
+ 
+ static const std::pair<std::string, std::string> wasi_env[] = {
+     {"HOME", "/Save"},
++    // FanDex: fewer, bigger garbage collections. Each one of these makes the
++    // game's Ruby stop and walk its whole call stack, which is slow here.
++    // Only timing and memory use change; no game sees a difference.
++    {"RUBY_GC_HEAP_0_INIT_SLOTS", "250000"},
++    {"RUBY_GC_HEAP_1_INIT_SLOTS", "60000"},
++    {"RUBY_GC_MALLOC_LIMIT", "33554432"},
++    {"RUBY_GC_MALLOC_LIMIT_MAX", "67108864"},
++    {"RUBY_GC_OLDMALLOC_LIMIT", "33554432"},
+ };
+ static constexpr wasm_size_t wasi_env_size = sizeof wasi_env / sizeof *wasi_env;
+ 

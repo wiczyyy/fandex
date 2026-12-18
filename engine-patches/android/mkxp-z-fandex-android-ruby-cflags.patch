@@ -1,0 +1,13 @@
+--- a/meson.build
++++ b/meson.build
+@@ -783,7 +783,9 @@
+                 '-Wno-unused-value',
+                 '-Wno-unused-variable',
+                 '-Wno-unused-but-set-variable',
+-            ] + (is_clang ? [] : ['-fsignaling-nans']),
++            ] + (is_clang ? [] : ['-fsignaling-nans'])
++              # FanDex: Android only. The generated code never reads errno after a math call, and never needs frame pointers.
++              + (host_system == 'android' and is_clang ? ['-fno-math-errno', '-fomit-frame-pointer'] : []),
+             include_directories: [
+                 include_directories('binding-sandbox'),
+                 include_directories(libretro_stage1_path),

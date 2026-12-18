@@ -8,7 +8,8 @@ on:
     paths:
       - 'android/**'
       - 'site/src/fandex.rb'
-      - 'engine-patches/**'
+      - 'engine-patches/*'
+      - 'engine-patches/android/*'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -34,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: key
-        run: echo "key=android-core-${CORE_VERSION}-$(git ls-tree HEAD mkxp-z | awk '{print $3}')-${{ hashFiles('engine-patches/**') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=android-core-${CORE_VERSION}-$(git ls-tree HEAD mkxp-z | awk '{print $3}')-${{ hashFiles('engine-patches/*', 'engine-patches/android/*') }}" >> "$GITHUB_OUTPUT"
       - id: lookup
         uses: actions/cache/restore@v4
         with:
@@ -136,6 +137,12 @@ jobs:
           cp engine-patches/physfs-fandex-speed.patch mkxp-z/subprojects/packagefiles/
           sed -i 's/^diff_files = \(.*\)$/diff_files = \1, physfs-fandex-speed.patch/' mkxp-z/subprojects/physfs.wrap
           cat mkxp-z/subprojects/physfs.wrap
+      - name: Add FanDex Android-only speed patches
+        run: |
+          # Two small compiler flags for the game Ruby's generated C code, and bigger
+          # starting sizes for Ruby's garbage collector so it runs less often.
+          git -C mkxp-z apply ../engine-patches/android/mkxp-z-fandex-android-ruby-cflags.patch
+          git -C mkxp-z apply ../engine-patches/android/mkxp-z-fandex-gc-env.patch
       - name: Build
         run: |
           # The newest NDK's C++ library breaks a bundled audio library (fmt), so use NDK 26.

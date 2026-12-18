@@ -1,0 +1,148 @@
+--- a/binding-sandbox/wasm-rt.cpp
++++ b/binding-sandbox/wasm-rt.cpp
+@@ -26,6 +26,10 @@
+ #include "forced-assert.h"
+ #include "wasm-rt.h"
+ 
++#ifdef MKXPZ_WASM_GUARD_PAGES
++#  include <sys/mman.h>
++#endif
++
+ //#define WASM_RT_DEBUG
+ 
+ #define WASM_PAGE_SIZE ((uint64_t)65536U)
+@@ -34,6 +38,11 @@
+ 
+ #define WASM_MAX_SIZE std::min((uint64_t)(mkxp_sandbox::wasm_size_t)-1, (uint64_t)SIZE_MAX)
+ 
++#ifdef MKXPZ_WASM_GUARD_PAGES
++// 4 GiB of memory plus 4 GiB for the largest address plus offset a 32-bit access can reach, plus one wasm page
++#define WASM_RESERVE_SIZE (((uint64_t)1 << 33) + WASM_PAGE_SIZE)
++#endif
++
+ extern "C" bool wasm_rt_is_initialized(void) {
+     return true;
+ }
+@@ -85,6 +94,22 @@
+         MKXPZ_THROW(std::bad_alloc());
+     }
+     LOG_PRINTF(RETRO_LOG_DEBUG, "VM memory initialized with capacity %llu bytes (%u pages)\n", (unsigned long long)memory->capacity, (unsigned int)WASM_MIN_PAGES);
++#ifdef MKXPZ_WASM_GUARD_PAGES
++    // The "capacity" is only a number kept for save states now; the address space is reserved up front and never moves.
++    void *base = mmap(nullptr, (size_t)WASM_RESERVE_SIZE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++    if (base == MAP_FAILED) {
++        LOG_PRINT(RETRO_LOG_ERROR, "[FanDex] Could not reserve address space for the game memory\n");
++        MKXPZ_THROW(std::bad_alloc());
++    }
++    memory->private_data = (uint8_t *)base;
++    if (memory->size != 0 && mprotect(base, (size_t)memory->size, PROT_READ | PROT_WRITE) != 0) {
++        munmap(base, (size_t)WASM_RESERVE_SIZE);
++        MKXPZ_THROW(std::bad_alloc());
++    }
++    memory->pages = initial_pages;
++    memory->data = memory->private_data;
++    // Fresh anonymous pages are already zero.
++#else
+     memory->private_data = (uint8_t *)std::malloc(std::max((size_t)memory->size, (size_t)WASM_MIN_PAGES * (size_t)WASM_PAGE_SIZE));
+     if (memory->private_data == nullptr) {
+         MKXPZ_THROW(std::bad_alloc());
+@@ -96,6 +121,7 @@
+     memory->data = memory->private_data;
+ #endif
+     std::memset(memory->data, 0, memory->size);
++#endif // MKXPZ_WASM_GUARD_PAGES
+ }
+ 
+ extern "C" void wasm_rt_replace_memory(wasm_rt_memory_t *memory, size_t size, size_t capacity) {
+@@ -106,6 +132,23 @@
+         MKXPZ_THROW(std::bad_alloc());
+     }
+ 
++#ifdef MKXPZ_WASM_GUARD_PAGES
++    if (size < memory->size) {
++        // Make everything past the new end unreachable again and give its pages back.
++        madvise(memory->data + size, (size_t)memory->size - size, MADV_DONTNEED);
++        if (mprotect(memory->data + size, (size_t)memory->size - size, PROT_NONE) != 0) {
++            MKXPZ_THROW(std::bad_alloc());
++        }
++    } else if (size > memory->size) {
++        if (mprotect(memory->data + memory->size, size - (size_t)memory->size, PROT_READ | PROT_WRITE) != 0) {
++            MKXPZ_THROW(std::bad_alloc());
++        }
++    }
++    memory->capacity = capacity;
++    memory->pages = size / WASM_PAGE_SIZE;
++    memory->size = size;
++    std::memset(memory->data, 0, memory->size);
++#else
+     if (capacity != memory->capacity) {
+         std::free(memory->private_data);
+         if ((memory->private_data = (uint8_t *)std::malloc(capacity)) == nullptr) {
+@@ -122,6 +165,7 @@
+     memory->data = memory->private_data;
+ #endif
+     std::memset(memory->data, 0, memory->size);
++#endif // MKXPZ_WASM_GUARD_PAGES
+ }
+ 
+ extern "C" uint32_t wasm_rt_grow_memory(wasm_rt_memory_t *memory, uint32_t pages) {
+@@ -137,6 +181,22 @@
+ 
+     LOG_PRINTF(RETRO_LOG_DEBUG, "VM memory grown to %llu bytes (%u pages)\n", (unsigned long long)new_size, (unsigned int)new_pages);
+ 
++#ifdef MKXPZ_WASM_GUARD_PAGES
++    // Nothing is copied or moved: just make the next part of the reserved space usable.
++    if (new_size > memory->size && mprotect(memory->data + memory->size, (size_t)(new_size - memory->size), PROT_READ | PROT_WRITE) != 0) {
++        LOG_PRINTF(RETRO_LOG_ERROR, "[FanDex] Game memory could not grow from %llu to %llu bytes\n", (unsigned long long)memory->size, (unsigned long long)new_size);
++        return -1;
++    }
++    if (new_size > memory->capacity) {
++        // Only kept in step because save states store it.
++        size_t new_capacity = memory->capacity;
++        while (new_size > new_capacity) {
++            new_capacity += new_capacity >> 3;
++        }
++        memory->capacity = new_capacity;
++    }
++    // The new pages have never been used, so they are already zero.
++#else
+     if (new_size > memory->capacity) {
+         size_t new_capacity = memory->capacity;
+         if (new_capacity < memory->capacity) { // Unsigned integer overflow
+@@ -170,6 +230,7 @@
+     memory->data = memory->private_data;
+     std::memset(memory->data + memory->size, 0, new_size - memory->size);
+ #endif // MKXPZ_BIG_ENDIAN
++#endif // MKXPZ_WASM_GUARD_PAGES
+ 
+     uint32_t old_pages = memory->pages;
+     memory->pages = new_pages;
+@@ -178,7 +239,11 @@
+ }
+ 
+ extern "C" void wasm_rt_free_memory(wasm_rt_memory_t *memory) {
++#ifdef MKXPZ_WASM_GUARD_PAGES
++    munmap(memory->private_data, (size_t)WASM_RESERVE_SIZE);
++#else
+     std::free(memory->private_data);
++#endif
+ }
+ 
+ extern "C" void wasm_rt_allocate_funcref_table(wasm_rt_funcref_table_t *table, uint32_t elements, uint32_t max_elements) {
+--- a/binding-sandbox/wasm-rt.h
++++ b/binding-sandbox/wasm-rt.h
+@@ -31,6 +31,14 @@
+ 
+ #include <mkxp-sandbox-ruby-func-types.h>
+ 
++/* FanDex (Android arm64 only): let the hardware check the game Ruby's memory accesses instead of
++   comparing every address in software. wasm-rt.cpp reserves 8 GiB of address space with nothing
++   readable behind the used part, so a bad access faults exactly where it used to trap. */
++#if defined(__ANDROID__) && defined(__aarch64__) && !defined(MKXPZ_BIG_ENDIAN) && !defined(MKXPZ_NO_GUARD_PAGES)
++#  define MKXPZ_WASM_GUARD_PAGES 1
++#  define WASM_RT_MEMCHECK_GUARD_PAGES 1
++#endif
++
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
