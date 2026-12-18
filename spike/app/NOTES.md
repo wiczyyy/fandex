@@ -25,3 +25,4 @@ CI: `.github/workflows/native-core.yml` (jobs ruby, core, rtp, apk). Artifacts: 
 ## Status after device tests (native-test-10 .. 12, World Frontier on AYN Thor)
 Boots, reaches character select and plays; Ruby test 16 ms (sandbox 113 ms), game scripts 7-9 ms/frame. Fixed on the way: virtual `require_relative` for /System preload scripts, Ruby compat patch (no private enforcement), $stdout/$stderr to the libretro log, `Input.*ex?` integer codes are scancodes (as in the sandbox binding), not Windows virtual keys (that made Enter/0x28 act as Down and vice versa).
 Remaining known gaps: GL context loss on pause/resume (textures), saves are written into the game folder (not <saves>/mkxp-z/Saves; no migration), games with encrypted archives (rgssad/rgss3a) are not readable by Ruby File/load, no save states, one game per process (:game process is killed on close), UnRAR not bundled in the test APK.
+- merged main again (NilClass#eval delegate for RGSS1 games)
