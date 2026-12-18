@@ -186,3 +186,85 @@ jobs:
           path: |
             ${{ runner.temp }}/meson.log
             ${{ runner.temp }}/ninja.log
+
+  rtp:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
+          sudo apt update || true
+          sudo add-apt-repository -y universe >/dev/null 2>&1; sudo apt-get update -qq; sudo apt install -y curl python3-pip innoextract || (sleep 20; sudo apt update; sudo apt install -y curl python3-pip innoextract)
+          pip3 install --break-system-packages rpzip || pip3 install rpzip
+      - name: Restore run time package from cache
+        id: cache-rtp
+        uses: actions/cache@v4
+        with:
+          key: xp_rtp104e.exe
+          path: xp_rtp104e.exe
+      - name: Download run time package if not cached
+        if: steps.cache-rtp.outputs.cache-hit != 'true'
+        run: |
+          curl -Lko xp_rtp104e.exe https://dl.komodo.jp/rpgmakerweb/run-time-packages/xp_rtp104e.exe
+          [ "$(sha256sum xp_rtp104e.exe | cut -d ' ' -f 1)" = 'b3bd20ad7f413b40ac233aafd2e061de1dc429c2eadb59d0b3157ba3c47f16b2' ]
+      - name: Pack run time package files
+        run: |
+          innoextract xp_rtp104e.exe
+          cd app
+          rpzip -r ../Standard.mkxpz *
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-Standard.mkxpz
+          path: Standard.mkxpz
+
+  # Debug-signed (the repo's public test key, never the release key) test APK, installs next to the real FanDex
+  # (applicationId app.fandex.native). Artifact only; nothing is published.
+  apk:
+    needs: [core, rtp]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LIBRETRODROID_COMMIT: aa8a84c
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-core-so
+          path: native-core-so
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-Standard.mkxpz
+          path: android/app/src/main/assets
+      - name: Apply native-core app changes and put files in place
+        run: |
+          set -e
+          git apply spike/app/native-app.patch
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp native-core-so/libmkxp-z_libretro_android.so android/app/src/main/jniLibs/arm64-v8a/
+          cp native-core-so/ruby-stdlib-3.3.0.zip android/app/src/main/assets/
+          # keep the stdlib zip uncompressed in the APK (it is already a zip)
+          cp site/src/fandex.rb android/app/src/main/assets/fandex.rb
+          git clone -q https://github.com/Swordfish90/LibretroDroid android/libretrodroid-src
+          cd android/libretrodroid-src
+          git checkout -q "$LIBRETRODROID_COMMIT"
+          git submodule update --init --recursive -q
+          git apply ../libretrodroid-gles-only.patch
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Android build tools
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" > /dev/null
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          sed -i "s/noCompress 'mkxpz'/noCompress 'mkxpz', 'zip'/" app/build.gradle
+          for try in 1 2 3; do ./gradlew --no-daemon assembleDebug 2>&1 | tail -25 && [ -f app/build/outputs/apk/debug/app-debug.apk ] && break; [ $try = 3 ] && exit 1; echo "Retrying in 60s"; sleep 60; done
+          cp app/build/outputs/apk/debug/app-debug.apk ../FanDex-native-test.apk
+          ls -la ../FanDex-native-test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FanDex-native-test-apk
+          path: FanDex-native-test.apk

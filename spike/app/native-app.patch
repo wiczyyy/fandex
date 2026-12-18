@@ -1,0 +1,97 @@
+diff --git a/android/app/build.gradle b/android/app/build.gradle
+index 4343048..f5ab048 100644
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -7,6 +7,7 @@ android {
+ 
+     defaultConfig {
+         applicationId "app.fandex"
++        applicationIdSuffix ".native"
+         minSdkVersion 26
+         targetSdkVersion 34
+         versionCode Integer.parseInt(System.getenv("FANDEX_VERSION_CODE") ?: "1")
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+index 9a504c7..210794d 100644
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -28,7 +28,7 @@
+ 
+     <application
+         android:name=".FanDexApp"
+-        android:label="FanDex"
++        android:label="FanDex Native Test"
+         android:icon="@mipmap/ic_launcher"
+         android:roundIcon="@mipmap/ic_launcher"
+         android:theme="@style/Theme.FanDex"
+@@ -55,6 +55,7 @@
+         <activity
+             android:name=".GameActivity"
+             android:exported="false"
++            android:process=":game"
+             android:screenOrientation="sensorLandscape"
+             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+             android:theme="@style/Theme.FanDex.Game" />
+diff --git a/android/app/src/main/java/app/fandex/GameActivity.kt b/android/app/src/main/java/app/fandex/GameActivity.kt
+index faf84c6..fd9e508 100644
+--- a/android/app/src/main/java/app/fandex/GameActivity.kt
++++ b/android/app/src/main/java/app/fandex/GameActivity.kt
+@@ -524,13 +524,14 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
+         android.view.Choreographer.getInstance().removeFrameCallback(pacer)
+         http?.stop()
+         super.onDestroy()
++        // Native-Ruby core: Ruby cannot be started a second time in one process, and the game runs in this
++        // activity's own process (android:process=":game"), so this process must go away when the game is closed.
+         if (restartAfterClose) {
+             val again = Intent(applicationContext, GameActivity::class.java).putExtras(intent)
+                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+-            val app = applicationContext
+-            // The engine shuts down on its own thread; give it a moment.
+-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ app.startActivity(again) }, 900)
++            runCatching { applicationContext.startActivity(again) }
+         }
++        android.os.Process.killProcess(android.os.Process.myPid())
+     }
+ 
+     // ---- Menu ----
+diff --git a/android/app/src/main/java/app/fandex/Setup.kt b/android/app/src/main/java/app/fandex/Setup.kt
+index bf158df..d47d965 100644
+--- a/android/app/src/main/java/app/fandex/Setup.kt
++++ b/android/app/src/main/java/app/fandex/Setup.kt
+@@ -27,11 +27,37 @@ object Setup {
+             ctx.assets.open("Standard.mkxpz").use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 20) } }
+             tmp.renameTo(rtpFile)
+         }
++        extractRubyStdlib(ctx, mk)
+         val preload = File(mk, "Scripts/Preload").apply { mkdirs() }
+         val script = ctx.assets.open("fandex.rb").bufferedReader().readText().replace("%FANDEX_SCREEN%", screen).replace("%FANDEX_STILL_TILES%", if (still) "yes" else "no").replace("%FANDEX_PLATFORM%", "android").replace("%FANDEX_MAP_OPT%", if (mapOpt) "yes" else "no")
+         File(preload, "fandex.rb").writeText(script)
+     }
+ 
++    // Native-Ruby core only: the Ruby standard library (shipped as the asset ruby-stdlib-3.3.0.zip) goes to
++    // <system>/mkxp-z/ruby/lib/ruby/3.3.0, where the core puts it on Ruby's load path.
++    fun extractRubyStdlib(ctx: Context, mk: File) {
++        val dest = File(mk, "ruby/lib/ruby/3.3.0")
++        val size = runCatching { ctx.assets.openFd("ruby-stdlib-3.3.0.zip").use { it.length } }.getOrDefault(-1L)
++        val marker = File(mk, "ruby/stdlib.size")
++        if (size > 0 && dest.isDirectory && marker.isFile && marker.readText().trim() == size.toString()) return
++        dest.deleteRecursively()
++        dest.mkdirs()
++        java.util.zip.ZipInputStream(ctx.assets.open("ruby-stdlib-3.3.0.zip").buffered(1 shl 16)).use { zin ->
++            var e = zin.nextEntry
++            while (e != null) {
++                val out = File(dest, e.name)
++                if (!out.canonicalPath.startsWith(dest.canonicalPath + File.separator)) { e = zin.nextEntry; continue }
++                if (e.isDirectory) out.mkdirs() else {
++                    out.parentFile?.mkdirs()
++                    out.outputStream().use { zin.copyTo(it, 1 shl 16) }
++                }
++                e = zin.nextEntry
++            }
++        }
++        marker.writeText(size.toString())
++        android.util.Log.i("FanDex", "Ruby stdlib extracted to $dest")
++    }
++
+     // Games with huge sprite folders (Infinite Fusion and its relatives) take
+     // many minutes to index on Android storage. Games made for this engine use
+     // exact file names, so switch the index off in their own settings file.
