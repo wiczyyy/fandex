@@ -213,6 +213,7 @@ module Graphics
       FanDex.hook_map_log
       FanDex.hook_shadows
       FanDex.hook_messages
+      FanDex.default_25d_off
       FanDex.hook_prof_late
       FanDex::Talk.hook
       FanDex::MapOpt.install if FanDex::MAP_OPT
@@ -499,6 +500,29 @@ module FanDex
     log("Map lookups remembered (grass, terrain, event comments)")
   rescue StandardError, NoMethodError => e
     log("Map lookups not remembered: #{e.class}")
+  end
+
+  # Pokemon World Frontier's "Modo 2.5D" is very heavy in script code: about 22
+  # frames a second on the AYN Thor, about 40 with it off. Start each save with it
+  # off, once. The choice lives in the save ($PokemonSystem), so a player who turns
+  # it back on in the game's options keeps it on.
+  def self.default_25d_off
+    @d25_n = (@d25_n || 0) + 1
+    return unless @d25_n % 60 == 0
+    return unless defined?(::Visual25D) && $PokemonSystem && ::Visual25D.respond_to?(:enabled=)
+    return unless ($scene.is_a?(::Scene_Map) rescue false)
+    ps = $PokemonSystem
+    return if ps.instance_variable_get(:@fandex_25d_default)
+    @d25_title = (::System.game_title.to_s rescue "") unless defined?(@d25_title)
+    return unless @d25_title =~ /frontier/i
+    ps.instance_variable_set(:@fandex_25d_default, true)
+    if ::Visual25D.enabled
+      ::Visual25D.enabled = false
+      log("2.5D mode switched off for this save (it is slow on phones and handhelds; turn it back on in Options if you like)")
+    end
+  rescue StandardError => e
+    @d25_n = -100000000
+    log("2.5D default skipped: #{e.class}")
   end
 
   def self.time_frame(t0, t1)

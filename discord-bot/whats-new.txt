@@ -1,5 +1,5 @@
-# 0.1.324
-- Pokémon World Frontier: the black screen after New Game now clears, and the crashes after it (walking right after the controls menu, and the character select screen) are fixed. The companion's live map now shows too. Tip: if it runs slowly, turn off "Modo 2.5D" in the game's options.
+# 0.1.325
+- Pokémon World Frontier: the black screen after New Game now clears, and the crashes after it (walking right after the controls menu, and the character select screen) are fixed. The companion's live map now shows too. "Modo 2.5D" (the heavy 3D-style map effect) now starts switched off, which makes it run much better on handhelds. You can turn it back on in the game's options.
 - Unbreakable Ties: fixed the freeze (FanDex's PC step could call itself over and over). Busy maps run a little lighter.
 - Pokémon Realidea System: fixed the crash at start-up.
 - Pokémon Anil: the options screen error is fixed. Pokémon Añil is now one entry in the catalog instead of two.
