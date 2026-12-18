@@ -89,7 +89,7 @@ jobs:
           set -e
           cd "$RUNNER_TEMP/build"
           make -j$(nproc)
-          echo '--- missing/ replacements compiled in:'; ls missing 2>/dev/null; grep -E '^(LIBOBJS|MISSING) *=' Makefile
+          echo '--- missing/ replacements compiled in:'; grep -E '^(LIBOBJS|MISSING) *=' Makefile || true; ls *.o | grep -i -E 'memcmp|strlcpy|setproctitle|strchr|explicit' || true
           make install DESTDIR="$RUNNER_TEMP/out"
           find "$RUNNER_TEMP/out" -name '*.a' | head -80
 
