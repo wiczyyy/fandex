@@ -26,6 +26,46 @@ object Reporter {
     private fun version(ctx: Context) =
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
 
+    // A fixed amount of plain work on one core, best of three, so a slow phone
+    // can be told from a throttled one without any game running. Then the
+    // clock speed of each core right after it (now / highest, in MHz) and the
+    // phone's own heat level.
+    private fun speedTest(ctx: Context): String {
+        var sink = 0L
+        var best = Long.MAX_VALUE
+        repeat(3) {
+            val t = System.nanoTime()
+            var x = 88172645463325252L
+            var s = 0L
+            for (i in 0 until 12_000_000) {
+                x = x xor (x shl 13); x = x xor (x ushr 7); x = x xor (x shl 17)
+                s += x and 0xff
+            }
+            sink += s
+            val ms = (System.nanoTime() - t) / 1_000_000
+            if (ms < best) best = ms
+        }
+        val out = StringBuilder("one-core test $best ms (lower is faster)")
+        if (sink == 42L) out.append(" ")
+        runCatching {
+            val n = Runtime.getRuntime().availableProcessors()
+            val clocks = (0 until n).map { i ->
+                val d = "/sys/devices/system/cpu/cpu$i/cpufreq/"
+                val cur = File(d + "scaling_cur_freq").readText().trim().toLong() / 1000
+                val max = File(d + "cpuinfo_max_freq").readText().trim().toLong() / 1000
+                "$cur/$max"
+            }
+            out.append(", clocks ").append(clocks.joinToString(" "))
+        }.onFailure { out.append(", clocks not readable") }
+        if (Build.VERSION.SDK_INT >= 29) runCatching {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            val names = listOf("none", "light", "moderate", "severe", "critical", "emergency", "shutdown")
+            val st = pm.currentThermalStatus
+            out.append(", heat ").append(names.getOrElse(st) { st.toString() })
+        }
+        return out.toString()
+    }
+
     fun device(): String = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
 
     // Things that tell a fast phone from a slow one.
@@ -41,6 +81,7 @@ object Reporter {
         if (Build.VERSION.SDK_INT >= 31) append(", chip ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}")
         else append(", board ${Build.HARDWARE}")
         append("\n")
+        runCatching { append("Phone speed: ${speedTest(ctx)}\n") }
         runCatching {
             val m = ctx.resources.displayMetrics
             append("Screen: ${m.widthPixels}x${m.heightPixels}")

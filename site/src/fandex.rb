@@ -307,6 +307,7 @@ module FanDex
 
   def self.frame_hooks
     n = @hook_n = (@hook_n || 0) + 1
+    MapOpt.tick
     match_screen_size if n % 60 == 1
     if n % 30 == 1
       hook_events
@@ -1180,6 +1181,26 @@ module FanDex
     lines[i] = fixed
     lines.join
   end
+
+  # Very old Ruby (1.8) allowed "when 0:" in a case statement; modern Ruby
+  # refuses it with "unexpected ':'" (Pokemon GS Vitro's sound scripts).
+  # Rewrite only the lines Ruby names to "when 0 then", which means the same.
+  def self.fix_when_colon_lines(src, err)
+    return nil unless src.is_a?(::String)
+    nums = err.message.to_s.scan(/:(\d+): syntax error, unexpected ':'/).flatten.map(&:to_i).uniq
+    return nil if nums.empty?
+    lines = src.lines
+    changed = false
+    nums.each do |n|
+      i = n - 1
+      next if i < 0 || i >= lines.length
+      fixed = lines[i].sub(/\A(\s*when\s+[^:#\r\n]*[^:\s])\s*:(?!:)/) { "#{$1} then" }
+      next if fixed == lines[i]
+      lines[i] = fixed
+      changed = true
+    end
+    changed ? lines.join : nil
+  end
 end
 
 class << TOPLEVEL_BINDING.receiver
@@ -1192,8 +1213,13 @@ class << TOPLEVEL_BINDING.receiver
     rescue ::SyntaxError => e
       tries += 1
       fixed = tries <= 12 ? FanDex.fix_multibyte_line(src, e) : nil
-      raise unless fixed
-      FanDex.log("Script #{file}: fixed an old-style byte escape on line #{e.message[/:(\d+): invalid/, 1]}") if tries == 1
+      if fixed
+        FanDex.log("Script #{file}: fixed an old-style byte escape on line #{e.message[/:(\d+): invalid/, 1]}") if tries == 1
+      else
+        fixed = tries <= 12 ? FanDex.fix_when_colon_lines(src, e) : nil
+        raise unless fixed
+        FanDex.log("Script #{file}: fixed old-style 'when x:' lines")
+      end
       src = fixed
       retry
     end
@@ -2594,8 +2620,16 @@ module FanDex
                 end
               end
             end
-            FanDex::Paths.note_missing(a[0]) unless FanDex::Paths.raw_exist?(q)
+            found = FanDex::Paths.raw_exist?(q)
+            FanDex::Paths.note_missing(a[0]) unless found
             a = [q]
+            if found
+              st = FanDex::PicMemo.stamp(q)
+              return self if st && FanDex::PicMemo.copy_into(self, q, st)
+              fandex_raw_initialize(q)
+              FanDex::PicMemo.keep(self, q, st) if st
+              return self
+            end
           end
           fandex_raw_initialize(*a)
         end
@@ -2606,6 +2640,86 @@ module FanDex
     end
   end
 end
+# Pictures kept in memory (Gadir Deluxe, #159): many games throw away a map's
+# tileset, autotiles and character pictures when the player walks to another
+# map, then read and unpack the same files again, a 0.1-0.2 s pause at every
+# door. A copy of each picture file loaded is kept (up to a set amount of
+# memory, oldest dropped first), and a picture asked for again is copied from
+# it, which is much quicker than reading the file. The game always gets its
+# own copy, and a file changed on disk is read again.
+module FanDex
+  module PicMemo
+    LIMIT = 32 * 1024 * 1024 # all kept pictures together, in bytes
+    BIG = 12 * 1024 * 1024   # a single picture bigger than this isn't kept
+    @list = {} # key => [kept copy, file stamp, bytes]; oldest first
+    @bytes = 0
+    @off = false
+    @hits = 0
+
+    def self.stamp(path)
+      return nil if @off
+      s = ::File.stat(path)
+      [s.mtime.to_i, s.size]
+    rescue StandardError
+      nil
+    end
+
+    def self.copy_into(bm, path, st)
+      key = [bm.class, path]
+      x = @list.delete(key)
+      return false unless x
+      if x[1] != st || (x[0].disposed? rescue true)
+        drop(x)
+        return false
+      end
+      bm.send(:initialize_copy, x[0])
+      (bm.font = ::Font.new) rescue nil # today's default font, as a fresh load gets
+      @list[key] = x
+      @hits += 1
+      FanDex.log("Pictures: reusing kept copies (quicker map changes)") if @hits == 1
+      true
+    rescue StandardError => e
+      drop(x) if x
+      off(e)
+      false
+    end
+
+    def self.keep(bm, path, st)
+      return if @off
+      return if (bm.disposed? rescue true)
+      return if (bm.respond_to?(:animated?) && bm.animated?) || (bm.respond_to?(:hires) && bm.hires)
+      bytes = bm.width * bm.height * 4
+      return if bytes > BIG
+      kept = bm.class.allocate
+      kept.send(:initialize_copy, bm)
+      key = [bm.class, path]
+      old = @list.delete(key)
+      drop(old) if old
+      @list[key] = [kept, st, bytes]
+      @bytes += bytes
+      while @bytes > LIMIT && !@list.empty?
+        k = @list.keys.first
+        drop(@list.delete(k))
+      end
+    rescue StandardError => e
+      off(e)
+    end
+
+    def self.drop(e)
+      @bytes -= e[2]
+      (e[0].dispose unless e[0].disposed?) rescue nil
+    end
+
+    def self.off(e)
+      return if @off
+      @off = true
+      @list.each_value { |x| drop(x) }
+      @list = {}
+      FanDex.log("Pictures: keeping copies switched off (#{e.class})")
+    end
+  end
+end
+
 # Only in the app: the web player's engine already finds files in any case.
 FanDex::Paths.install if "%FANDEX_PLATFORM%" == "android"
 
@@ -2876,9 +2990,31 @@ module FanDex
       class << ::Marshal
         alias_method :fandex_prof_load, :load
         def load(*a, &b)
+          # Some games pass a piece of text as the second value (Insurgence
+          # 2.0's data loader). Ruby only accepts something it can call there
+          # and fails on every file, so leave it out.
+          if a.size >= 2 && !a[1].nil? && !a[1].is_a?(Hash) && !a[1].respond_to?(:call)
+            unless @fandex_marshal_said
+              @fandex_marshal_said = true
+              FanDex.log("Data reader: ignored a #{a[1].class} passed where a function is expected")
+            end
+            a = [a[0]] + a[2..-1]
+          end
           t = Time.now
           begin
-            fandex_prof_load(*a, &b)
+            begin
+              fandex_prof_load(*a, &b)
+            rescue ::NoMethodError => e
+              # Still "undefined method call" with a piece of text where a
+              # function belongs (Insurgence 2.0 on the Thor): try again with
+              # only the data, and note what the game really passed.
+              raise unless a.size >= 2 && e.message.to_s.include?("`call'")
+              unless @fandex_marshal_retry_said
+                @fandex_marshal_retry_said = true
+                FanDex.log("Data reader: retried without its extra values (#{a[1..-1].map { |x| x.class }.join(', ')}) after #{e.message[0, 80]}")
+              end
+              fandex_prof_load(a[0], &b)
+            end
           ensure
             FanDex::Prof.add("saved data", Time.now - t)
           end
@@ -3021,6 +3157,13 @@ module FanDex
     RANGE_X = 14
     RANGE_Y = 11
 
+    # Called once per frame. The answers below are kept for the rest of the
+    # frame: the game asks twice for each character (its update and its
+    # picture's update), and the screen position does not change in between.
+    def self.tick
+      @tick = (@tick || 0) + 1
+    end
+
     def self.far?(ev)
       pl = $game_player
       return false unless pl
@@ -3031,23 +3174,28 @@ module FanDex
         return false unless dy > RANGE_Y || dy < -RANGE_Y
       end
       return false unless ev.is_a?(::Game_Event)
+      t = @tick || 0
+      return ev.fandex_far_val if ev.fandex_far_tick == t
+      ev.fandex_far_tick = t
       # Far from the player is not far from the screen: a cutscene moves the
       # camera to other characters (Unbreakable Ties' conversations), and those
       # must stay visible and moving. Near the camera is never "far".
-      return false if near_camera?(ev)
-      # Events that must keep going (read inside the event, in one call).
-      !ev.fandex_busy?
+      # Events that must keep going are read inside the event, in one call.
+      ev.fandex_far_val = !near_camera?(ev) && !ev.fandex_busy?
     rescue StandardError
       false
     end
 
     # The map's own scroll position is in 1/128 of a tile; the screen is
-    # Graphics.width / 32 tiles wide.
+    # Graphics.width / 32 tiles wide. Worked out once per frame.
     def self.near_camera?(ev)
-      gm = $game_map
-      cx = gm.display_x / 128.0 + ::Graphics.width / 64.0
-      cy = gm.display_y / 128.0 + ::Graphics.height / 64.0
-      (ev.x - cx).abs <= RANGE_X && (ev.y - cy).abs <= RANGE_Y
+      if @cam_tick != @tick
+        gm = $game_map
+        @cam_x = gm.display_x / 128.0 + ::Graphics.width / 64.0
+        @cam_y = gm.display_y / 128.0 + ::Graphics.height / 64.0
+        @cam_tick = @tick
+      end
+      (ev.x - @cam_x).abs <= RANGE_X && (ev.y - @cam_y).abs <= RANGE_Y
     rescue StandardError
       false
     end
@@ -3057,6 +3205,7 @@ module FanDex
       return unless defined?(::Game_Event) && ::Game_Event.method_defined?(:update)
       @installed = true
       ::Game_Event.class_eval do
+        attr_accessor :fandex_far_tick, :fandex_far_val
         # True when this event must keep updating wherever it is: autorun and
         # parallel scripts, a forced move route, about to start, or running.
         def fandex_busy?
