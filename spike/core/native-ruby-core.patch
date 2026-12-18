@@ -1,5 +1,5 @@
 diff --git a/binding/binding-mri.cpp b/binding/binding-mri.cpp
-index a1973006..fd472a55 100644
+index a1973006..b4eeb3bd 100644
 --- a/binding/binding-mri.cpp
 +++ b/binding/binding-mri.cpp
 @@ -23,7 +23,9 @@
@@ -81,7 +81,19 @@ index a1973006..fd472a55 100644
      
      if (rgssVer >= 3) {
          _rb_define_module_function(rb_mKernel, "rgss_main", mriRgssMain);
-@@ -426,7 +455,12 @@ static void mriBindingInit() {
+@@ -413,7 +442,11 @@ static void mriBindingInit() {
+     rb_eval_string_protect("require('zlib') if !Kernel.const_defined?(:Zlib)", &state);
+     if (state) {
+         Debug() << "Could not load Zlib. If this is important, make sure Ruby was built with static extensions, or that"
++        #ifdef MKXPZ_RETRO_NATIVE
++        << "zlib.so"
++#else
+         << ((MKXPZ_PLATFORM == MKXPZ_PLATFORM_MACOS) ? "zlib.bundle" : "zlib.so")
++#endif
+         << "is present and reachable by Ruby's loadpath.";
+     }
+     
+@@ -426,7 +459,12 @@ static void mriBindingInit() {
  }
  
  static void showMsg(const std::string &msg) {
@@ -94,7 +106,7 @@ index a1973006..fd472a55 100644
  }
  
  static void printP(int argc, VALUE *argv, const char *convMethod,
-@@ -475,6 +509,16 @@ RB_METHOD(mkxpDelta) {
+@@ -475,6 +513,16 @@ RB_METHOD(mkxpDelta) {
      return rb_float_new(shState->runTime());
  }
  
@@ -111,7 +123,7 @@ index a1973006..fd472a55 100644
  RB_METHOD(mkxpDataDirectory) {
      RB_UNUSED_PARAM;
      
-@@ -486,7 +530,19 @@ RB_METHOD(mkxpDataDirectory) {
+@@ -486,7 +534,19 @@ RB_METHOD(mkxpDataDirectory) {
      
      return ret;
  }
@@ -131,7 +143,7 @@ index a1973006..fd472a55 100644
  RB_METHOD(mkxpSetTitle) {
      RB_UNUSED_PARAM;
      
-@@ -497,7 +553,17 @@ RB_METHOD(mkxpSetTitle) {
+@@ -497,7 +557,17 @@ RB_METHOD(mkxpSetTitle) {
      shState->eThread().requestWindowRename(RSTRING_PTR(s));
      return s;
  }
@@ -149,7 +161,7 @@ index a1973006..fd472a55 100644
  RB_METHOD(mkxpGetTitle) {
      RB_UNUSED_PARAM;
      
-@@ -505,6 +571,7 @@ RB_METHOD(mkxpGetTitle) {
+@@ -505,6 +575,7 @@ RB_METHOD(mkxpGetTitle) {
      
      return mkxp_str_new_cstr(SDL_GetWindowTitle(shState->sdlWindow()));
  }
@@ -157,7 +169,7 @@ index a1973006..fd472a55 100644
  
  RB_METHOD(mkxpDesensitize) {
      RB_UNUSED_PARAM;
-@@ -527,6 +594,13 @@ RB_METHOD(mkxpPuts) {
+@@ -527,6 +598,13 @@ RB_METHOD(mkxpPuts) {
      return Qnil;
  }
  
@@ -171,7 +183,7 @@ index a1973006..fd472a55 100644
  RB_METHOD(mkxpPlatform) {
      RB_UNUSED_PARAM;
      
-@@ -556,62 +630,186 @@ RB_METHOD(mkxpPlatform) {
+@@ -556,62 +634,186 @@ RB_METHOD(mkxpPlatform) {
      
      return mkxp_str_new_cstr(platform.c_str());
  }
@@ -191,11 +203,11 @@ index a1973006..fd472a55 100644
      return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_MACOS);
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsUsingRosetta) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -206,11 +218,11 @@ index a1973006..fd472a55 100644
      return rb_bool_new(mkxp_sys::isRosetta());
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsLinuxHost) {
 +    RB_UNUSED_PARAM;
- 
++
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(true);
 +}
@@ -221,11 +233,11 @@ index a1973006..fd472a55 100644
      return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_LINUX);
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsWindowsHost) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -236,11 +248,11 @@ index a1973006..fd472a55 100644
      return rb_bool_new(MKXPZ_PLATFORM == MKXPZ_PLATFORM_WINDOWS);
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpIsUsingWine) {
 +    RB_UNUSED_PARAM;
- 
++
 +    // Same answers as the sandbox binding gives in libretro builds
 +    return rb_bool_new(false);
 +}
@@ -304,7 +316,7 @@ index a1973006..fd472a55 100644
      return rb_bool_new(false);
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpUserLanguage) {
 +    RB_UNUSED_PARAM;
@@ -332,7 +344,7 @@ index a1973006..fd472a55 100644
 +        case RETRO_LANGUAGE_TURKISH: str = "tr_TR"; break;
 +        case RETRO_LANGUAGE_BRITISH_ENGLISH: str = "en_GB"; break;
 +    }
-+
+ 
 +    return mkxp_str_new_cstr(str);
 +}
 +#else
@@ -358,7 +370,7 @@ index a1973006..fd472a55 100644
  RB_METHOD(mkxpUserName) {
      RB_UNUSED_PARAM;
      
-@@ -624,6 +822,7 @@ RB_METHOD(mkxpUserName) {
+@@ -624,6 +826,7 @@ RB_METHOD(mkxpUserName) {
      return mkxp_str_new_cstr(mkxp_sys::getUserName().c_str());
  #endif
  }
@@ -366,7 +378,7 @@ index a1973006..fd472a55 100644
  
  RB_METHOD(mkxpGameTitle) {
      RB_UNUSED_PARAM;
-@@ -631,6 +830,24 @@ RB_METHOD(mkxpGameTitle) {
+@@ -631,6 +834,24 @@ RB_METHOD(mkxpGameTitle) {
      return mkxp_str_new_cstr(shState->config().game.title.c_str());
  }
  
@@ -391,32 +403,32 @@ index a1973006..fd472a55 100644
  RB_METHOD(mkxpPowerState) {
      RB_UNUSED_PARAM;
      
-@@ -650,7 +867,15 @@ RB_METHOD(mkxpPowerState) {
+@@ -650,7 +871,15 @@ RB_METHOD(mkxpPowerState) {
      
      return hash;
  }
 +#endif // MKXPZ_RETRO_NATIVE
- 
++
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpSettingsMenu) {
 +    RB_UNUSED_PARAM;
-+
+ 
 +    return Qnil;
 +}
 +#else
  RB_METHOD(mkxpSettingsMenu) {
      RB_UNUSED_PARAM;
      
-@@ -658,18 +883,35 @@ RB_METHOD(mkxpSettingsMenu) {
+@@ -658,18 +887,35 @@ RB_METHOD(mkxpSettingsMenu) {
      
      return Qnil;
  }
 +#endif // MKXPZ_RETRO_NATIVE
-+
+ 
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(mkxpCpuCount) {
 +    RB_UNUSED_PARAM;
- 
++
 +    return INT2NUM(1); // Same as the sandbox binding
 +}
 +#else
@@ -443,7 +455,7 @@ index a1973006..fd472a55 100644
  
  RB_METHOD_GUARD(mkxpReloadPathCache) {
      RB_UNUSED_PARAM;
-@@ -679,6 +921,16 @@ RB_METHOD_GUARD(mkxpReloadPathCache) {
+@@ -679,6 +925,16 @@ RB_METHOD_GUARD(mkxpReloadPathCache) {
  }
  RB_METHOD_GUARD_END
  
@@ -460,7 +472,7 @@ index a1973006..fd472a55 100644
  RB_METHOD_GUARD(mkxpAddPath) {
      RB_UNUSED_PARAM;
      
-@@ -698,7 +950,18 @@ RB_METHOD_GUARD(mkxpAddPath) {
+@@ -698,7 +954,18 @@ RB_METHOD_GUARD(mkxpAddPath) {
      return path;
  }
  RB_METHOD_GUARD_END
@@ -479,7 +491,7 @@ index a1973006..fd472a55 100644
  RB_METHOD_GUARD(mkxpRemovePath) {
      RB_UNUSED_PARAM;
      
-@@ -715,6 +978,7 @@ RB_METHOD_GUARD(mkxpRemovePath) {
+@@ -715,6 +982,7 @@ RB_METHOD_GUARD(mkxpRemovePath) {
      return path;
  }
  RB_METHOD_GUARD_END
@@ -487,7 +499,7 @@ index a1973006..fd472a55 100644
  
  RB_METHOD(mkxpFileExists) {
      RB_UNUSED_PARAM;
-@@ -783,6 +1047,16 @@ RB_METHOD_GUARD_END
+@@ -783,6 +1051,16 @@ RB_METHOD_GUARD_END
  #define OPENARGS ""
  #endif
  
@@ -504,7 +516,7 @@ index a1973006..fd472a55 100644
  RB_METHOD_GUARD(mkxpLaunch) {
      RB_UNUSED_PARAM;
      
-@@ -822,6 +1096,7 @@ RB_METHOD_GUARD(mkxpLaunch) {
+@@ -822,6 +1100,7 @@ RB_METHOD_GUARD(mkxpLaunch) {
      return RUBY_Qnil;
  }
  RB_METHOD_GUARD_END
@@ -512,7 +524,7 @@ index a1973006..fd472a55 100644
  
  RB_METHOD_GUARD(mkxpParseCSV) {
      RB_UNUSED_PARAM;
-@@ -947,6 +1222,25 @@ static VALUE rgssMainRescue(VALUE arg, VALUE exc) {
+@@ -947,6 +1226,25 @@ static VALUE rgssMainRescue(VALUE arg, VALUE exc) {
      return Qnil;
  }
  
@@ -538,7 +550,7 @@ index a1973006..fd472a55 100644
  static bool processReset(bool rubyExc) {
  	const char *str = "Audio.__reset__; Graphics.__reset__;";
  	
-@@ -960,6 +1254,7 @@ static bool processReset(bool rubyExc) {
+@@ -960,6 +1258,7 @@ static bool processReset(bool rubyExc) {
  	
  	return 0;
  }
@@ -546,7 +558,7 @@ index a1973006..fd472a55 100644
  
  struct evalArg {
      VALUE string;
-@@ -979,10 +1274,18 @@ static VALUE evalString(VALUE string, VALUE filename, int *state) {
+@@ -979,10 +1278,18 @@ static VALUE evalString(VALUE string, VALUE filename, int *state) {
  static void runCustomScript(const std::string &filename) {
      std::string scriptData;
      
@@ -565,7 +577,7 @@ index a1973006..fd472a55 100644
      
      evalString(mkxp_str_new(scriptData.c_str(), scriptData.size()),
                 mkxp_str_new(filename.c_str(), filename.size()), NULL);
-@@ -1028,8 +1331,20 @@ RB_METHOD_GUARD_END
+@@ -1028,8 +1335,20 @@ RB_METHOD_GUARD_END
  RB_METHOD_GUARD(mriRgssStop) {
      RB_UNUSED_PARAM;
      
@@ -586,15 +598,10 @@ index a1973006..fd472a55 100644
      
      return Qnil;
  }
-@@ -1324,6 +1639,119 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
+@@ -1324,6 +1643,114 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
      showMsg(ms);
  }
  
-+g));
-+    
-+    showMsg(ms);
-+}
-+
 +#ifdef MKXPZ_RETRO_NATIVE
 +RB_METHOD(win32apiInitialize) {
 +    RB_UNUSED_PARAM;
@@ -706,7 +713,7 @@ index a1973006..fd472a55 100644
  static void mriBindingExecute() {
      Config &conf = shState->rtData().config;
      
-@@ -1467,6 +1895,8 @@ static void mriBindingExecute() {
+@@ -1467,6 +1894,8 @@ static void mriBindingExecute() {
      shState->rtData().rqTermAck.set();
  }
  
@@ -1347,10 +1354,10 @@ index 00000000..e9044b14
 +#endif // MKXPZ_SANDBOX_WASM_TYPES_H
 diff --git a/binding/retro-native.cpp b/binding/retro-native.cpp
 new file mode 100644
-index 00000000..02940660
+index 00000000..3ef54a55
 --- /dev/null
 +++ b/binding/retro-native.cpp
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,283 @@
 +/*
 +** retro-native.cpp
 +**
@@ -1373,9 +1380,7 @@ index 00000000..02940660
 +#include <string>
 +#include <unistd.h>
 +
-+extern "C" {
 +#include <ruby.h>
-+}
 +#undef snprintf
 +#undef vsnprintf
 +
@@ -1937,7 +1942,7 @@ index 3b795954..3ccc1ffc 100644
  	for (int i = 0; i < (int)p->bgmTracks.size(); i++) {
  		p->bgmTracks[i]->render();
 diff --git a/src/core.cpp b/src/core.cpp
-index df5bd948..df3b116f 100644
+index df5bd948..6d5a39f5 100644
 --- a/src/core.cpp
 +++ b/src/core.cpp
 @@ -21,8 +21,12 @@
@@ -1963,7 +1968,18 @@ index df5bd948..df3b116f 100644
  
  #include "al-util.h"
  #include "audio.h"
-@@ -66,6 +72,21 @@
+@@ -53,6 +59,10 @@
+ #include "gl-fun.h"
+ #include "glstate.h"
+ #include "graphics.h"
++#ifdef MKXPZ_RETRO_NATIVE
++#include "bitmap.h"
++#include "font.h"
++#endif
+ #include "input.h"
+ #include "sharedmidistate.h"
+ #include "sharedstate.h"
+@@ -66,6 +76,21 @@
  using namespace mkxp_retro;
  using namespace mkxp_sandbox;
  
@@ -1985,7 +2001,7 @@ index df5bd948..df3b116f 100644
  struct lock_guard {
      std::mutex &mutex;
  
-@@ -344,7 +365,9 @@ static void fluid_log(int level, const char *message, void *data) {
+@@ -344,7 +369,9 @@ static void fluid_log(int level, const char *message, void *data) {
  }
  
  static uint32_t *frame_buf;
@@ -1995,7 +2011,7 @@ index df5bd948..df3b116f 100644
  boost::optional<Audio> mkxp_retro::audio;
  boost::optional<Input> mkxp_retro::input;
  boost::optional<FileSystem> mkxp_retro::fs;
-@@ -368,6 +391,7 @@ static const char *get_core_option(const char *key) {
+@@ -368,6 +395,7 @@ static const char *get_core_option(const char *key) {
      return environment(RETRO_ENVIRONMENT_GET_VARIABLE, &variable) && variable.value != nullptr ? variable.value : "";
  }
  
@@ -2003,7 +2019,7 @@ index df5bd948..df3b116f 100644
  struct init : boost::asio::coroutine {
      typedef decl_slots<VALUE> slots;
  
-@@ -458,6 +482,8 @@ struct main : boost::asio::coroutine {
+@@ -458,6 +486,8 @@ struct main : boost::asio::coroutine {
      }
  };
  
@@ -2012,7 +2028,7 @@ index df5bd948..df3b116f 100644
  static void deinit_sandbox() {
      bool shared_state_was_initialized = shared_state_initialized.load_relaxed();
      shared_state_initialized = false;
-@@ -468,7 +494,14 @@ static void deinit_sandbox() {
+@@ -468,7 +498,14 @@ static void deinit_sandbox() {
          sound_buf = nullptr;
      }
  
@@ -2027,7 +2043,7 @@ index df5bd948..df3b116f 100644
  
      thread_data.reset();
  
-@@ -858,8 +891,10 @@ static bool init_sandbox() {
+@@ -858,8 +895,10 @@ static bool init_sandbox() {
      std::vector<std::string> preload_scripts;
      std::vector<std::string> postload_scripts;
  
@@ -2038,7 +2054,7 @@ index df5bd948..df3b116f 100644
  
      // Mount /System
      {
-@@ -991,6 +1026,17 @@ static bool init_sandbox() {
+@@ -991,6 +1030,17 @@ static bool init_sandbox() {
              return false;
          }
  
@@ -2056,7 +2072,7 @@ index df5bd948..df3b116f 100644
          conf.emplace();
          set_core_options(*conf, preload_scripts, postload_scripts);
  
-@@ -1340,6 +1386,9 @@ static bool init_sandbox() {
+@@ -1340,6 +1390,9 @@ static bool init_sandbox() {
                  }
              }
  
@@ -2066,7 +2082,7 @@ index df5bd948..df3b116f 100644
              LOG_PRINTF(RETRO_LOG_INFO, "Mounted game save directory from \"%s\"\n", save_path_subdir.c_str());
          }
      }
-@@ -1416,7 +1465,18 @@ static bool init_sandbox() {
+@@ -1416,7 +1469,18 @@ static bool init_sandbox() {
  
      input.emplace();
  
@@ -2085,7 +2101,7 @@ index df5bd948..df3b116f 100644
      Font::initDefaultDynAttribs();
  
      av_info.geometry.base_width = screen_width = conf->enableHires ? (int)lround(conf->framebufferScalingFactor * DEF_SCREEN_W) : DEF_SCREEN_W;
-@@ -1438,7 +1498,9 @@ static bool init_sandbox() {
+@@ -1438,7 +1502,9 @@ static bool init_sandbox() {
      frame_time_remainder = 0;
      retro_run_count = 0;
  
@@ -2095,7 +2111,7 @@ index df5bd948..df3b116f 100644
  
      return true;
  }
-@@ -1526,18 +1588,23 @@ extern "C" RETRO_API void retro_set_controller_port_device(unsigned int port, un
+@@ -1526,18 +1592,23 @@ extern "C" RETRO_API void retro_set_controller_port_device(unsigned int port, un
  }
  
  extern "C" RETRO_API void retro_reset() {
@@ -2122,7 +2138,7 @@ index df5bd948..df3b116f 100644
  
      if (should_render) {
          frame_time_remainder %= (uint64_t)frame_time_callback.reference;
-@@ -1552,13 +1619,13 @@ extern "C" RETRO_API void retro_run() {
+@@ -1552,13 +1623,13 @@ extern "C" RETRO_API void retro_run() {
      input_polled = false;
      message_displayed_recently = false;
  
@@ -2138,7 +2154,7 @@ index df5bd948..df3b116f 100644
              {
                  const char *value = get_core_option("mkxp-z_frameSkip");
                  if (!std::strcmp(value, "enabled")) {
-@@ -1606,7 +1673,11 @@ extern "C" RETRO_API void retro_run() {
+@@ -1606,7 +1677,11 @@ extern "C" RETRO_API void retro_run() {
      }
  
      if (should_render) {
@@ -2150,7 +2166,7 @@ index df5bd948..df3b116f 100644
          if (texture_sync_is_eager) {
              Bitmap::syncDiffs();
          }
-@@ -1628,14 +1699,14 @@ extern "C" RETRO_API void retro_run() {
+@@ -1628,14 +1703,14 @@ extern "C" RETRO_API void retro_run() {
              deinit_sandbox();
              should_render = false;
          }
@@ -2169,7 +2185,7 @@ index df5bd948..df3b116f 100644
      }
  
      // We need to call `input_poll()` at least once every time `retro_run()` is called
-@@ -1668,18 +1739,18 @@ extern "C" RETRO_API void retro_run() {
+@@ -1668,18 +1743,18 @@ extern "C" RETRO_API void retro_run() {
              fb = frame_buf;
          }
      }
@@ -2192,7 +2208,7 @@ index df5bd948..df3b116f 100644
          if (new_reference != frame_time_callback.reference) {
              frame_time_callback.reference = new_reference;
              frame_time_callback_enabled = environment(RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK, &frame_time_callback);
-@@ -1705,12 +1776,14 @@ extern "C" RETRO_API void retro_cheat_reset() {
+@@ -1705,12 +1780,14 @@ extern "C" RETRO_API void retro_cheat_reset() {
  }
  
  extern "C" RETRO_API void retro_cheat_set(unsigned int index, bool enabled, const char *code) {
@@ -2208,7 +2224,7 @@ index df5bd948..df3b116f 100644
  }
  
  extern "C" RETRO_API bool retro_load_game(const struct retro_game_info *info) {
-@@ -1738,12 +1811,19 @@ extern "C" RETRO_API bool retro_load_game(const struct retro_game_info *info) {
+@@ -1738,12 +1815,19 @@ extern "C" RETRO_API bool retro_load_game(const struct retro_game_info *info) {
              glState.refresh();
              shState->sandbox_reinit();
              shState->graphics().sandbox_reinit();
@@ -2228,7 +2244,7 @@ index df5bd948..df3b116f 100644
          }
      };
      hw_render.context_destroy = []() {
-@@ -1860,7 +1940,11 @@ extern "C" RETRO_API void *retro_get_memory_data(unsigned int id) {
+@@ -1860,7 +1944,11 @@ extern "C" RETRO_API void *retro_get_memory_data(unsigned int id) {
  #ifdef MKXPZ_BIG_ENDIAN
      return nullptr;
  #else
@@ -2241,7 +2257,7 @@ index df5bd948..df3b116f 100644
  #endif // MKXPZ_BIG_ENDIAN
  }
  
-@@ -1868,11 +1952,26 @@ extern "C" RETRO_API size_t retro_get_memory_size(unsigned int id) {
+@@ -1868,11 +1956,26 @@ extern "C" RETRO_API size_t retro_get_memory_size(unsigned int id) {
  #ifdef MKXPZ_BIG_ENDIAN
      return 0;
  #else

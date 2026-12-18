@@ -142,7 +142,7 @@ jobs:
             -Dmri_includes="$RB/Dist/include/ruby-3.3.0" -Dmri_libpath="$RB/Dist/lib" -Dmri_library=ruby-static \
             -Dc_args="-I$ARCHINC" -Dcpp_args="-I$ARCHINC -fdeclspec" "-Dnative_ruby_link_args=$LINKX" > "$RUNNER_TEMP/meson.log" 2>&1 || { tail -60 "$RUNNER_TEMP/meson.log"; exit 1; }
           tail -5 "$RUNNER_TEMP/meson.log"
-          (cd build && ninja -j $(nproc) -k 0 > "$RUNNER_TEMP/ninja.log" 2>&1) || { python3 ../spike/core/ci-summarize.py "$RUNNER_TEMP/ninja.log" 14 | cut -c1-230 | head -150; exit 1; }
+          (cd build && ninja -j $(nproc) -k 0 > "$RUNNER_TEMP/ninja.log" 2>&1) || { python3 ../spike/core/ci-summarize.py "$RUNNER_TEMP/ninja.log" 25 | cut -c1-230 | head -150; exit 1; }
           mkdir -p ../out
           cp build/mkxp-z_libretro.so ../out/libmkxp-z_libretro_android.so
           ls -la ../out

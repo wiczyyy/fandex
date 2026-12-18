@@ -18,5 +18,5 @@ for b in blocks[:maxt]:
             seen.add(key)
             ctx = [x[:200] for x in lines[max(2, i-4):i] if 'included from' in x]
             out += ctx + [key]
-            if len(out) > 14: break
+            if len(out) > 40: break
     print('\n'.join(out))
