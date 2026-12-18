@@ -239,6 +239,31 @@ async function announce(env, dry) {
   return "posted " + version;
 }
 
+// New games: discord-bot/new-games.txt lists games added to the catalog, one per
+// line: id | Name | Made by | short description. Each one not yet posted in
+// #new-games (the bot writes "-# id: <id>" under its post) is posted, up to 5 a run.
+async function newGames(env, dry) {
+  if (!env.NEWGAMES_CHANNEL) return "no channel set";
+  const repo = env.REPO || "wiczyyy/fandex";
+  const rr = await fetch(`https://raw.githubusercontent.com/${repo}/main/discord-bot/new-games.txt?t=${Date.now()}`, { headers: { "User-Agent": "FanDexBot" } });
+  if (!rr.ok) return "list " + rr.status;
+  const rows = (await rr.text()).split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))
+    .map((l) => l.split("|").map((x) => x.trim())).filter((p) => p.length >= 4);
+  const recent = await discord(env, `/channels/${env.NEWGAMES_CHANNEL}/messages?limit=100`);
+  const posted = new Set();
+  for (const m of recent) if (m.author?.id === env.DISCORD_APP_ID) { const x = (m.content || "").match(/-# id: ([\w.\-]+)/); if (x) posted.add(x[1]); }
+  const todo = rows.filter((p) => !posted.has(p[0])).slice(0, 5);
+  if (dry) return `would post ${todo.map((p) => p[0]).join(", ") || "nothing"}`;
+  for (const p of todo) {
+    await discord(env, `/channels/${env.NEWGAMES_CHANNEL}/messages`, "POST", {
+      content: `🎮 **${clean(p[1], 100)}** is now in FanDex!\nBy ${clean(p[2], 80)}. ${clean(p[3], 300)}\n\nFind it at https://playfandex.com or in the app's game list.\n-# id: ${p[0]}`,
+      allowed_mentions: { parse: [] },
+      flags: 4,
+    });
+  }
+  return "posted " + (todo.map((p) => p[0]).join(", ") || "nothing");
+}
+
 // ---------- numbers for the FanDex Hub ----------
 
 async function counts(env) {
@@ -297,6 +322,9 @@ export default {
       }
     }
     // Read-only check of the daily version post: says what it would do, posts nothing.
+    if (request.method === "GET" && url.pathname === "/newgames-check") {
+      try { return json({ result: await newGames(env, true) }); } catch (e) { return json({ error: String(e.message || e) }, 500); }
+    }
     if (request.method === "GET" && url.pathname === "/announce-check") {
       try { return json({ result: await announce(env, true) }); } catch (e) { return json({ error: String(e.message || e) }, 500); }
     }
@@ -341,6 +369,7 @@ export default {
     ctx.waitUntil((async () => {
       try { console.log("button:", await ensureButton(env)); } catch (e) { console.log(e); }
       try { console.log("announce:", await announce(env)); } catch (e) { console.log(e); }
+      try { console.log("newgames:", await newGames(env)); } catch (e) { console.log(e); }
     })());
   },
 };

@@ -1,0 +1,2 @@
+# Games to announce in #new-games. One per line: id | Name | Made by | short description
+# The bot posts each line once (it skips ids it has already posted). Add a line when a game goes into the catalog.
