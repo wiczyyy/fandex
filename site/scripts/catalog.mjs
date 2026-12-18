@@ -31,7 +31,8 @@ const games = GAMES.filter((g) => g.engine !== "Web").map((g) => ({
   dl: g.dl || [],
   patch: g.patch || [],
   launcher: g.launcher || null,
-  plays: /Essentials/.test(g.engine || ""),
+  // A game that was tested and works plays in FanDex whatever its engine is listed as (Pokémon Z, GS Vitro...).
+  plays: /Essentials/.test(g.engine || "") || (TESTED[g.id] && TESTED[g.id][0] === "works") || false,
   tested: TESTED[g.id] ? { result: TESTED[g.id][0], note: TESTED[g.id][1] } : null,
   cover: ART[g.id]?.cover ? url(g.id, ART[g.id].cover) : null,
   shots: (ART[g.id]?.shots || []).slice(0, 4).map((f) => url(g.id, f)),
