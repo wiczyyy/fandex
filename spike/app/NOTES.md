@@ -33,3 +33,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: key trace
 - merged main: play time guard
 - merged main: picture trace
+- merged main: Insurgence getstate
