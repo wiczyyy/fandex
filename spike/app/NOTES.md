@@ -27,3 +27,4 @@ Boots, reaches character select and plays; Ruby test 16 ms (sandbox 113 ms), gam
 Remaining known gaps: GL context loss on pause/resume (textures), saves are written into the game folder (not <saves>/mkxp-z/Saves; no migration), games with encrypted archives (rgssad/rgss3a) are not readable by Ruby File/load, no save states, one game per process (:game process is killed on close), UnRAR not bundled in the test APK.
 - merged main again (NilClass#eval delegate for RGSS1 games)
 - 2026-12-18: picture-copy cache off natively, picture-file log
+- merged main (fandex.rb picture change); rebuild
