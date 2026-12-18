@@ -2989,6 +2989,16 @@ module FanDex
       class << ::Marshal
         alias_method :fandex_prof_load, :load
         def load(*a, &b)
+          # Some games pass a piece of text as the second value (Insurgence
+          # 2.0's data loader). Ruby only accepts something it can call there
+          # and fails on every file, so leave it out.
+          if a.size >= 2 && !a[1].nil? && !a[1].is_a?(Hash) && !a[1].respond_to?(:call)
+            unless @fandex_marshal_said
+              @fandex_marshal_said = true
+              FanDex.log("Data reader: ignored a #{a[1].class} passed where a function is expected")
+            end
+            a = [a[0]] + a[2..-1]
+          end
           t = Time.now
           begin
             fandex_prof_load(*a, &b)
