@@ -3201,6 +3201,20 @@ module FanDex
   # engine's own key numbers instead, so each button read the wrong key (A on
   # the controller moved down, Down registered a key item...). Ask the engine
   # for the matching key directly.
+  # Logs when the main buttons change between pressed and released (first 120
+  # changes), so a report shows what a stuck or doubled button really did.
+  def self.note_key_change(k, v)
+    return unless [0x0D, 0x1B, 0x20, 0x58, 0x5A, 0x41, 0x53, 0x10].include?(k)
+    @kc ||= {}
+    @kc_n ||= 0
+    return if @kc[k] == v || @kc_n >= 120
+    @kc[k] = v
+    @kc_n += 1
+    log("Key change: 0x#{k.to_s(16)} #{v ? 'down' : 'up'} (frame #{(Graphics.frame_count rescue 0)})")
+  rescue StandardError
+    nil
+  end
+
   def self.hook_win_getstate
     return unless defined?(::Input) && ::Input.respond_to?(:getstate) && ::Input.respond_to?(:fandex_pressex?)
     loc = (::Input.method(:getstate).source_location rescue nil)
@@ -3210,7 +3224,9 @@ module FanDex
       def getstate(key)
         k = key.to_i
         return false if k <= 2 # mouse buttons
-        fandex_pressex?(FanDex.vk_to_scancode(k)) || (k == 0x10 && fandex_pressex?(229))
+        v = fandex_pressex?(FanDex.vk_to_scancode(k)) || (k == 0x10 && fandex_pressex?(229)) ? true : false
+        FanDex.note_key_change(k, v)
+        v
       rescue StandardError
         false
       end
