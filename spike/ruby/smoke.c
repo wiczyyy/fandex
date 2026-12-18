@@ -5,6 +5,7 @@
 /* bionic static executables need a 64-byte-aligned TLS segment */
 __attribute__((used)) __thread char fandex_tls_pad[64] __attribute__((aligned(64)));
 
+void Init_ext(void);
 static const char *script =
   "puts 1+1\n"
   "puts RUBY_VERSION + \" \" + RUBY_PLATFORM\n"
@@ -23,6 +24,7 @@ int main(int argc, char **argv) {
   ruby_sysinit(&argc, &argv);
   RUBY_INIT_STACK;
   ruby_init();
+  Init_ext(); /* register statically linked extensions (normally done by ruby_options) */
   ruby_init_loadpath();
   rb_enc_set_default_external(rb_enc_from_encoding(rb_utf8_encoding()));
   rb_eval_string_protect(script, &state);
