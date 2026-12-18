@@ -1,5 +1,9 @@
-# 0.1.329
+# 0.1.333
 - Pokémon World Frontier: the black screen after New Game now clears, and the crashes after it (walking right after the controls menu, and the character select screen) are fixed. The companion's live map now shows too. "Modo 2.5D" (the heavy 3D-style map effect) now starts switched off, which makes it run much better on handhelds. You can turn it back on in the game's options.
+- Pokémon GS Vitro: it now starts. Its sound scripts use very old code that the player rejected; it is rewritten as the game loads.
+- Pokémon Insurgence: it now gets past the start-up crash that stopped it loading its data.
+- Pokémon Gadir Deluxe: map changes read fewer pictures again, so area changes are lighter.
+- World Frontier and other big maps: the map speed-up does less work each frame, which should help the frame rate a little.
 - Unbreakable Ties: characters no longer disappear during cutscenes when the camera moves away from you.
 - Games run a bit lighter: FanDex does less work on every frame (a first step towards matching JoiPlay's speed).
 - Unbreakable Ties: fixed the freeze (FanDex's PC step could call itself over and over). Busy maps run a little lighter.
