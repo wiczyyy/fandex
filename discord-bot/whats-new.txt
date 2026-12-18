@@ -1,3 +1,8 @@
+# 0.1.319
+- Unbreakable Ties: fixed the freeze (FanDex's PC step could call itself over and over).
+- Pokémon World Frontier: a black screen after starting a new game now gets going again (the screen is released after 3 seconds if it shows nothing).
+- Still being worked on: widescreen being off-centre in Pokémon Z, and slow loading of Anil and World Frontier on the Thor.
+
 # 0.1.317
 - Pokémon Realidea System: fixed the crash at start-up (a script line today's Ruby refused).
 - Pokémon Anil: the options screen error is fixed (the game's settings file is now read the way it is on a PC).
