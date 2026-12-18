@@ -1,4 +1,5 @@
-# 0.1.315
+# 0.1.316
 - Pokémon Realidea System: fixed the crash at start-up (a script line today's Ruby refused).
 - Pokémon Anil: fixed an error on the options screen that could leave a black screen.
-- Reports from testers are being worked through: Anil and World Frontier loading slowly on the Thor, and widescreen being off-centre in Pokémon Z are next.
+- Black screen on the map: a map screen that stays frozen now gets moving again (Decay on the website and Pokémon World Frontier were affected).
+- Still being worked on: Anil and World Frontier loading slowly on the Thor, and widescreen being off-centre in Pokémon Z.
