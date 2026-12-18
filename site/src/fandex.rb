@@ -307,6 +307,7 @@ module FanDex
 
   def self.frame_hooks
     n = @hook_n = (@hook_n || 0) + 1
+    MapOpt.tick
     match_screen_size if n % 60 == 1
     if n % 30 == 1
       hook_events
@@ -3144,6 +3145,13 @@ module FanDex
     RANGE_X = 14
     RANGE_Y = 11
 
+    # Called once per frame. The answers below are kept for the rest of the
+    # frame: the game asks twice for each character (its update and its
+    # picture's update), and the screen position does not change in between.
+    def self.tick
+      @tick = (@tick || 0) + 1
+    end
+
     def self.far?(ev)
       pl = $game_player
       return false unless pl
@@ -3154,23 +3162,28 @@ module FanDex
         return false unless dy > RANGE_Y || dy < -RANGE_Y
       end
       return false unless ev.is_a?(::Game_Event)
+      t = @tick || 0
+      return ev.fandex_far_val if ev.fandex_far_tick == t
+      ev.fandex_far_tick = t
       # Far from the player is not far from the screen: a cutscene moves the
       # camera to other characters (Unbreakable Ties' conversations), and those
       # must stay visible and moving. Near the camera is never "far".
-      return false if near_camera?(ev)
-      # Events that must keep going (read inside the event, in one call).
-      !ev.fandex_busy?
+      # Events that must keep going are read inside the event, in one call.
+      ev.fandex_far_val = !near_camera?(ev) && !ev.fandex_busy?
     rescue StandardError
       false
     end
 
     # The map's own scroll position is in 1/128 of a tile; the screen is
-    # Graphics.width / 32 tiles wide.
+    # Graphics.width / 32 tiles wide. Worked out once per frame.
     def self.near_camera?(ev)
-      gm = $game_map
-      cx = gm.display_x / 128.0 + ::Graphics.width / 64.0
-      cy = gm.display_y / 128.0 + ::Graphics.height / 64.0
-      (ev.x - cx).abs <= RANGE_X && (ev.y - cy).abs <= RANGE_Y
+      if @cam_tick != @tick
+        gm = $game_map
+        @cam_x = gm.display_x / 128.0 + ::Graphics.width / 64.0
+        @cam_y = gm.display_y / 128.0 + ::Graphics.height / 64.0
+        @cam_tick = @tick
+      end
+      (ev.x - @cam_x).abs <= RANGE_X && (ev.y - @cam_y).abs <= RANGE_Y
     rescue StandardError
       false
     end
@@ -3180,6 +3193,7 @@ module FanDex
       return unless defined?(::Game_Event) && ::Game_Event.method_defined?(:update)
       @installed = true
       ::Game_Event.class_eval do
+        attr_accessor :fandex_far_tick, :fandex_far_val
         # True when this event must keep updating wherever it is: autorun and
         # parallel scripts, a forced move route, about to start, or running.
         def fandex_busy?
