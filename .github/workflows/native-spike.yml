@@ -27,7 +27,7 @@ jobs:
       - name: Host tools + baseruby
         run: |
           sudo apt-get update
-          sudo apt-get install -y autoconf bison gperf qemu-user-static libyaml-dev
+          sudo apt-get install -y autoconf bison gperf qemu-user
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
@@ -106,7 +106,7 @@ jobs:
             "$OUT/lib/libruby-static.a" $EXTA "$RUNNER_TEMP/deps/lib/libyaml.a" "$RUNNER_TEMP/deps/lib/libz.a" -lm -ldl -lpthread -lcrypt 2>&1 | tail -40 || true
           file "$RUNNER_TEMP/smoke-static" || true
           cd "$RUNNER_TEMP"
-          qemu-aarch64-static ./smoke-static || echo "smoke run exit: $?"
+          qemu-aarch64 ./smoke-static || echo "smoke run exit: $?"
 
       - name: Benchmark baseruby (x86_64 native, rough)
         run: |
