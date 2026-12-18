@@ -3913,7 +3913,7 @@ if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
       r = fandex_fz_freeze(*a)
       @fandex_frozen = true
       @fandex_fz_count = 0
-      @fandex_fz_since = (::Process.clock_gettime(::Process::CLOCK_MONOTONIC) rescue nil)
+      @fandex_fz_since = (Time.now.to_f rescue nil)
       r
     end
     def transition(*a)
@@ -3928,7 +3928,7 @@ if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
       # seconds, end the engine's freeze with the engine's own transition (it does
       # nothing if the screen is not frozen) so the picture and the clock move.
       begin
-        now = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
+        now = Time.now.to_f
         @fandex_rate_t ||= now
         @fandex_rate_n = (@fandex_rate_n || 0) + 1
         if now - @fandex_rate_t >= 1.0
@@ -3944,8 +3944,11 @@ if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
             fandex_fz_transition(0)
           end
         end
-      rescue StandardError
-        nil
+      rescue StandardError => e
+        unless @fandex_rate_err
+          @fandex_rate_err = true
+          (FanDex.log("Frame-rate watch failed: #{e.class}: #{e.message}"[0, 200]) rescue nil)
+        end
       end
       if @fandex_frozen
         @fandex_fz_count = (@fandex_fz_count || 0) + 1
@@ -3955,7 +3958,7 @@ if defined?(::Graphics) && !::Graphics.respond_to?(:fandex_fz_update)
         # the website and Pokemon World Frontier sat on a frozen black map for good.
         stuck_on_map = false
         if on_map && @fandex_fz_since && @fandex_fz_count > 30
-          stuck_on_map = ((::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - @fandex_fz_since) > 3.0) rescue false
+          stuck_on_map = ((Time.now.to_f - @fandex_fz_since) > 3.0) rescue false
         end
         if (@fandex_fz_count > 30 && @fandex_fz_count < 1500 && !on_map) || stuck_on_map
           unless @fandex_fz_noted
