@@ -16,7 +16,7 @@ static const char *script =
   "end\n"
   "puts Zlib.crc32('abc')\n"
   "puts StringScanner.new('ab').scan(/a/)\n"
-  "puts YAML.load('a: 1').inspect rescue puts Psych.load('a: 1').inspect\n"
+  "puts Psych.load(%q(a: 1)).inspect\n"
   "puts Digest::SHA256.hexdigest('a')[0,8]\n"
   "puts Marshal.load(Marshal.dump([1,'a',{b: 2.5}])).inspect\n";
 
