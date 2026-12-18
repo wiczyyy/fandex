@@ -156,6 +156,24 @@ jobs:
           "$LLVM/llvm-nm" -D --defined-only $S | grep -c " retro_" || true
           echo "ruby symbols defined in .so (static link check):"; "$LLVM/llvm-nm" $S 2>/dev/null | grep -c -E " [Tt] (rb_|ruby_)" || true
           "$LLVM/llvm-nm" -D --undefined-only $S | grep -E " (rb_|ruby_|Init_)" | head || true
+      - name: Undefined symbols vs the NDK libs the core will load against (API 24)
+        run: |
+          NDK="$(ls -d "$ANDROID_HOME"/ndk/26.* 2>/dev/null | sort -V | tail -1)"; [ -n "$NDK" ] || NDK="$ANDROID_NDK_HOME"
+          SYS="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/24"
+          LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          S=out/libmkxp-z_libretro_android.so
+          "$LLVM/llvm-nm" -D --undefined-only $S | awk '{print $NF}' | sed 's/@.*//' | sort -u > /tmp/undef.txt
+          for l in libc.so libm.so libdl.so; do "$LLVM/llvm-nm" -D --defined-only "$SYS/$l" | awk '{print $NF}' | sed 's/@.*//'; done | sort -u > /tmp/def.txt
+          echo "undefined total: $(wc -l < /tmp/undef.txt)"
+          echo "NOT provided by libc/libm/libdl (API 24):"; comm -23 /tmp/undef.txt /tmp/def.txt | head -40
+          echo "Real Init_ext/ext symbols present:"; "$LLVM/llvm-nm" $S | grep -E " [Tt] Init_(zlib|stringio|strscan|psych|json|date_core|socket|digest)$" | head
+          echo "weak undefined:"; "$LLVM/llvm-nm" -D --undefined-only $S | grep -c " w " || true
+      - name: Package Ruby stdlib for the app
+        run: |
+          mkdir -p out
+          cd "$RUNNER_TEMP/rb/Dist/lib/ruby/3.3.0"
+          zip -qr "$GITHUB_WORKSPACE/out/ruby-stdlib-3.3.0.zip" . -x '*/rdoc/*' 'rdoc/*' '*/test/*'
+          ls -la "$GITHUB_WORKSPACE/out"; ls | head -80 | tr '\n' ' '; ls -d aarch64* 2>/dev/null
       - uses: actions/upload-artifact@v4
         if: always()
         with:
