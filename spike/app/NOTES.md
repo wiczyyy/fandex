@@ -40,3 +40,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: menu close fix
 - merged main: one button one key
 - merged main: picture src_rect fix
+- merged main: trace without pixel read
