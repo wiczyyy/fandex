@@ -42,3 +42,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: picture src_rect fix
 - merged main: trace without pixel read
 - merged main: face window trace
+- merged main: face window layout trace
