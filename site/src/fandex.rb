@@ -3294,17 +3294,33 @@ module FanDex
     log("Picture trace skipped: #{e.class}")
   end
 
-  def self.note_pic(sp)
+  def self.note_pic(outer)
+    sp = outer.instance_variable_get(:@sprite)   # the game's picture holds its sprite inside
+    return unless sp
     bm = sp.bitmap
     return unless bm
-    key = [sp.instance_variable_get(:@picture_name), bm.object_id]
+    # A picture whose visible part came out empty (width or height 0) draws
+    # nothing; give it the whole picture back.
+    empty = false
+    begin
+      r = sp.src_rect
+      if r && bm.width > 0 && bm.height > 0 && (r.width <= 0 || r.height <= 0)
+        r.set(0, 0, bm.width, bm.height)
+        empty = true
+      end
+    rescue StandardError
+      nil
+    end
+    key = [outer.instance_variable_get(:@picture_name), bm.object_id]
     return if @pic_seen.size >= 300 || @pic_seen[key]
     @pic_seen[key] = true
+    log("Event picture had an empty visible area: restored") if empty
     vp = sp.viewport
-    log(format("Event picture: %s bitmap %sx%s%s visible=%s x=%s y=%s z=%s opacity=%s zoom=%s,%s blend=%s viewport=%s",
+    log(format("Event picture: %s bitmap %sx%s%s visible=%s x=%s y=%s z=%s opacity=%s zoom=%s,%s blend=%s viewport=%s pixel=%s class=%s",
                key[0].inspect, (bm.width rescue "?"), (bm.height rescue "?"), ((bm.disposed? rescue false) ? " DISPOSED" : ""),
                sp.visible, sp.x, sp.y, sp.z, sp.opacity, sp.zoom_x, sp.zoom_y, sp.blend_type,
-               vp ? "#{vp.rect.x},#{vp.rect.y},#{vp.rect.width},#{vp.rect.height} z#{vp.z} vis#{vp.visible}" : "none"))
+               vp ? "#{vp.rect.x},#{vp.rect.y},#{vp.rect.width},#{vp.rect.height} z#{vp.z} vis#{vp.visible}" : "none",
+               ((c = bm.get_pixel(bm.width / 2, bm.height / 2); "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}") rescue "?"), sp.class))
   rescue StandardError => e
     log("Picture trace error: #{e.class} #{e.message[0, 60]}") if (@pic_err = (@pic_err || 0) + 1) <= 2
   end
