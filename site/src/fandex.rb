@@ -3264,6 +3264,13 @@ module FanDex
               FanDex.log("Face picture: empty visible area restored") if (@fx_fix = (@fx_fix || 0) + 1) == 1
             end
             @fx_age = (@fx_age || 0) + 1
+            if @fx_age == 2 && (FanDex.instance_variable_get(:@pw_re) || 0) < 8
+              FanDex.instance_variable_set(:@pw_re, (FanDex.instance_variable_get(:@pw_re) || 0) + 1)
+              before = [sp.x, sp.y]
+              privRefresh(true)
+              sp2 = @sprites["contents"]
+              FanDex.log("Face picture redraw: contents at #{before.inspect} -> #{[sp2.x, sp2.y].inspect} (window #{x},#{y})")
+            end
             if [1, 6, 40].include?(@fx_age) && (FanDex.instance_variable_get(:@pw_n) || 0) < 14
               FanDex.instance_variable_set(:@pw_n, (FanDex.instance_variable_get(:@pw_n) || 0) + 1)
               parts = @sprites.map do |k, v|
