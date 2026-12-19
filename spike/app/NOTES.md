@@ -45,3 +45,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: face window layout trace
 - merged main: face redraw experiment
 - merged main: sprite y test
+- merged main: face pixel check
