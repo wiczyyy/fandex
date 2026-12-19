@@ -3251,6 +3251,17 @@ module FanDex
         k = key.to_i
         return false if k <= 2 # mouse buttons
         v = fandex_pressex?(FanDex.vk_to_scancode(k)) || (k == 0x10 && fandex_pressex?(229)) ? true : false
+        # One handheld button presses several keys at once (B = X and Esc, A =
+        # Z and Shift, C = C, Enter and Space). The game checks them one after
+        # another and stops at the first, so the others looked like a fresh
+        # press a moment later (a menu closed the instant it opened). Only the
+        # main key of each group counts while it is held.
+        main = case k
+               when 0x1B then 0x58
+               when 0x0D, 0x20 then 0x43
+               when 0x10 then 0x5A
+               end
+        v = false if v && main && (fandex_pressex?(FanDex.vk_to_scancode(main)) ? true : false)
         FanDex.note_key_change(k, v)
         v
       rescue StandardError
