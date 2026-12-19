@@ -43,3 +43,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: trace without pixel read
 - merged main: face window trace
 - merged main: face window layout trace
+- merged main: face redraw experiment
