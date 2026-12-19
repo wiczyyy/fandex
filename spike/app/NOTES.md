@@ -38,3 +38,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - native syntax-transform patch (old-Ruby compatibility mode now applied natively; Pokémon Z starter fix)
 - merged main: key change log
 - merged main: menu close fix
+- merged main: one button one key
