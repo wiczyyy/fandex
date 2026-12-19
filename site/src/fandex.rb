@@ -330,6 +330,7 @@ module FanDex
     hook_pic_trace unless @pic_hooked
     hook_win_getstate unless @gs_hooked
     hook_menu_close unless @mc_hooked
+    hook_picwin unless @pw_hooked
     rehook_input
     default_25d_off if n % 60 == 0 && !@d25_off
     check_cheats
@@ -3239,6 +3240,50 @@ module FanDex
   rescue StandardError => e
     @mc_hooked = true
     log("Pause menu hook skipped: #{e.class}")
+  end
+
+  # Message-box faces (Unbreakable Ties' \\f[charizard_000]): the game puts the
+  # picture inside a window of its own. The first few times, write how that
+  # window's picture area is set up; if its visible area came out empty,
+  # give it the whole picture.
+  def self.hook_picwin
+    return unless defined?(::PictureWindow) && ::PictureWindow.method_defined?(:update)
+    @pw_hooked = true
+    @pw_n = 0
+    ::PictureWindow.class_eval do
+      alias_method :fandex_pw_update, :update
+      def update(*a, &b)
+        r = fandex_pw_update(*a, &b)
+        begin
+          sp = (@sprites && @sprites["contents"])
+          bm = sp && sp.bitmap
+          if bm && !bm.disposed?
+            sr = sp.src_rect
+            if sr && (sr.width <= 0 || sr.height <= 0) && bm.width > 0
+              sr.set(0, 0, bm.width, bm.height)
+              FanDex.log("Face picture: empty visible area restored") if (@fx_fix = (@fx_fix || 0) + 1) == 1
+            end
+            if !@fx_logged && (FanDex.instance_variable_get(:@pw_n) || 0) < 6
+              @fx_logged = true
+              FanDex.instance_variable_set(:@pw_n, (FanDex.instance_variable_get(:@pw_n) || 0) + 1)
+              FanDex.log("Face picture: window #{width}x#{height} at #{x},#{y} z#{z} open=#{openness} vis=#{visible} " \
+                         "bitmap #{bm.width}x#{bm.height} sprite vis=#{sp.visible} x=#{sp.x} y=#{sp.y} z=#{sp.z} op=#{sp.opacity} " \
+                         "src=#{sr ? [sr.x, sr.y, sr.width, sr.height].inspect : 'none'} viewport=#{viewport ? 'yes' : 'none'}")
+            end
+          elsif !@fx_logged_nb
+            @fx_logged_nb = true
+            FanDex.log("Face picture: window has no picture (contents #{contents.inspect[0, 40]})") if (FanDex.instance_variable_get(:@pw_n) || 0) < 6
+          end
+        rescue StandardError => e
+          FanDex.log("Face picture trace error: #{e.class}") if (@fx_err = (@fx_err || 0) + 1) <= 1
+        end
+        r
+      end
+    end
+    log("Face picture window watched")
+  rescue StandardError => e
+    @pw_hooked = true
+    log("Face picture hook skipped: #{e.class}")
   end
 
   def self.hook_win_getstate
