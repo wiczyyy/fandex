@@ -3270,6 +3270,19 @@ module FanDex
               privRefresh(true)
               sp2 = @sprites["contents"]
               FanDex.log("Face picture redraw: contents at #{before.inspect} -> #{[sp2.x, sp2.y].inspect} (window #{x},#{y})")
+              begin
+                m = sp2.method(:y=)
+                m2 = sp2.method(:y)
+                old_y = sp2.y
+                sp2.y = 112
+                a = sp2.y
+                sp2.y = 33
+                b = sp2.y
+                sp2.y = old_y
+                FanDex.log("Sprite y test: wrote 112 read #{a}; wrote 33 read #{b}; y= from #{m.owner} #{m.source_location.inspect}; y from #{m2.owner} #{m2.source_location.inspect}; class #{sp2.class}")
+              rescue StandardError => e
+                FanDex.log("Sprite y test error: #{e.class} #{e.message[0, 60]}")
+              end
             end
             if [1, 6, 40].include?(@fx_age) && (FanDex.instance_variable_get(:@pw_n) || 0) < 14
               FanDex.instance_variable_set(:@pw_n, (FanDex.instance_variable_get(:@pw_n) || 0) + 1)
