@@ -3264,6 +3264,20 @@ module FanDex
               FanDex.log("Face picture: empty visible area restored") if (@fx_fix = (@fx_fix || 0) + 1) == 1
             end
             @fx_age = (@fx_age || 0) + 1
+            if @fx_age == 3 && (FanDex.instance_variable_get(:@pw_px) || 0) < 4
+              FanDex.instance_variable_set(:@pw_px, (FanDex.instance_variable_get(:@pw_px) || 0) + 1)
+              begin
+                t = Bitmap.new(3, 1)
+                t.blt(0, 0, bm, Rect.new(80, 80, 1, 1))
+                t.blt(1, 0, bm, Rect.new(20, 20, 1, 1))
+                t.blt(2, 0, bm, Rect.new(140, 100, 1, 1))
+                cs = (0..2).map { |i| c = t.get_pixel(i, 0); "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" }
+                t.dispose
+                FanDex.log("Face picture pixels (centre, top-left, right): #{cs.join(' | ')} bitmap=#{bm.class} disposed=#{bm.disposed?}")
+              rescue StandardError => e
+                FanDex.log("Face picture pixel check error: #{e.class}")
+              end
+            end
             if @fx_age == 2 && (FanDex.instance_variable_get(:@pw_re) || 0) < 8
               FanDex.instance_variable_set(:@pw_re, (FanDex.instance_variable_get(:@pw_re) || 0) + 1)
               before = [sp.x, sp.y]
