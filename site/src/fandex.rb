@@ -3320,7 +3320,7 @@ module FanDex
                key[0].inspect, (bm.width rescue "?"), (bm.height rescue "?"), ((bm.disposed? rescue false) ? " DISPOSED" : ""),
                sp.visible, sp.x, sp.y, sp.z, sp.opacity, sp.zoom_x, sp.zoom_y, sp.blend_type,
                vp ? "#{vp.rect.x},#{vp.rect.y},#{vp.rect.width},#{vp.rect.height} z#{vp.z} vis#{vp.visible}" : "none",
-               ((c = bm.get_pixel(bm.width / 2, bm.height / 2); "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}") rescue "?"), sp.class))
+               "-", sp.class))
   rescue StandardError => e
     log("Picture trace error: #{e.class} #{e.message[0, 60]}") if (@pic_err = (@pic_err || 0) + 1) <= 2
   end
