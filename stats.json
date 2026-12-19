@@ -1,0 +1,387 @@
+{
+  "updated": "2026-12-19T16:08:34.210Z",
+  "web": {
+    "last24h": {
+      "views": 0,
+      "visits": 0
+    },
+    "last7d": {
+      "views": 9,
+      "visits": 8
+    },
+    "topPages": [
+      {
+        "name": "/",
+        "views": 9,
+        "visits": 8
+      }
+    ],
+    "cameFrom": [
+      {
+        "name": "(direct)",
+        "views": 8,
+        "visits": 8
+      },
+      {
+        "name": "playfandex.com",
+        "views": 1,
+        "visits": 0
+      }
+    ],
+    "countries": [
+      {
+        "name": "US",
+        "views": 9,
+        "visits": 8
+      }
+    ],
+    "devices": [
+      {
+        "name": "mobile",
+        "views": 6,
+        "visits": 5
+      },
+      {
+        "name": "desktop",
+        "views": 3,
+        "visits": 3
+      }
+    ],
+    "daily": [
+      {
+        "date": "2026-12-13",
+        "views": 9,
+        "visits": 8
+      }
+    ]
+  },
+  "detail": {
+    "views7d": 164,
+    "regions": [
+      {
+        "name": "Oregon",
+        "country": "US",
+        "views": 29
+      },
+      {
+        "name": "Illinois",
+        "country": "US",
+        "views": 16
+      },
+      {
+        "name": "Latakia",
+        "country": "SY",
+        "views": 10
+      },
+      {
+        "name": "Connecticut",
+        "country": "US",
+        "views": 10
+      },
+      {
+        "name": "Iowa",
+        "country": "US",
+        "views": 9
+      },
+      {
+        "name": "Virginia",
+        "country": "US",
+        "views": 9
+      },
+      {
+        "name": "Emilia-Romagna",
+        "country": "IT",
+        "views": 5
+      },
+      {
+        "name": "Havana",
+        "country": "CU",
+        "views": 5
+      },
+      {
+        "name": "California",
+        "country": "US",
+        "views": 5
+      },
+      {
+        "name": "England",
+        "country": "GB",
+        "views": 4
+      },
+      {
+        "name": "Saxony",
+        "country": "DE",
+        "views": 4
+      },
+      {
+        "name": "Kansas",
+        "country": "US",
+        "views": 4
+      },
+      {
+        "name": "Tokyo",
+        "country": "JP",
+        "views": 4
+      },
+      {
+        "name": "Texas",
+        "country": "US",
+        "views": 3
+      },
+      {
+        "name": "Gyeonggi-do",
+        "country": "KR",
+        "views": 3
+      }
+    ],
+    "cities": [
+      {
+        "name": "Boardman",
+        "region": "Oregon",
+        "country": "US",
+        "views": 29
+      },
+      {
+        "name": "Glenview",
+        "region": "Illinois",
+        "country": "US",
+        "views": 11
+      },
+      {
+        "name": "Latakia",
+        "region": "Latakia",
+        "country": "SY",
+        "views": 10
+      },
+      {
+        "name": "Council Bluffs",
+        "region": "Iowa",
+        "country": "US",
+        "views": 9
+      },
+      {
+        "name": "Ashburn",
+        "region": "Virginia",
+        "country": "US",
+        "views": 7
+      },
+      {
+        "name": "Havana",
+        "region": "Havana",
+        "country": "CU",
+        "views": 5
+      },
+      {
+        "name": "Bloomfield",
+        "region": "Connecticut",
+        "country": "US",
+        "views": 5
+      },
+      {
+        "name": "Bologna",
+        "region": "Emilia-Romagna",
+        "country": "IT",
+        "views": 5
+      },
+      {
+        "name": "Plainfield",
+        "region": "Connecticut",
+        "country": "US",
+        "views": 5
+      },
+      {
+        "name": "Bartlett",
+        "region": "Illinois",
+        "country": "US",
+        "views": 4
+      },
+      {
+        "name": "Tokyo",
+        "region": "Tokyo",
+        "country": "JP",
+        "views": 4
+      },
+      {
+        "name": "Falkenstein",
+        "region": "Saxony",
+        "country": "DE",
+        "views": 4
+      },
+      {
+        "name": "Kansas City",
+        "region": "Kansas",
+        "country": "US",
+        "views": 4
+      },
+      {
+        "name": "Singapore",
+        "region": "",
+        "country": "SG",
+        "views": 3
+      },
+      {
+        "name": "Floris",
+        "region": "Virginia",
+        "country": "US",
+        "views": 2
+      }
+    ],
+    "games": [],
+    "browsers": [
+      {
+        "name": "Chrome",
+        "views": 132
+      },
+      {
+        "name": "Safari",
+        "views": 20
+      },
+      {
+        "name": "Firefox",
+        "views": 6
+      },
+      {
+        "name": "Opera",
+        "views": 2
+      },
+      {
+        "name": "Other",
+        "views": 2
+      },
+      {
+        "name": "Edge",
+        "views": 1
+      },
+      {
+        "name": "Samsung Internet",
+        "views": 1
+      }
+    ],
+    "systems": [
+      {
+        "name": "Android",
+        "views": 68
+      },
+      {
+        "name": "Windows",
+        "views": 56
+      },
+      {
+        "name": "iPhone/iPad",
+        "views": 20
+      },
+      {
+        "name": "Mac",
+        "views": 9
+      },
+      {
+        "name": "Linux",
+        "views": 9
+      },
+      {
+        "name": "Other",
+        "views": 2
+      }
+    ],
+    "cameFrom": [
+      {
+        "name": "www.google.com",
+        "views": 23
+      },
+      {
+        "name": "lm.facebook.com",
+        "views": 5
+      },
+      {
+        "name": "www.facebook.com",
+        "views": 3
+      },
+      {
+        "name": "bing.com",
+        "views": 2
+      },
+      {
+        "name": "dataindex.pro",
+        "views": 1
+      },
+      {
+        "name": "facebook.com",
+        "views": 1
+      },
+      {
+        "name": "m.facebook.com",
+        "views": 1
+      },
+      {
+        "name": "l.instagram.com",
+        "views": 1
+      }
+    ]
+  },
+  "app": {
+    "totalDownloads": 636,
+    "latest": {
+      "version": "0.1.352",
+      "date": "2026-12-19T07:14:49Z",
+      "downloads": 3
+    },
+    "downloadsOfVersionsFromLast7d": 422,
+    "recent": [
+      {
+        "version": "0.1.352",
+        "date": "2026-12-19T07:14:49Z",
+        "downloads": 3
+      },
+      {
+        "version": "0.1.351",
+        "date": "2026-12-19T06:37:59Z",
+        "downloads": 1
+      },
+      {
+        "version": "0.1.350",
+        "date": "2026-12-19T05:18:17Z",
+        "downloads": 1
+      },
+      {
+        "version": "0.1.349",
+        "date": "2026-12-19T04:40:45Z",
+        "downloads": 1
+      },
+      {
+        "version": "0.1.348",
+        "date": "2026-12-19T01:09:24Z",
+        "downloads": 1
+      },
+      {
+        "version": "0.1.347",
+        "date": "2026-12-19T00:50:24Z",
+        "downloads": 1
+      },
+      {
+        "version": "0.1.346",
+        "date": "2026-12-19T00:32:14Z",
+        "downloads": 2
+      },
+      {
+        "version": "native-test-37",
+        "date": "2026-12-19T07:14:52Z",
+        "downloads": 1
+      },
+      {
+        "version": "native-test-36",
+        "date": "2026-12-19T06:36:48Z",
+        "downloads": 2
+      },
+      {
+        "version": "native-test-35",
+        "date": "2026-12-19T05:17:10Z",
+        "downloads": 2
+      }
+    ]
+  },
+  "discord": {
+    "members": 6,
+    "signups": 1
+  },
+  "errors": []
+}
