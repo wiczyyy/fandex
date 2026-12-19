@@ -3263,12 +3263,17 @@ module FanDex
               sr.set(0, 0, bm.width, bm.height)
               FanDex.log("Face picture: empty visible area restored") if (@fx_fix = (@fx_fix || 0) + 1) == 1
             end
-            if !@fx_logged && (FanDex.instance_variable_get(:@pw_n) || 0) < 6
-              @fx_logged = true
+            @fx_age = (@fx_age || 0) + 1
+            if [1, 6, 40].include?(@fx_age) && (FanDex.instance_variable_get(:@pw_n) || 0) < 14
               FanDex.instance_variable_set(:@pw_n, (FanDex.instance_variable_get(:@pw_n) || 0) + 1)
-              FanDex.log("Face picture: window #{width}x#{height} at #{x},#{y} z#{z} open=#{openness} vis=#{visible} " \
-                         "bitmap #{bm.width}x#{bm.height} sprite vis=#{sp.visible} x=#{sp.x} y=#{sp.y} z=#{sp.z} op=#{sp.opacity} " \
-                         "src=#{sr ? [sr.x, sr.y, sr.width, sr.height].inspect : 'none'} viewport=#{viewport ? 'yes' : 'none'}")
+              parts = @sprites.map do |k, v|
+                next nil unless v && !(v.disposed? rescue true)
+                "#{k}:#{v.x},#{v.y} z#{v.z} v#{v.visible ? 1 : 0} o#{v.opacity}"
+              end.compact.join(" | ")
+              FanDex.log("Face picture age #{@fx_age}: window #{width}x#{height} at #{x},#{y} z#{z} open=#{openness} " \
+                         "bitmap #{bm.width}x#{bm.height} src=#{sr ? [sr.x, sr.y, sr.width, sr.height].inspect : 'none'} " \
+                         "tone=#{(sp.tone.red.to_i rescue '?')},#{(sp.tone.green.to_i rescue '?')},#{(sp.tone.blue.to_i rescue '?')} " \
+                         "color_a=#{(sp.color.alpha.to_i rescue '?')} zoom=#{sp.zoom_x},#{sp.zoom_y} blend=#{sp.blend_type} :: #{parts}")
             end
           elsif !@fx_logged_nb
             @fx_logged_nb = true
