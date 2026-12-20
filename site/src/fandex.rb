@@ -3252,6 +3252,11 @@ module FanDex
     @pw_n = 0
     ::PictureWindow.class_eval do
       alias_method :fandex_pw_update, :update
+      alias_method :fandex_pw_setbitmap, :setBitmap
+      def setBitmap(pathOrBitmap, *a)
+        @fx_path = pathOrBitmap if pathOrBitmap.is_a?(String)
+        fandex_pw_setbitmap(pathOrBitmap, *a)
+      end
       def update(*a, &b)
         r = fandex_pw_update(*a, &b)
         begin
@@ -3264,6 +3269,21 @@ module FanDex
               FanDex.log("Face picture: empty visible area restored") if (@fx_fix = (@fx_fix || 0) + 1) == 1
             end
             @fx_age = (@fx_age || 0) + 1
+            if @fx_age == 4 && (FanDex.instance_variable_get(:@pw_dp) || 0) < 3
+              FanDex.instance_variable_set(:@pw_dp, (FanDex.instance_variable_get(:@pw_dp) || 0) + 1)
+              begin
+                px = lambda { |b, x, yy| c = b.get_pixel(x, yy); "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" }
+                res = (pbResolveBitmap(@fx_path.to_s) rescue nil)
+                size = (res && File.exist?(res) ? File.size(res) : (res ? "missing" : "none"))
+                b2 = (res ? Bitmap.new(res) : nil)
+                FanDex.log("Face picture file: asked #{@fx_path.inspect} -> #{res.inspect} (#{size} bytes); " \
+                           "window bitmap direct pixel #{px.call(bm, 80, 80)} / #{px.call(bm, 20, 20)}; " \
+                           "fresh load #{b2 ? "#{b2.width}x#{b2.height} pixel #{px.call(b2, 80, 80)} / #{px.call(b2, 20, 20)}" : 'none'}")
+                b2.dispose if b2
+              rescue StandardError => e
+                FanDex.log("Face picture file check error: #{e.class} #{e.message[0, 60]}")
+              end
+            end
             if @fx_age == 3 && (FanDex.instance_variable_get(:@pw_px) || 0) < 4
               FanDex.instance_variable_set(:@pw_px, (FanDex.instance_variable_get(:@pw_px) || 0) + 1)
               begin
