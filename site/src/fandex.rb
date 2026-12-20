@@ -719,7 +719,19 @@ end
 # (seamless where they meet). Pokemon, HP boxes and menus are left where the
 # game puts them.
 module FanDex
-  BATTLE_BG_KEYS = ["battle_bg", "battlebg"].freeze
+  BATTLE_BG_KEYS = ["battle_bg", "battlebg", "cmdBar_bg"].freeze
+
+  # Essentials' IconSprite puts its own (narrow) picture back on every update,
+  # which undid the wider one. This stands in for its picture holder.
+  class WideIcon
+    def initialize(bmp); @bmp = bmp; end
+    def bitmap; @bmp; end
+    def update; end
+    def dispose; end
+    def width; @bmp.width; end
+    def height; @bmp.height; end
+    def disposed?; false; end
+  end
 
   def self.widen_battle_bitmap(bmp, width)
     return nil if bmp.nil? || bmp.disposed? || bmp.width >= width || bmp.width < 64
@@ -747,6 +759,9 @@ module FanDex
       (@battle_bitmaps ||= []) << wide
       @battle_bitmaps.shift.dispose while @battle_bitmaps.length > 4
       spr.bitmap = wide
+      if spr.instance_variable_defined?(:@_iconbitmap) && spr.instance_variable_get(:@_iconbitmap)
+        spr.instance_variable_set(:@_iconbitmap, WideIcon.new(wide))
+      end
       log("Widescreen: battle background extended to #{wide.width} pixels")
     end
   rescue StandardError => e
