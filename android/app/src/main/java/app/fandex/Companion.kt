@@ -1150,11 +1150,11 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     }
 
     // A game picture (party icon or item), drawn sharp; a soft square until it's ready.
-    private fun iconView(icon: JSONObject?, size: Int): View {
+    private fun iconView(icon: JSONObject?, size: Int, smooth: Boolean = false): View {
         val bmp = cachedIcon(icon)
         return ImageView(context).apply {
             if (bmp != null) {
-                setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bmp).apply { paint.isFilterBitmap = false })
+                setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bmp).apply { paint.isFilterBitmap = smooth })
             } else background = rounded(CompanionColors.RAISED, size / 4)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
@@ -1186,7 +1186,10 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             }
             if (p != null) {
                 val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-                col.addView(iconView(p.optJSONObject("icon"), 40), LinearLayout.LayoutParams(dp(40), dp(40)))
+                // A shiny shows its shiny picture (shrunk) instead of the game's icon,
+                // which has no shiny version; everyone else keeps the icon.
+                val shinyPic = if (p.optBoolean("shiny") && !p.optBoolean("egg")) p.optJSONObject("sprite")?.takeIf { cachedIcon(it) != null } else null
+                col.addView(iconView(shinyPic ?: p.optJSONObject("icon"), 40, smooth = shinyPic != null), LinearLayout.LayoutParams(dp(40), dp(40)))
                 if (!p.optBoolean("egg")) {
                     val f = p.optInt("hp").toFloat() / maxOf(1, p.optInt("max"))
                     col.addView(HpBarView(context, f, hpColor(f)), LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(4) })
