@@ -48,3 +48,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: face pixel check
 - merged main: face file check
 - merged main: face direct load
+- merged main: face diagnostics
