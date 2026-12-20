@@ -3248,12 +3248,15 @@ module FanDex
   # give it the whole picture.
   def self.hook_picwin
     return unless defined?(::PictureWindow) && ::PictureWindow.method_defined?(:update)
+    return if ::PictureWindow.method_defined?(:fandex_pw_update)
     @pw_hooked = true
     @pw_n = 0
     ::PictureWindow.class_eval do
       alias_method :fandex_pw_update, :update
       alias_method :fandex_pw_setbitmap, :setBitmap
       def setBitmap(pathOrBitmap, *a)
+        # Setting the picture it already shows must not throw it away first.
+        return if pathOrBitmap.is_a?(Bitmap) && pathOrBitmap.equal?(@_iconbitmap) && !pathOrBitmap.disposed?
         if pathOrBitmap.is_a?(String)
           @fx_path = pathOrBitmap
           # In this engine the game's shared picture copy of a face came out
@@ -3273,7 +3276,7 @@ module FanDex
             FanDex.instance_variable_set(:@pw_sb, (FanDex.instance_variable_get(:@pw_sb) || 0) + 1)
             ib = @_iconbitmap
             c = (ib.is_a?(Bitmap) && !ib.disposed? ? ib.get_pixel(80, 80) : nil)
-            FanDex.log("Face set: passed #{pathOrBitmap.class}, icon #{ib.class}, pixel #{c ? "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" : 'n/a'}")
+            FanDex.log("Face set: passed #{pathOrBitmap.class}, icon #{ib.class}, pixel #{c ? "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" : 'n/a'} from #{caller[0, 3].map { |l| l.to_s[-60..-1] || l.to_s }.join(' < ')}")
           end
         rescue StandardError => e
           FanDex.log("Face set check error: #{e.class}")
