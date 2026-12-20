@@ -3254,7 +3254,19 @@ module FanDex
       alias_method :fandex_pw_update, :update
       alias_method :fandex_pw_setbitmap, :setBitmap
       def setBitmap(pathOrBitmap, *a)
-        @fx_path = pathOrBitmap if pathOrBitmap.is_a?(String)
+        if pathOrBitmap.is_a?(String)
+          @fx_path = pathOrBitmap
+          # In this engine the game's shared picture copy of a face came out
+          # empty, while loading the file directly works. Load it directly.
+          if defined?(::System) && ::System.respond_to?(:__vfs_read) && (a[0].nil? || a[0] == 0)
+            begin
+              res = pbResolveBitmap(pathOrBitmap)
+              pathOrBitmap = Bitmap.new(res) if res
+            rescue StandardError
+              nil
+            end
+          end
+        end
         fandex_pw_setbitmap(pathOrBitmap, *a)
       end
       def update(*a, &b)
