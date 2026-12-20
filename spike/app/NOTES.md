@@ -51,3 +51,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: face diagnostics
 - merged main: face reset guard
 - merged main: face reload
+- merged main: clean-up counts; GC tuning step

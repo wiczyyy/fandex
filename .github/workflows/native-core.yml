@@ -125,6 +125,9 @@ jobs:
           git apply ../engine-patches/android/mkxp-z-fandex-gc-env.patch
           git apply ../spike/core/native-ruby-core.patch
           git apply ../spike/core/native-syntax-transform.patch
+          # Smoother memory clean-up: bigger starting heap, fewer full clean-ups
+          sed -i 's|set_env("RUBY_GC_HEAP_0_INIT_SLOTS", "250000");|set_env("RUBY_GC_HEAP_0_INIT_SLOTS", "600000");\n        set_env("RUBY_GC_HEAP_OLDOBJECT_LIMIT_FACTOR", "3.0");\n        set_env("RUBY_GC_HEAP_FREE_SLOTS_MIN_RATIO", "0.30");|' binding/retro-native.cpp
+          grep -q RUBY_GC_HEAP_OLDOBJECT_LIMIT_FACTOR binding/retro-native.cpp
       - name: Build core
         run: |
           set -e
