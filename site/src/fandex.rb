@@ -3295,6 +3295,28 @@ module FanDex
               FanDex.log("Face picture: empty visible area restored") if (@fx_fix = (@fx_fix || 0) + 1) == 1
             end
             @fx_age = (@fx_age || 0) + 1
+            # A face that came out blank is loaded again from its file a moment
+            # later (the same file loads fine then).
+            if !@fx_healed && @fx_age >= 2 && @fx_age <= 12 && @fx_path && @_iconbitmap.is_a?(Bitmap) && !@_iconbitmap.disposed?
+              begin
+                if @_iconbitmap.get_pixel(@_iconbitmap.width / 2, @_iconbitmap.height / 2).alpha.to_i == 0
+                  res = pbResolveBitmap(@fx_path.to_s)
+                  nb = (res ? Bitmap.new(res) : nil)
+                  if nb && nb.get_pixel(nb.width / 2, nb.height / 2).alpha.to_i > 0
+                    @_iconbitmap = nb
+                    self.contents = nb
+                    @fx_healed = true
+                    FanDex.log("Face picture was blank at age #{@fx_age}: loaded again from its file") if (FanDex.instance_variable_get(:@pw_heal) || 0) < 6
+                    FanDex.instance_variable_set(:@pw_heal, (FanDex.instance_variable_get(:@pw_heal) || 0) + 1)
+                  end
+                else
+                  @fx_healed = true
+                end
+              rescue StandardError => e
+                @fx_healed = true
+                FanDex.log("Face picture reload error: #{e.class}")
+              end
+            end
             if @fx_age == 4 && (FanDex.instance_variable_get(:@pw_dp) || 0) < 3
               FanDex.instance_variable_set(:@pw_dp, (FanDex.instance_variable_get(:@pw_dp) || 0) + 1)
               begin
