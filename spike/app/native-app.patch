@@ -46,7 +46,7 @@ index e5bc74f..f37333b 100644
 +            // Native-Ruby test build: the game process kills itself with SIGKILL (reason SIGNALED, status 9) when a game is closed.
 +            // A real native crash is SIGABRT/SIGSEGV (reason CRASH_NATIVE), so this is not one.
 +            val ownKill = r == android.app.ApplicationExitInfo.REASON_SIGNALED && ei?.status == 9
-+            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || r == android.app.ApplicationExitInfo.REASON_EXIT_SELF || ownKill) {
++            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || (r == android.app.ApplicationExitInfo.REASON_EXIT_SELF && (ei?.status ?: 0) == 0) || ownKill) {
                  runningFile(ctx).delete()
                  return
              }

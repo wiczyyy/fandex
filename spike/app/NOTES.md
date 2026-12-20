@@ -56,3 +56,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main: widescreen menu fix
 - merged main: widescreen battle backdrop fix
 - merged main: crash prompt on self-exit with error
+- native patch: a self-exit with an error code now offers a crash report
