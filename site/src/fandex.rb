@@ -3162,7 +3162,7 @@ module FanDex
       alias_method :fandex_pbGetFileChar, :pbGetFileChar
       def pbGetFileChar(*a, &b)
         fandex_pbGetFileChar(*a, &b)
-      rescue ::SystemCallError
+      rescue ::SystemCallError, ::IOError
         nil
       end
       private :pbGetFileChar, :fandex_pbGetFileChar

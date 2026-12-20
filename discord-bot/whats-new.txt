@@ -1,4 +1,5 @@
-# 0.1.334
+# 0.1.360
+- The companion's home screen now shows a shiny Pokémon's own shiny picture in its party slot (everyone else keeps the game's normal icon).
 - Pokémon World Frontier: the black screen after New Game now clears, and the crashes after it (walking right after the controls menu, and the character select screen) are fixed. The companion's live map now shows too. "Modo 2.5D" (the heavy 3D-style map effect) now starts switched off, which makes it run much better on handhelds. You can turn it back on in the game's options.
 - Reports now include a short phone speed test and the heat level, so slow handhelds can be told apart from throttled ones.
 - Pokémon Insurgence: another try at the start-up crash (the data reader now retries when the game passes something it can't use).
