@@ -796,6 +796,7 @@ module FanDex
   def self.part_right_edge(part)
     return nil if part.nil? || (part.respond_to?(:disposed?) && part.disposed?)
     return nil if part.respond_to?(:visible) && !part.visible
+    return nil unless part.respond_to?(:x) # a loose Bitmap or other helper kept with the sprites
     if part.is_a?(Window) || (part.respond_to?(:width) && !part.respond_to?(:bitmap))
       return part.x + part.width
     end
@@ -823,7 +824,7 @@ module FanDex
     shift = (Graphics.width - ow) / 2
     viewports.each { |vp| vp.ox = -shift }
   rescue StandardError => e
-    log("Widescreen menu centering skipped: #{e.class}")
+    log("Widescreen menu centering skipped: #{e.class} #{e.message.to_s[0, 90]}")
   end
 
   # Essentials menus call pbFadeInAndShow(@sprites) when they open.
