@@ -602,7 +602,7 @@ module FanDex
       ruby_bench
       log("Ruby speed test: #{@bench_ms} ms (lower is faster)") if @bench_ms
     end
-    @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
+    @tf ||= { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0), :gcmaj0 => (GC.stat(:major_gc_count) rescue 0), :gcmin0 => (GC.stat(:minor_gc_count) rescue 0) }
     f = @tf
     gap = now - f[:last]
     # Split a long frame: game scripts (from the last frame's end to this
@@ -652,11 +652,12 @@ module FanDex
         nn = [f[:n], 1].max
         gc_ms = ((GC.stat(:time) rescue 0) - (f[:gc0] || 0))
         scene = ($scene.class.to_s rescue "?")[0, 24]
-        log(format("Speed: %.0f fps, FanDex %.1f ms a frame, %d slow frames (over 50 ms), slowest %.0f ms | per frame: game scripts %.1f ms, engine drawing %.1f ms, clean-up %d ms in all | ruby test %s ms | screen %s",
+        log(format("Speed: %.0f fps, FanDex %.1f ms a frame, %d slow frames (over 50 ms), slowest %.0f ms | per frame: game scripts %.1f ms, engine drawing %.1f ms, clean-up %d ms in all (%d full, %d quick) | ruby test %s ms | screen %s",
                    fps, f[:ours] * 1000 / nn, f[:slow], f[:worst] * 1000,
-                   f[:scripts] * 1000 / nn, f[:engine] * 1000 / nn, gc_ms, (@bench_ms || "n/a"), scene))
+                   f[:scripts] * 1000 / nn, f[:engine] * 1000 / nn, gc_ms,
+                   ((GC.stat(:major_gc_count) rescue 0) - (f[:gcmaj0] || 0)), ((GC.stat(:minor_gc_count) rescue 0) - (f[:gcmin0] || 0)), (@bench_ms || "n/a"), scene))
       end
-      @tf = { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0) }
+      @tf = { :n => 0, :ours => 0.0, :worst => 0.0, :slow => 0, :last => now, :start => now, :scripts => 0.0, :engine => 0.0, :gc0 => (GC.stat(:time) rescue 0), :gcmaj0 => (GC.stat(:major_gc_count) rescue 0), :gcmin0 => (GC.stat(:minor_gc_count) rescue 0) }
       start_script_sampling(fps, scene, now)
     end
     sample_scripts_tick(now) if @sampler
