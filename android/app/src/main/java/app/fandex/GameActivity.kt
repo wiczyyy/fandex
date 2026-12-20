@@ -355,7 +355,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         val lines = File(filesDir, "engine-log.txt").readLines()
         val i = lines.indexOfFirst { it.contains("[mkxp-z exception]") || it.contains("Game threw an exception") }
         if (i < 0) null else lines.drop(i).filter { it.contains("[mkxp-z exception]") }.take(3)
-            .joinToString("\n") { it.substringAfter("[mkxp-z exception]").trim() }.ifBlank { "(no details)" }
+            .joinToString("\n") { it.substringAfter("[mkxp-z exception]").trim() }
+            // The native engine words it differently ("Script '...' line N: SyntaxError occurred.")
+            .ifBlank { lines.lastOrNull { it.contains("SyntaxError") }?.substringAfter("] ")?.trim()?.take(200) ?: "(no details)" }
     }.getOrNull()
 
     // A game that stops drawing for a long time (frozen, or stuck on a black
