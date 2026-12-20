@@ -809,7 +809,7 @@ index a1973006..e035842f 100644
 +      return r unless r.nil?
 +      raise LoadError, "cannot load such file -- " + File.expand_path(name.to_s, File.dirname(base))
 +    end
-+    __vfs_orig_require_relative(name)
++    base ? __vfs_orig_require(File.expand_path(name.to_s, File.dirname(base))) : __vfs_orig_require_relative(name)
 +  end
 +
 +  def load(name, wrap = false)
