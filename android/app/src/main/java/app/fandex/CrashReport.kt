@@ -110,8 +110,11 @@ object CrashReport {
         // unless the game had frozen first.
         if (crash == null && stuck == null && Build.VERSION.SDK_INT >= 30) {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val r = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull()?.reason }.getOrNull()
-            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || r == android.app.ApplicationExitInfo.REASON_EXIT_SELF) {
+            val e = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull() }.getOrNull()
+            val r = e?.reason
+            // The game stopping itself with an error code (the native engine does this
+            // when the game fails) is a crash, not a deliberate close.
+            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || (r == android.app.ApplicationExitInfo.REASON_EXIT_SELF && (e?.status ?: 0) == 0)) {
                 runningFile(ctx).delete()
                 return
             }
