@@ -3267,7 +3267,18 @@ module FanDex
             end
           end
         end
-        fandex_pw_setbitmap(pathOrBitmap, *a)
+        r0 = fandex_pw_setbitmap(pathOrBitmap, *a)
+        begin
+          if (FanDex.instance_variable_get(:@pw_sb) || 0) < 6
+            FanDex.instance_variable_set(:@pw_sb, (FanDex.instance_variable_get(:@pw_sb) || 0) + 1)
+            ib = @_iconbitmap
+            c = (ib.is_a?(Bitmap) && !ib.disposed? ? ib.get_pixel(80, 80) : nil)
+            FanDex.log("Face set: passed #{pathOrBitmap.class}, icon #{ib.class}, pixel #{c ? "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" : 'n/a'}")
+          end
+        rescue StandardError => e
+          FanDex.log("Face set check error: #{e.class}")
+        end
+        r0
       end
       def update(*a, &b)
         r = fandex_pw_update(*a, &b)
@@ -3291,6 +3302,9 @@ module FanDex
                 FanDex.log("Face picture file: asked #{@fx_path.inspect} -> #{res.inspect} (#{size} bytes); " \
                            "window bitmap direct pixel #{px.call(bm, 80, 80)} / #{px.call(bm, 20, 20)}; " \
                            "fresh load #{b2 ? "#{b2.width}x#{b2.height} pixel #{px.call(b2, 80, 80)} / #{px.call(b2, 20, 20)}" : 'none'}")
+                ib = @_iconbitmap
+                ic = (ib.is_a?(Bitmap) && !ib.disposed? ? px.call(ib, 80, 80) : 'n/a')
+                FanDex.log("Face picture link: icon #{ib.class} pixel #{ic}; same object as window picture: #{ib.equal?(bm)}; contents same: #{@contents.equal?(bm)}")
                 b2.dispose if b2
               rescue StandardError => e
                 FanDex.log("Face picture file check error: #{e.class} #{e.message[0, 60]}")
