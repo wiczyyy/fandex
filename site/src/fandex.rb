@@ -6735,3 +6735,30 @@ module FanDex
     end
   end
 end
+
+# When a game quits by itself (exit, abort, SystemExit), say where from. On the
+# native engine a quit like this leaves no message at all (GS Vitro, right after
+# the language is picked), so the report would otherwise say nothing.
+module FanDex
+  def self.hook_exit_trace
+    return if @exit_traced
+    @exit_traced = true
+    ::Kernel.module_eval do
+      [:exit, :exit!, :abort].each do |m|
+        next unless private_method_defined?(m) || method_defined?(m)
+        alias_method :"fandex_orig_#{m}", m
+        define_method(m) do |*a|
+          unless (FanDex.instance_variable_get(:@exit_said) || 0) >= 3
+            FanDex.instance_variable_set(:@exit_said, (FanDex.instance_variable_get(:@exit_said) || 0) + 1)
+            FanDex.log("Game called #{m}(#{a.map { |x| x.inspect[0, 40] }.join(', ')}) from: #{caller(1, 8).join(' < ')[0, 700]}")
+          end
+          send(:"fandex_orig_#{m}", *a)
+        end
+        private m
+      end
+    end
+  rescue StandardError
+    nil
+  end
+end
+FanDex.hook_exit_trace
