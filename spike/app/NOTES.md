@@ -59,3 +59,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - native patch: a self-exit with an error code now offers a crash report
 - merged main (revert of crash tweak)
 - merged main: Reborn terrain_tag arity, battle animation guard
+- merged main: exit trace
