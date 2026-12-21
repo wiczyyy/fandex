@@ -331,6 +331,7 @@ module FanDex
     hook_win_getstate unless @gs_hooked
     hook_menu_close unless @mc_hooked
     hook_picwin unless @pw_hooked
+    hook_animplayer unless @ap_hooked
     rehook_input
     default_25d_off if n % 60 == 0 && !@d25_off
     check_cheats
@@ -484,9 +485,11 @@ module FanDex
       next unless ::Game_Map.method_defined?(m) && !::Game_Map.method_defined?(:"fandex_memo_#{m}")
       ::Game_Map.class_eval do
         alias_method :"fandex_memo_#{m}", m
+        # Some games (Reborn) take only x and y; others also take a bridge flag.
+        three = (m == :terrain_tag) && ::Game_Map.instance_method(:"fandex_memo_#{m}").arity != 2
         define_method(m) do |x, y = nil, extra = false|
           unless x.is_a?(::Integer) && y.is_a?(::Integer) && x >= 0 && y >= 0 && x < 4096 && y < 4096
-            return (m == :terrain_tag ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
+            return (three ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
           end
           # Checked once a frame (not on every call): table writes, map change, bridge.
           c = @fandex_mc
@@ -502,7 +505,7 @@ module FanDex
           h = c[:h]
           key = (((x << 12) | y) << 4) | (mi << 1) | (extra ? 1 : 0)
           return h[key] if h.key?(key)
-          r = (m == :terrain_tag ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
+          r = (three ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
           h[key] = r
         end
       end
@@ -3263,6 +3266,39 @@ module FanDex
   # picture inside a window of its own. The first few times, write how that
   # window's picture area is set up; if its visible area came out empty,
   # give it the whole picture.
+  # A battle animation that is not an animation (Unchained on the native
+  # engine: the animation list came back as plain text). Say what it is, try
+  # reading the list once more from the file, and if that fails play nothing
+  # instead of stopping the game.
+  def self.hook_animplayer
+    return unless defined?(::PBAnimationPlayerX) && defined?(::PBAnimation)
+    return if ::PBAnimationPlayerX.private_method_defined?(:fandex_ap_init) || ::PBAnimationPlayerX.method_defined?(:fandex_ap_init)
+    @ap_hooked = true
+    ::PBAnimationPlayerX.class_eval do
+      alias_method :fandex_ap_init, :initialize
+      def initialize(animation, *rest)
+        unless animation.respond_to?(:graphic)
+          begin
+            data = ($game_temp ? $game_temp.battle_animations_data : nil)
+            FanDex.log("Battle animation was a #{animation.class} (#{animation.to_s[0, 20].inspect}); animation list is a #{data.class}#{data.respond_to?(:length) ? ' of ' + data.length.to_s : ''}")
+            FanDex::DATA_MEMO.delete("Data/PkmnAnimations.rxdata")
+            $game_temp.battle_animations_data = nil if $game_temp
+            fresh = (pbLoadBattleAnimations rescue nil)
+            FanDex.log("Animation list read again: #{fresh.class}#{fresh.respond_to?(:length) ? ' of ' + fresh.length.to_s : ''}")
+          rescue StandardError => e
+            FanDex.log("Animation list check failed: #{e.class}")
+          end
+          animation = ::PBAnimation.new
+        end
+        fandex_ap_init(animation, *rest)
+      end
+    end
+    log("Battle animation guard ready")
+  rescue StandardError => e
+    @ap_hooked = true
+    log("Battle animation guard skipped: #{e.class}")
+  end
+
   def self.hook_picwin
     return unless defined?(::PictureWindow) && ::PictureWindow.method_defined?(:update)
     return if ::PictureWindow.method_defined?(:fandex_pw_update)
