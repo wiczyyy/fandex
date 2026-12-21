@@ -14,7 +14,7 @@ object Engine {
     private fun key(game: Game) = "engine.${game.id}"
 
     // What a game uses when it has no choice of its own. Flipped to true when the new engine is rolled out to everyone.
-    const val DEFAULT_NATIVE = false
+    const val DEFAULT_NATIVE = true
 
     fun useNative(ctx: Context, game: Game): Boolean =
         available(ctx) && ctx.getSharedPreferences("fandex-settings", Context.MODE_PRIVATE).getString(key(game), if (DEFAULT_NATIVE) "new" else "old") == "new"

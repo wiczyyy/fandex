@@ -434,6 +434,7 @@ open class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener 
         // A copy of this game's saves each time it opens (see SaveBackup).
         Thread({ android.util.Log.i("FanDex", "Save backup: " + SaveBackup.run(applicationContext, game)) }, "fandex-backup").start()
         Setup.lastEngine = if (nativeEngine) "new (native Ruby)" else "old (sandbox)"
+        runCatching { File(filesDir, "engine.txt").writeText(Setup.lastEngine) }   // the crash report is built in the other process
         val config = SessionConfig(
             coreFilePath = File(applicationInfo.nativeLibraryDir, if (nativeEngine) Engine.NATIVE_CORE else Setup.CORE).absolutePath,
             game = SessionConfig.GameSource.Path(game.gameIni.absolutePath),

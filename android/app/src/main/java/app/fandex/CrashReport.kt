@@ -134,6 +134,7 @@ object CrashReport {
             append(" · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n")
             if (game != null) append("Game: $game\n")
             if (exit.isNotBlank()) append("Exit: $exit\n")
+            runCatching { File(ctx.filesDir, "engine.txt").takeIf { it.isFile }?.readText() }.getOrNull()?.let { append("Game engine: $it\n") }
             if (crash != null) append("\n$crash\n")
             engineLog(ctx).takeIf { it.isNotBlank() }?.let { append("\nEngine:\n$it\n") }
             if (log.isNotBlank()) append("\nLog:\n$log\n")
