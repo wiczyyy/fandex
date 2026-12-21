@@ -1,6 +1,6 @@
 # 0.1.370
 - New faster game engine is now on by default. If a game acts up, open its options and set "Engine" back to the old one (or use the in-game settings toggle).
-- Crash reports now say which engine the game was using.
+- Crash reports now say which engine the game was using, and include the game Ruby's own crash report when there is one.
 - New engine: games that save under a plain file name now keep their saves in the same place as on the old engine, so switching engines no longer hides a save.
 
 # 0.1.360
