@@ -60,3 +60,4 @@ Remaining known gaps: GL context loss on pause/resume (textures), saves are writ
 - merged main (revert of crash tweak)
 - merged main: Reborn terrain_tag arity, battle animation guard
 - merged main: exit trace
+- merged main: crash log keeps process errors
