@@ -986,7 +986,7 @@ class MainActivity : AppCompatActivity() {
         // Keep the game's pictures out of the phone's photo gallery.
         runCatching { File(g.dir, ".nomedia").let { if (!it.exists()) it.createNewFile() } }
         inGame = true
-        startActivity(Intent(this, GameActivity::class.java).putExtra("id", g.id))
+        startActivity(Intent(this, Engine.activity(this, g)).putExtra("id", g.id))
     }
 
     private fun options(g: Game) {
@@ -1001,6 +1001,7 @@ class MainActivity : AppCompatActivity() {
                 "Send saves to another device",
                 "Get saves from another device",
                 "Save backups…",
+                if (Engine.useNative(this, g)) "Engine: new (fast). Tap to use the old one" else if (Engine.available(this)) "Engine: old. Tap to use the new (fast) one" else "Engine: old (the only one in this build)",
                 if (g.own) "Not my own game (show catalog badges)" else if (g.catalogId == null) "This is my own game" else "See it in the catalog",
                 android.text.SpannableString("Remove from My games").apply {
                     setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#E05A6E")), 0, length, 0)
@@ -1014,12 +1015,17 @@ class MainActivity : AppCompatActivity() {
                     4 -> SaveTransfer.send(this, g)
                     5 -> SaveTransfer.get(this, g, { pickSaves.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) })
                     6 -> SaveBackupScreen.show(this, g)
-                    7 -> when {
+                    7 -> if (Engine.available(this)) {
+                        val toNative = !Engine.useNative(this, g)
+                        Engine.setNative(this, g, toNative)
+                        Toast.makeText(this, if (toNative) "${g.title} will use the new engine." else "${g.title} will use the old engine.", Toast.LENGTH_LONG).show()
+                    }
+                    8 -> when {
                         g.own -> { g.own = false; Library.update(this, g); refresh() }
                         g.catalogId == null -> { g.own = true; Library.update(this, g); refresh() }
                         else -> catalogGame(g)?.let { showGamePage(it) }
                     }
-                    8 -> AlertDialog.Builder(this)
+                    9 -> AlertDialog.Builder(this)
                         .setMessage(if (g.copied) "Remove ${g.title}? FanDex's copy of the game is deleted. Your saves are kept."
                             else "Remove ${g.title} from My games? The game's folder on your device isn't touched.")
                         .setPositiveButton("Remove") { _, _ -> Library.remove(this, g); refresh() }

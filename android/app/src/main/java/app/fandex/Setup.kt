@@ -17,7 +17,7 @@ object Setup {
     fun systemDir(ctx: Context) = File(ctx.filesDir, "system")
     fun savesDir(ctx: Context, game: Game) = File(ctx.filesDir, "saves/${game.id}").apply { mkdirs() }
 
-    fun prepare(ctx: Context, screen: String, still: Boolean = false, mapOpt: Boolean = true) {
+    fun prepare(ctx: Context, screen: String, still: Boolean = false, mapOpt: Boolean = true, native: Boolean = false) {
         val mk = File(systemDir(ctx), "mkxp-z")
         val rtp = File(mk, "RTP").apply { mkdirs() }
         val rtpFile = File(rtp, "Standard.mkxpz")
@@ -27,9 +27,35 @@ object Setup {
             ctx.assets.open("Standard.mkxpz").use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 20) } }
             tmp.renameTo(rtpFile)
         }
+        if (native) extractRubyStdlib(ctx, mk)
         val preload = File(mk, "Scripts/Preload").apply { mkdirs() }
         val script = ctx.assets.open("fandex.rb").bufferedReader().readText().replace("%FANDEX_SCREEN%", screen).replace("%FANDEX_STILL_TILES%", if (still) "yes" else "no").replace("%FANDEX_PLATFORM%", "android").replace("%FANDEX_MAP_OPT%", if (mapOpt) "yes" else "no")
         File(preload, "fandex.rb").writeText(script)
+    }
+
+    // New engine only: the Ruby standard library (asset ruby-stdlib-3.3.0.zip) goes to
+    // <system>/mkxp-z/ruby/lib/ruby/3.3.0, where the engine puts it on Ruby's load path.
+    fun extractRubyStdlib(ctx: Context, mk: File) {
+        val dest = File(mk, "ruby/lib/ruby/3.3.0")
+        val size = runCatching { ctx.assets.openFd("ruby-stdlib-3.3.0.zip").use { it.length } }.getOrDefault(-1L)
+        val marker = File(mk, "ruby/stdlib.size")
+        if (size > 0 && dest.isDirectory && marker.isFile && marker.readText().trim() == size.toString()) return
+        dest.deleteRecursively()
+        dest.mkdirs()
+        java.util.zip.ZipInputStream(ctx.assets.open("ruby-stdlib-3.3.0.zip").buffered(1 shl 16)).use { zin ->
+            var e = zin.nextEntry
+            while (e != null) {
+                val out = File(dest, e.name)
+                if (!out.canonicalPath.startsWith(dest.canonicalPath + File.separator)) { e = zin.nextEntry; continue }
+                if (e.isDirectory) out.mkdirs() else {
+                    out.parentFile?.mkdirs()
+                    out.outputStream().use { zin.copyTo(it, 1 shl 16) }
+                }
+                e = zin.nextEntry
+            }
+        }
+        marker.writeText(size.toString())
+        android.util.Log.i("FanDex", "Ruby stdlib extracted to $dest")
     }
 
     // Games with huge sprite folders (Infinite Fusion and its relatives) take
@@ -117,6 +143,7 @@ object Setup {
     }
 
     var lastRubyMode = "not checked"
+    var lastEngine = "old (sandbox)"
 
     // Old-Ruby compatibility suits old games (they ship RPG Maker's own RGSS
     // runtime) and breaks modern ones made for this engine (they ship its Ruby).

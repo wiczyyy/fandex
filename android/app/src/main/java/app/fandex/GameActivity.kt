@@ -35,7 +35,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
+open class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
+
+    // True in NativeGameActivity (the new engine).
+    protected open val nativeEngine: Boolean get() = false
 
     private val session = LibretroDroidSession
     private lateinit var game: Game
@@ -241,6 +244,12 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         if (opt("portrait", false)) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         val id = intent.getStringExtra("id")
         game = Library.load(this).firstOrNull { it.id == id } ?: run { finish(); return }
+        // A home-screen shortcut opens this (old engine) screen; pass it on to the new engine's when that is the one to use.
+        if (!nativeEngine && Engine.useNative(this, game)) {
+            startActivity(Intent(this, NativeGameActivity::class.java).putExtras(intent))
+            finish()
+            return
+        }
         game.played = System.currentTimeMillis()
         fastSpeed = prefs.getFloat("fastSpeed", 2f)
         Library.update(this, game)
@@ -262,7 +271,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
-                Setup.prepare(this@GameActivity, game.screen, still = !opt("animTiles", true), mapOpt = opt("mapOpt", true))
+                Setup.prepare(this@GameActivity, game.screen, still = !opt("animTiles", true), mapOpt = opt("mapOpt", true), native = nativeEngine)
                 http = HttpBridge(File(game.dir), Setup.savesDir(this@GameActivity, game)).also { it.start() }
                 // The companion panel's folder: the game script writes there only if it exists.
                 runCatching {
@@ -424,8 +433,9 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         window.decorView.postDelayed(quitWatch, 2000)
         // A copy of this game's saves each time it opens (see SaveBackup).
         Thread({ android.util.Log.i("FanDex", "Save backup: " + SaveBackup.run(applicationContext, game)) }, "fandex-backup").start()
+        Setup.lastEngine = if (nativeEngine) "new (native Ruby)" else "old (sandbox)"
         val config = SessionConfig(
-            coreFilePath = File(applicationInfo.nativeLibraryDir, Setup.CORE).absolutePath,
+            coreFilePath = File(applicationInfo.nativeLibraryDir, if (nativeEngine) Engine.NATIVE_CORE else Setup.CORE).absolutePath,
             game = SessionConfig.GameSource.Path(game.gameIni.absolutePath),
             systemDirectory = Setup.systemDir(this).absolutePath,
             savesDirectory = Setup.savesDir(this, game).absolutePath,
@@ -520,19 +530,26 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             CrashReport.gameEnded(this)
             // The library checks how fast it ran (see Reporter.afterGame).
             prefs.edit().putString("pendingSpeedGame", game.title)
-                .putFloat("pendingSpeedMin", ((System.currentTimeMillis() - playStart) / 60000.0).toFloat()).apply()
+                .putFloat("pendingSpeedMin", ((System.currentTimeMillis() - playStart) / 60000.0).toFloat()).commit()
         }
         ui.removeCallbacksAndMessages(null)
         android.view.Choreographer.getInstance().removeFrameCallback(pacer)
         http?.stop()
         super.onDestroy()
         if (restartAfterClose) {
-            val again = Intent(applicationContext, GameActivity::class.java).putExtras(intent)
+            val again = Intent(applicationContext, this@GameActivity.javaClass).putExtras(intent)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val app = applicationContext
-            // The engine shuts down on its own thread; give it a moment.
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ app.startActivity(again) }, 900)
+            if (nativeEngine) {
+                runCatching { app.startActivity(again) }
+            } else {
+                // The engine shuts down on its own thread; give it a moment.
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ app.startActivity(again) }, 900)
+            }
         }
+        // The new engine's Ruby can't be started a second time in one process, and the game runs in its own
+        // process (see the manifest), so that process goes away when the game closes.
+        if (nativeEngine) android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     // ---- Menu ----
@@ -1260,6 +1277,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             toggle("Performance", "Skips frames when behind", { opt("perf", false) }) { v -> setPerformance(v) }
             toggle("Map optimization", later, { opt("mapOpt", true) }) { v -> setOpt("mapOpt", v); nextStart() }
             toggle("Animated tiles", later, { opt("animTiles", true) }) { v -> setOpt("animTiles", v); nextStart() }
+            if (Engine.available(this)) toggle("New engine (faster)", later, { Engine.useNative(this, game) }) { v -> Engine.setNative(this, game, v); nextStart() }
 
             section("About")
             row("Support FanDex", "›", "Help keep FanDex going") { handOff { Support.show(this) { if (started && !isFinishing) session.start() } } }

@@ -52,6 +52,15 @@
             </intent-filter>
         </activity>
 
+        <!-- The new engine's game screen: its own process, because its Ruby can only be started once per process. -->
+        <activity
+            android:name=".NativeGameActivity"
+            android:exported="false"
+            android:process=":game"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@style/Theme.FanDex.Game" />
+
         <activity
             android:name=".GameActivity"
             android:exported="false"

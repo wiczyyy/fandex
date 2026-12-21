@@ -95,6 +95,7 @@ object CrashReport {
             append(" · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n")
             append("Game: $title (report from menu, $mem)\n")
             append("Fast start: ${Setup.lastFastStart}\n")
+            append("Game engine: ${Setup.lastEngine}\n")
             append("Ruby mode: ${Setup.lastRubyMode}\n")
             append("Loading screen still up: ${loadingShown}\n")
             append("\nEngine:\n${engineLog(ctx).ifBlank { "(no engine messages yet)" }}\n")
@@ -115,8 +116,13 @@ object CrashReport {
         // unless the game had frozen first.
         if (crash == null && stuck == null && Build.VERSION.SDK_INT >= 30) {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val r = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull()?.reason }.getOrNull()
-            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || r == android.app.ApplicationExitInfo.REASON_EXIT_SELF) {
+            val ei = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull() }.getOrNull()
+            val r = ei?.reason
+            // The new engine's game process ends itself with a kill signal (reason SIGNALED, status 9) when a game
+            // is closed; a real native crash is a different signal. A game that exits itself with an error code
+            // (status other than 0) is a crash too.
+            val ownKill = r == android.app.ApplicationExitInfo.REASON_SIGNALED && ei?.status == 9
+            if (r == android.app.ApplicationExitInfo.REASON_USER_REQUESTED || (r == android.app.ApplicationExitInfo.REASON_EXIT_SELF && (ei?.status ?: 0) == 0) || ownKill) {
                 runningFile(ctx).delete()
                 return
             }

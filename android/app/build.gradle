@@ -52,7 +52,7 @@ android {
 
     aaptOptions {
         // Keep the run time package uncompressed so it copies fast.
-        noCompress 'mkxpz'
+        noCompress 'mkxpz', 'zip'
     }
 
     compileOptions {
