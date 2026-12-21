@@ -30,6 +30,8 @@ object Setup {
         if (native) extractRubyStdlib(ctx, mk)
         val preload = File(mk, "Scripts/Preload").apply { mkdirs() }
         val script = ctx.assets.open("fandex.rb").bufferedReader().readText().replace("%FANDEX_SCREEN%", screen).replace("%FANDEX_STILL_TILES%", if (still) "yes" else "no").replace("%FANDEX_PLATFORM%", "android").replace("%FANDEX_MAP_OPT%", if (mapOpt) "yes" else "no")
+            // New engine only: where Ruby's own crash report goes (see fandex.rb, capture_ruby_report).
+            .replace("%FANDEX_FILES%", if (native) ctx.filesDir.absolutePath else "")
         File(preload, "fandex.rb").writeText(script)
     }
 

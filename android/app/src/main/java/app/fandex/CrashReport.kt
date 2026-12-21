@@ -73,6 +73,14 @@ object CrashReport {
         if (!f.isFile) "" else f.readLines().filter { !it.contains("fluidsynth") }.takeLast(120).joinToString("\n")
     }.getOrDefault("")
 
+    // New engine: when the game's Ruby crashes (segmentation fault and the like) it writes its own
+    // report, with the game script and line, to its standard error. fandex.rb points that at this file.
+    fun rubyReport(ctx: Context): String = runCatching {
+        val f = File(ctx.filesDir, "ruby-stderr.txt")
+        val text = if (f.isFile) f.readText().removePrefix("FanDex: engine standard error starts here\n").trim() else ""
+        if (text.isBlank()) "" else text.take(6000)
+    }.getOrDefault("")
+
     fun copyNow(ctx: Context, title: String) {
         Reporter.copy(ctx, menuReport(ctx, title))
     }
@@ -99,6 +107,7 @@ object CrashReport {
             append("Ruby mode: ${Setup.lastRubyMode}\n")
             append("Loading screen still up: ${loadingShown}\n")
             append("\nEngine:\n${engineLog(ctx).ifBlank { "(no engine messages yet)" }}\n")
+            rubyReport(ctx).takeIf { it.isNotBlank() }?.let { append("\nRuby's own report (the game's Ruby wrote this):\n$it\n") }
             append("\nLog:\n${log.ifBlank { "(the app couldn't read its log)" }}\n")
             if (notes.isNotBlank()) append("\nGame scripts (screen and map lines):\n").append(notes.take(30000)).append("\n")
         }
@@ -137,10 +146,12 @@ object CrashReport {
             runCatching { File(ctx.filesDir, "engine.txt").takeIf { it.isFile }?.readText() }.getOrNull()?.let { append("Game engine: $it\n") }
             if (crash != null) append("\n$crash\n")
             engineLog(ctx).takeIf { it.isNotBlank() }?.let { append("\nEngine:\n$it\n") }
+            rubyReport(ctx).takeIf { it.isNotBlank() }?.let { append("\nRuby's own report (the game's Ruby wrote this):\n$it\n") }
             if (log.isNotBlank()) append("\nLog:\n$log\n")
         }
         crashFile(ctx).delete()
         runningFile(ctx).delete()
+        runCatching { File(ctx.filesDir, "ruby-stderr.txt").delete() }
         val name = game ?: "FanDex"
         if (ctx is android.app.Activity) {
             Reporter.ask(ctx, name, if (stuck != null) "$name froze last time." else "$name closed unexpectedly.", report, trigger = if (stuck != null) "stuck" else "crash")

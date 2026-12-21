@@ -6874,3 +6874,67 @@ module FanDex
   end
 end
 FanDex.hook_exit_trace
+
+# A quit with no message at all and "Fatal signal 16384 (?), code 0 (SI_USER)" in the
+# system log (GS Vitro on the native engine, #226-#228) is not a game exit. The
+# engine's Ruby catches a real crash signal (segmentation fault and the like),
+# writes its own report ("[BUG] Segmentation fault ... Ruby level backtrace",
+# which names the game script and line) to the process's standard error, and then
+# hands the signal to Android's crash logger with the wrong arguments, so Android
+# prints that number and no crash dump. On Android standard error goes nowhere.
+# Point it at a file the player can read (it is added to crash reports), and say
+# in the log which script is running when the engine starts a new script.
+module FanDex
+  RUBY_REPORT = "%FANDEX_FILES%"
+
+  def self.capture_ruby_report
+    return if @ruby_report_on
+    @ruby_report_on = true
+    return if RUBY_REPORT.empty? || RUBY_REPORT.start_with?("%") || !defined?(::STDERR)
+    path = File.join(RUBY_REPORT, "ruby-stderr.txt")
+    ::STDERR.reopen(path, "w")
+    ::STDERR.sync = true
+    ::STDERR.write("FanDex: engine standard error starts here\n")
+    log("Ruby's own crash report (if the engine crashes) goes to ruby-stderr.txt")
+  rescue StandardError, NotImplementedError => e
+    log("Ruby crash report not saved: #{e.class}: #{e.message.to_s[0, 80]}")
+  end
+
+  # Quits that skip Kernel#exit: Kernel.exit!, Process.exit!, Process.abort, ...
+  # (Kernel.exit! is what Essentials' plugin loader calls on a plugin error), and
+  # exceptions that rescue-everything code can hide (SystemExit, fatal, load errors).
+  def self.hook_exit_trace_more
+    return if @exit_traced_more
+    @exit_traced_more = true
+    [[::Kernel, [:exit, :exit!, :abort]], [::Process, [:exit, :exit!, :abort]]].each do |mod, names|
+      names.each do |m|
+        next unless mod.respond_to?(m, true)
+        sc = mod.singleton_class
+        next if sc.method_defined?(:"fandex_orig_#{m}") || sc.private_method_defined?(:"fandex_orig_#{m}")
+        sc.send(:alias_method, :"fandex_orig_#{m}", m)
+        mname = "#{mod}.#{m}"
+        sc.send(:define_method, m) do |*a|
+          unless (FanDex.instance_variable_get(:@exit_said) || 0) >= 6
+            FanDex.instance_variable_set(:@exit_said, (FanDex.instance_variable_get(:@exit_said) || 0) + 1)
+            FanDex.log("Game called #{mname}(#{a.map { |x| x.inspect[0, 40] }.join(', ')}) from: #{caller(1, 8).join(' < ')[0, 700]}")
+          end
+          send(:"fandex_orig_#{m}", *a)
+        end
+      end
+    end
+    return unless defined?(::TracePoint)
+    said = 0
+    @raise_tp = ::TracePoint.new(:raise) do |tp|
+      e = tp.raised_exception
+      next if e.is_a?(::StandardError) || said >= 8
+      next if e.is_a?(::SyntaxError) # the script loader retries these on purpose
+      said += 1
+      FanDex.log("Raised #{e.class}: #{e.message.to_s[0, 120]} at #{tp.path}:#{tp.lineno} from: #{(caller(0) || [])[0, 8].reject { |l| l.include?('fandex') }.join(' < ')[0, 600]}")
+    end
+    @raise_tp.enable
+  rescue StandardError, NotImplementedError
+    nil
+  end
+end
+FanDex.capture_ruby_report
+FanDex.hook_exit_trace_more
