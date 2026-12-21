@@ -2875,6 +2875,109 @@ module FanDex
 end
 FanDex::WriteDirs.install
 
+# --- new engine only: relative-path writes land in the save folder, like the old engine ---
+module FanDex
+  module Overlay
+    SKIP = /\Afandex-companion(\/|\z)/i
+    def self.base
+      @base ||= ::System.data_directory.to_s.sub(%r{/+\z}, "")
+    end
+
+    # "Data/x.dat", ".\\Save.rxdata" => "Data/x.dat", "Save.rxdata"; nil = leave the path alone
+    def self.rel(p)
+      s = p.respond_to?(:to_path) ? p.to_path : p
+      return nil unless s.is_a?(String)
+      s = s.tr("\\", "/")
+      return nil if s.empty? || s.start_with?("/") || s.start_with?("~")
+      parts = []
+      s.split("/").each do |x|
+        next if x.empty? || x == "."
+        if x == ".."
+          return nil if parts.empty?
+          parts.pop
+        else
+          parts << x
+        end
+      end
+      return nil if parts.empty?
+      r = parts.join("/")
+      r =~ SKIP ? nil : r
+    rescue StandardError
+      nil
+    end
+
+    def self.mkdirs(dir)
+      return if ::File.directory?(dir)
+      mkdirs(::File.dirname(dir))
+      (::Dir.mkdir(dir) rescue nil)
+    end
+
+    # Where a file is read from: the save-folder copy if there is one, else as given.
+    def self.read(p)
+      r = rel(p) or return p
+      full = "#{base}/#{r}"
+      ::File.exist?(full) ? full : p
+    end
+
+    # Where a file is written: always the save folder. Appending or updating a file that only
+    # exists in the game folder starts from a copy of it.
+    def self.write(p, keep = false)
+      r = rel(p) or return p
+      full = "#{base}/#{r}"
+      mkdirs(::File.dirname(full))
+      if keep && !::File.exist?(full) && ::File.file?(r)
+        (::IO.copy_stream(r, full) rescue nil)
+      end
+      full
+    end
+
+    def self.keeps?(a, k)
+      m = k[:mode] || a[0]
+      return !m.start_with?("w") if m.is_a?(String)
+      return (m & ::File::TRUNC) == 0 if m.is_a?(Integer)
+      true
+    end
+
+    module Init
+      def initialize(p, *a, **k, &b)
+        p = FanDex::WriteDirs.writing?(a, k) ? FanDex::Overlay.write(p, FanDex::Overlay.keeps?(a, k)) : FanDex::Overlay.read(p)
+        super(p, *a, **k, &b)
+      end
+    end
+
+    module Cls
+      %w[exist? file? read binread readlines foreach size size? mtime atime ctime zero? readable? writable?].each do |m|
+        define_method(m) { |p, *a, **k, &b| super(FanDex::Overlay.read(p), *a, **k, &b) }
+      end
+      %w[write binwrite].each do |m|
+        define_method(m) { |p, *a, **k, &b| super(FanDex::Overlay.write(p), *a, **k, &b) }
+      end
+      %w[delete unlink].each do |m|
+        define_method(m) do |*ps|
+          ps.each do |p|
+            r = FanDex::Overlay.rel(p)
+            full = r && "#{FanDex::Overlay.base}/#{r}"
+            if full && ::File.exist?(full) then super(full)   # the game's own copy shows again afterwards, as in the old engine
+            else super(p) end
+          end
+          ps.size
+        end
+      end
+      def rename(a, b)
+        super(FanDex::Overlay.read(a), FanDex::Overlay.write(b))
+      end
+    end
+
+    def self.install
+      return if @installed
+      @installed = true
+      ::File.prepend(Init)
+      ::File.singleton_class.prepend(Cls)
+    end
+  end
+end
+FanDex::Overlay.install if defined?(::System) && ::System.respond_to?(:__vfs_read) && ::System.respond_to?(:data_directory)
+
 # CFG (mkxp-z's window onto the game's mkxp.json settings): this engine
 # defines the module but not CFG[...], so older Essentials games that read
 # it (Pokémon Infinity, for one) stopped with "undefined method `[]' for
