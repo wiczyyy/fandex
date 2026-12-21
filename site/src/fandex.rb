@@ -2472,6 +2472,15 @@ module FanDex
 end
 FanDex.ensure_exists
 
+# Ruby 3.2 also removed the Fixnum and Bignum constants (both are plain Integer since 2.4). Solar Eclipse's copy of
+# Luka's Scripting Utilities asks `is_a?(Fixnum)` in its Color.new override; same answer old Ruby gave.
+begin
+  ::Object.const_set(:Fixnum, ::Integer) unless ::Object.const_defined?(:Fixnum, false)
+  ::Object.const_set(:Bignum, ::Integer) unless ::Object.const_defined?(:Bignum, false)
+rescue StandardError, ScriptError => e
+  FanDex.log("Fixnum stand-in failed: #{e.class}") rescue nil
+end
+
 # File names made on Windows: games written there can use backslashes
 # ("Graphics\\Battlers\\x.png") and any letter case, which Windows doesn't
 # mind but Android does. The engine's file index normally sorts this out, but
