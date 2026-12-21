@@ -46,7 +46,12 @@ object CrashReport {
         val lines = p.inputStream.bufferedReader().readLines()
         val start = lines.indexOfLast { it.contains("*** *** ***") || it.contains("Fatal signal") || it.contains("FATAL EXCEPTION") }
         if (start < 0) return lines.filter { l -> keep.any { l.contains(it) } }.takeLast(120).joinToString("\n")
-        val before = lines.subList(maxOf(0, start - 400), start).filter { l -> keep.any { l.contains(it) } && !l.contains("InsetsController") }.takeLast(80)
+        // Also keep any warning or error from the crashed process itself, whatever its tag
+        // (a Ruby or system message just before the end can name the cause).
+        val pid = Regex("\\((\\s*\\d+)\\)").find(lines[start])?.groupValues?.get(1)?.trim()
+        val before = lines.subList(maxOf(0, start - 400), start).filter { l ->
+            !l.contains("InsetsController") && (keep.any { l.contains(it) } || (pid != null && l.contains("($pid)") && Regex("\\s[EFW]/").containsMatchIn(l)))
+        }.takeLast(80)
         val after = lines.subList(start, lines.size).filter { it.contains("F/DEBUG") || it.contains("AndroidRuntime") || it.contains("Fatal signal") }.take(70)
         return (before + listOf("----- crash -----") + after).joinToString("\n")
     }
