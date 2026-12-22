@@ -1,3 +1,6 @@
+# 0.1.374
+- Fixed: on the new engine, games never finished loading and hung on the loading screen (Solar Eclipse, World Frontier, Anil and others). It was a mistake in how the new engine looks after saves; it is fixed now. If you switched games back to the old engine to get around it, you can switch them back to the new one.
+
 # 0.1.370
 - New faster game engine is now on by default. If a game acts up, open its options and set "Engine" back to the old one (or use the in-game settings toggle).
 - Crash reports now say which engine the game was using, and include the game Ruby's own crash report when there is one.

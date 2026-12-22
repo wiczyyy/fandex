@@ -2947,41 +2947,53 @@ module FanDex
       true
     end
 
-    module Init
-      def initialize(p, *a, **k, &b)
-        p = FanDex::WriteDirs.writing?(a, k) ? FanDex::Overlay.write(p, FanDex::Overlay.keeps?(a, k)) : FanDex::Overlay.read(p)
-        super(p, *a, **k, &b)
-      end
-    end
-
-    module Cls
-      %w[exist? file? read binread readlines foreach size size? mtime atime ctime zero? readable? writable?].each do |m|
-        define_method(m) { |p, *a, **k, &b| super(FanDex::Overlay.read(p), *a, **k, &b) }
-      end
-      %w[write binwrite].each do |m|
-        define_method(m) { |p, *a, **k, &b| super(FanDex::Overlay.write(p), *a, **k, &b) }
-      end
-      %w[delete unlink].each do |m|
-        define_method(m) do |*ps|
-          ps.each do |p|
-            r = FanDex::Overlay.rel(p)
-            full = r && "#{FanDex::Overlay.base}/#{r}"
-            if full && ::File.exist?(full) then super(full)   # the game's own copy shows again afterwards, as in the old engine
-            else super(p) end
-          end
-          ps.size
-        end
-      end
-      def rename(a, b)
-        super(FanDex::Overlay.read(a), FanDex::Overlay.write(b))
-      end
-    end
-
+    # Wrapped by renaming the original (not prepended): other wrappers added later (the timers
+    # below, and the games' own aliasing) copy whatever is under the name at that moment, and a
+    # prepended module made them call each other forever (stack too deep, every game hung).
     def self.install
       return if @installed
       @installed = true
-      ::File.prepend(Init)
-      ::File.singleton_class.prepend(Cls)
+      ::File.class_eval do
+        alias_method :fandex_ov_initialize, :initialize
+        def initialize(p, *a, **k, &b)
+          p = FanDex::WriteDirs.writing?(a, k) ? FanDex::Overlay.write(p, FanDex::Overlay.keeps?(a, k)) : FanDex::Overlay.read(p)
+          fandex_ov_initialize(p, *a, **k, &b)
+        end
+      end
+      class << ::File
+        %w[exist? file? read binread readlines foreach size size? mtime atime ctime zero? readable? writable?].each do |m|
+          next unless method_defined?(m)
+          plain = :"fandex_ov_#{m}"
+          alias_method plain, m
+          define_method(m) { |p, *a, **k, &b| send(plain, FanDex::Overlay.read(p), *a, **k, &b) }
+        end
+        %w[write binwrite].each do |m|
+          next unless method_defined?(m)
+          plain = :"fandex_ov_#{m}"
+          alias_method plain, m
+          define_method(m) { |p, *a, **k, &b| send(plain, FanDex::Overlay.write(p), *a, **k, &b) }
+        end
+        %w[delete unlink].each do |m|
+          next unless method_defined?(m)
+          plain = :"fandex_ov_#{m}"
+          alias_method plain, m
+          define_method(m) do |*ps|
+            ps.each do |p|
+              r = FanDex::Overlay.rel(p)
+              full = r && "#{FanDex::Overlay.base}/#{r}"
+              if full && ::File.exist?(full) then send(plain, full)   # the game's own copy shows again afterwards, as in the old engine
+              else send(plain, p) end
+            end
+            ps.size
+          end
+        end
+        if method_defined?(:rename)
+          alias_method :fandex_ov_rename, :rename
+          define_method(:rename) { |a, b| fandex_ov_rename(FanDex::Overlay.read(a), FanDex::Overlay.write(b)) }
+        end
+      end
+    rescue StandardError => e
+      FanDex.log("Save-folder redirect failed: #{e.class}") rescue nil
     end
   end
 end
