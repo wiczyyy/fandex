@@ -1,3 +1,6 @@
+# 0.1.375
+- Fixed: on the new engine, battles froze in World Frontier and Pokémon Anil (and the same would have happened in Indigo). It was the same kind of mistake as the loading hang: the player's hooks and the games' own plugins were calling each other forever. It is fixed for the battle menus, dialogue log, battle start and event text.
+
 # 0.1.374
 - Fixed: on the new engine, games never finished loading and hung on the loading screen (Solar Eclipse, World Frontier, Anil and others). It was a mistake in how the new engine looks after saves; it is fixed now. If you switched games back to the old engine to get around it, you can switch them back to the new one.
 

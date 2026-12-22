@@ -52,6 +52,33 @@ module Graphics
   end
 end
 
+# Runs code before (and after) one of the game's own methods without the rename trick.
+# Renaming (alias_method, then defining the name again) goes wrong when the game or one of
+# its plugins has put its own layer in front of that method (Module#prepend, whose method
+# calls super): the rename copies the plugin's layer, the plugin's super then lands on our
+# wrapper, and the two call each other until the stack runs out (World Frontier's fight
+# menu, Indigo's messages and command menu: "stack level too deep" on the native engine).
+# Here the method that is reachable right now is kept as it is and our layer goes in front.
+module FanDex
+  def self.wrap_method(owner, name, before: nil, after: nil)
+    orig = owner.instance_method(name)
+    priv = owner.private_method_defined?(name)
+    mod = ::Module.new
+    mod.send(:define_method, name) do |*a, &b|
+      before.call(self, a) if before
+      begin
+        orig.bind_call(self, *a, &b)
+      ensure
+        after.call(self) if after
+      end
+    end
+    mod.send(:ruby2_keywords, name) if mod.respond_to?(:ruby2_keywords, true)
+    mod.send(:private, name) if priv
+    owner.send(:prepend, mod)
+    mod
+  end
+end
+
 # ---------------------------------------------------------------------------
 # Fix 2: widescreen that shows more of the map instead of stretching.
 #
@@ -6013,18 +6040,11 @@ module FanDex
         klasses << ::PokeBattle_Battle if defined?(::PokeBattle_Battle) && ::PokeBattle_Battle.is_a?(Class)
         klasses.each do |k|
           next unless k.method_defined?(:pbStartBattle)
-          next if k.method_defined?(:fandex_companion_start)
-          k.class_eval do
-            alias_method :fandex_companion_start, :pbStartBattle
-            def pbStartBattle(*a, &b)
-              FanDex::Companion.battle = self
-              FanDex.watch_loop
-              fandex_companion_start(*a, &b)
-            ensure
-              FanDex::Companion.battle = nil
-              FanDex::Companion.battles_done += 1
-            end
-          end
+          next if (@battle_wrapped ||= {})[k]
+          @battle_wrapped[k] = true
+          FanDex.wrap_method(k, :pbStartBattle,
+                             before: ->(o, _a) { FanDex::Companion.battle = o; FanDex.watch_loop },
+                             after: ->(_o) { FanDex::Companion.battle = nil; FanDex::Companion.battles_done += 1 })
         end
         @battle_hooked = true unless klasses.empty?
         hook_battle_requests
@@ -6111,18 +6131,9 @@ module FanDex
         %i[pbWildBattle pbDoubleWildBattle pbTrainerBattle pbDoubleTrainerBattle pbBattleAnimation pbPrepareBattle].each do |nm|
           [::Object, ::Kernel.singleton_class].each do |owner|
             next unless owner.private_method_defined?(nm) || owner.method_defined?(nm)
-            al = :"fandex_req_#{nm}"
-            next if owner.private_method_defined?(al) || owner.method_defined?(al)
-            was_private = owner.private_method_defined?(nm)
-            owner.class_eval do
-              alias_method al, nm
-              define_method(nm) do |*a, &b|
-                FanDex.watch_loop
-                send(al, *a, &b)
-              end
-              ruby2_keywords(nm) if respond_to?(:ruby2_keywords, true)
-              private nm if was_private
-            end
+            next if (@req_wrapped ||= {})[[owner, nm]]
+            @req_wrapped[[owner, nm]] = true
+            FanDex.wrap_method(owner, nm, before: ->(_o, _a) { FanDex.watch_loop })
           end
         end
       rescue StandardError
@@ -6323,19 +6334,11 @@ module FanDex
         klass = sc.class
         { :pbCommandMenuEx => :command, :pbFightMenu => :fight }.each do |m, kind|
           next unless klass.method_defined?(m)
-          al = :"fandex_menu_#{m}"
-          next if klass.method_defined?(al)
-          klass.class_eval do
-            alias_method al, m
-            define_method(m) do |*a, **k, &b|
-              FanDex::Companion.menu_open = kind
-              begin
-                send(al, *a, **k, &b)
-              ensure
-                FanDex::Companion.menu_open = nil
-              end
-            end
-          end
+          next if (@menus_wrapped ||= {})[[klass, m]]
+          @menus_wrapped[[klass, m]] = true
+          FanDex.wrap_method(klass, m,
+                             before: ->(_o, _a) { FanDex::Companion.menu_open = kind },
+                             after: ->(_o) { FanDex::Companion.menu_open = nil })
         end
         FanDex.log("Touch battle: menus found (#{klass})")
       rescue StandardError => e
@@ -6734,18 +6737,8 @@ module FanDex
         end
         @hooked = true
         owners.each do |owner|
-          was_private = owner.private_method_defined?(name)
           ai = arg
-          nm = name
-          owner.module_eval do
-            alias_method :"fandex_talk_#{nm}", nm
-            define_method(nm) do |*a, &b|
-              FanDex::Talk.add(a[ai])
-              send(:"fandex_talk_#{nm}", *a, &b)
-            end
-            ruby2_keywords(nm) if respond_to?(:ruby2_keywords, true)
-            private nm if was_private
-          end
+          FanDex.wrap_method(owner, name, before: ->(_o, a) { FanDex::Talk.add(a[ai]) })
         end
         FanDex.log("Dialogue log on (#{name}: #{owners.map { |o| o.inspect[0, 30] }.join(', ')})")
         # Also take event text straight from the event commands: some games
@@ -6768,7 +6761,8 @@ module FanDex
           k = ::Object.const_get(cn)
           next unless k.is_a?(::Class) && (k.method_defined?(:command_101) || k.private_method_defined?(:command_101))
           next unless k.instance_method(:command_101).owner == k
-          next if k.method_defined?(:fandex_talk_101) || k.private_method_defined?(:fandex_talk_101)
+          next if (@event_wrapped ||= {})[k]
+          @event_wrapped[k] = true
           hook_event_text_in(k)
         end
       rescue StandardError
@@ -6776,29 +6770,27 @@ module FanDex
       end
 
       def hook_event_text_in(interp)
-        interp.class_eval do
-          alias_method :fandex_talk_101, :command_101
-          define_method(:command_101) do |*a, &b|
-            begin
-              if @list && @list[@index]
-                lines = [@list[@index].parameters[0].to_s]
-                i = @index + 1
-                while @list[i] && @list[i].code == 401
-                  lines << @list[i].parameters[0].to_s
-                  i += 1
-                end
-                raw = lines.join(" ")
-                # Translated games keep event text in the original language
-                # and translate it on the way to the screen: do the same.
-                shown = (respond_to?(:_MAPINTL, true) ? (send(:_MAPINTL, $game_map.map_id, raw) rescue raw) : raw)
-                FanDex::Talk.add(shown.to_s.empty? ? raw : shown)
+        FanDex.wrap_method(interp, :command_101, before: lambda { |o, _a|
+          begin
+            list = o.instance_variable_get(:@list)
+            idx = o.instance_variable_get(:@index)
+            if list && list[idx]
+              lines = [list[idx].parameters[0].to_s]
+              i = idx + 1
+              while list[i] && list[i].code == 401
+                lines << list[i].parameters[0].to_s
+                i += 1
               end
-            rescue StandardError
-              nil
+              raw = lines.join(" ")
+              # Translated games keep event text in the original language
+              # and translate it on the way to the screen: do the same.
+              shown = (o.respond_to?(:_MAPINTL, true) ? (o.send(:_MAPINTL, $game_map.map_id, raw) rescue raw) : raw)
+              FanDex::Talk.add(shown.to_s.empty? ? raw : shown)
             end
-            fandex_talk_101(*a, &b)
+          rescue StandardError
+            nil
           end
-        end
+        })
         FanDex.log("Dialogue log: event text too (#{interp})")
       rescue StandardError
         nil
