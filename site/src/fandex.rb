@@ -52,30 +52,118 @@ module Graphics
   end
 end
 
-# Runs code before (and after) one of the game's own methods without the rename trick.
+# Runs code around one of the game's own methods without the rename trick.
 # Renaming (alias_method, then defining the name again) goes wrong when the game or one of
 # its plugins has put its own layer in front of that method (Module#prepend, whose method
 # calls super): the rename copies the plugin's layer, the plugin's super then lands on our
 # wrapper, and the two call each other until the stack runs out (World Frontier's fight
 # menu, Indigo's messages and command menu: "stack level too deep" on the native engine).
-# Here the method that is reachable right now is kept as it is and our layer goes in front.
+# Here our layer is prepended and goes down with super, so whatever is reachable at call
+# time (plugin layers, a method the game redefines later) is what runs.
+#
+# One more guard: if the game aliases the name AFTER we wrapped (alias old foo; def foo;
+# old; end), the alias is a copy of our layer and it gets entered again from inside itself.
+# That second entry (same object, still inside the first) goes straight to the method we
+# found at wrap time instead of looping. A real recursion on the same object takes the
+# same shortcut, which only means our hook is skipped for the inner call.
 module FanDex
-  def self.wrap_method(owner, name, before: nil, after: nil)
+  # wrap_around(owner, :name, tag: :x) { |nxt, a, b| ... }
+  #   The block runs on the object (self and @ivars work as in the method itself).
+  #   a = the arguments, b = the block the caller gave. Call nxt.call(*a, &b) to run the
+  #   original (or nxt.call(other, *args)); skip it to replace the original. Use `next`,
+  #   not `return`, inside the block. tag: makes the wrap idempotent per owner and name
+  #   (a second call with the same tag does nothing and returns false). reentry: a proc
+  #   (object, args, block) whose value answers a second entry from inside the first,
+  #   instead of running the method found at wrap time.
+  def self.wrap_around(owner, name, tag: nil, reentry: nil, &blk)
+    return false if !tag.nil? && layered?(owner, name, tag)
     orig = owner.instance_method(name)
     priv = owner.private_method_defined?(name)
+    busy = {}.compare_by_identity
     mod = ::Module.new
     mod.send(:define_method, name) do |*a, &b|
-      before.call(self, a) if before
+      if busy[self]
+        next reentry.call(self, a, b) if reentry
+        next orig.bind_call(self, *a, &b)
+      end
+      busy[self] = true
       begin
-        orig.bind_call(self, *a, &b)
+        nxt = proc { |*x, &y| super(*x, &y) }
+        nxt.ruby2_keywords if nxt.respond_to?(:ruby2_keywords)
+        instance_exec(nxt, a, b, &blk)
       ensure
-        after.call(self) if after
+        busy.delete(self)
       end
     end
     mod.send(:ruby2_keywords, name) if mod.respond_to?(:ruby2_keywords, true)
     mod.send(:private, name) if priv
     owner.send(:prepend, mod)
+    layer_mark(owner, name, tag) unless tag.nil?
     mod
+  end
+
+  GATE_GO = ::Object.new.freeze
+
+  # Lean variant for methods called hundreds of times a frame (the per-call cost of
+  # wrap_around is several times higher). gate.call(object, args) returns GATE_GO to run
+  # the original, or any other value, which is then answered without running it.
+  def self.wrap_gate(owner, name, tag: nil, &gate)
+    return false if !tag.nil? && layered?(owner, name, tag)
+    orig = owner.instance_method(name)
+    priv = owner.private_method_defined?(name)
+    busy = {}.compare_by_identity
+    mod = ::Module.new
+    mod.send(:define_method, name) do |*a, &b|
+      next orig.bind_call(self, *a, &b) if busy[self]
+      v = gate.call(self, a)
+      next v unless GATE_GO.equal?(v)
+      busy[self] = true
+      begin
+        super(*a, &b)
+      ensure
+        busy.delete(self)
+      end
+    end
+    mod.send(:ruby2_keywords, name) if mod.respond_to?(:ruby2_keywords, true)
+    mod.send(:private, name) if priv
+    owner.send(:prepend, mod)
+    layer_mark(owner, name, tag) unless tag.nil?
+    mod
+  end
+
+  # Has our layer tagged `tag` already been put on owner#name? (keeps wraps idempotent)
+  def self.layered?(owner, name, tag)
+    @wrapped_layers ||= {}
+    @wrapped_layers[[owner, name.to_sym, tag]] ? true : false
+  end
+
+  def self.layer_mark(owner, name, tag)
+    @wrapped_layers ||= {}
+    @wrapped_layers[[owner, name.to_sym, tag]] = true
+  end
+
+  # Code before (and after, even when the method raises) with the result untouched.
+  # before.call(object, args), after.call(object).
+  def self.wrap_method(owner, name, before: nil, after: nil, tag: nil)
+    wrap_around(owner, name, tag: tag) do |nxt, a, b|
+      before.call(self, a) if before
+      begin
+        nxt.call(*a, &b)
+      ensure
+        after.call(self) if after
+      end
+    end
+  end
+
+  # This file's name as Ruby reports it in a backtrace, to skip our own frames when a
+  # hook looks at who called the game's method.
+  def self.own_path
+    @own_path ||= caller_locations(0, 1)[0].path
+  end
+
+  def self.outside_callers(count = 1, depth = 12)
+    me = own_path
+    (caller_locations(1, depth) || []).reject { |l| l.path == me }.first(count)
   end
 end
 
@@ -389,25 +477,21 @@ module FanDex
       next unless ::Object.const_defined?(cname)
       k = ::Object.const_get(cname)
       next unless k.is_a?(::Class) && k.private_method_defined?(:initialize)
-      next if k.private_method_defined?(:fandex_memo_init)
+      next if layered?(k, :initialize, :memo)
       memo = (MOVE_MEMO[cname] ||= {})
-      k.class_eval do
-        alias_method :fandex_memo_init, :initialize
-        define_method(:initialize) do |*a, &b|
-          id = a[0]
-          if a.size == 1 && b.nil? && (id.is_a?(::Integer) || id.is_a?(::Symbol)) && (saved = memo[id])
-            saved.each { |iv, v| instance_variable_set(iv, (v.is_a?(::String) || v.is_a?(::Array) || v.is_a?(::Hash)) ? v.dup : v) }
-          else
-            fandex_memo_init(*a, &b)
-            if a.size == 1 && b.nil? && (id.is_a?(::Integer) || id.is_a?(::Symbol)) && memo.size < 5000
-              vals = {}
-              instance_variables.each { |iv| vals[iv] = instance_variable_get(iv) }
-              ok = vals.values.all? { |v| v.nil? || v.is_a?(::Numeric) || v.is_a?(::String) || v.is_a?(::Symbol) || v == true || v == false }
-              memo[id] = vals if ok
-            end
+      wrap_around(k, :initialize, tag: :memo) do |nxt, a, b|
+        id = a[0]
+        if a.size == 1 && b.nil? && (id.is_a?(::Integer) || id.is_a?(::Symbol)) && (saved = memo[id])
+          saved.each { |iv, v| instance_variable_set(iv, (v.is_a?(::String) || v.is_a?(::Array) || v.is_a?(::Hash)) ? v.dup : v) }
+        else
+          nxt.call(*a, &b)
+          if a.size == 1 && b.nil? && (id.is_a?(::Integer) || id.is_a?(::Symbol)) && memo.size < 5000
+            vals = {}
+            instance_variables.each { |iv| vals[iv] = instance_variable_get(iv) }
+            ok = vals.values.all? { |v| v.nil? || v.is_a?(::Numeric) || v.is_a?(::String) || v.is_a?(::Symbol) || v == true || v == false }
+            memo[id] = vals if ok
           end
         end
-        private :initialize
       end
       log("Move data: #{cname} read once and remembered")
     end
@@ -509,55 +593,68 @@ module FanDex
     end
     names = [:bush?, :deepBush?, :counter?, :terrain_tag]
     names.each_with_index do |m, mi|
-      next unless ::Game_Map.method_defined?(m) && !::Game_Map.method_defined?(:"fandex_memo_#{m}")
-      ::Game_Map.class_eval do
-        alias_method :"fandex_memo_#{m}", m
-        # Some games (Reborn) take only x and y; others also take a bridge flag.
-        three = (m == :terrain_tag) && ::Game_Map.instance_method(:"fandex_memo_#{m}").arity != 2
-        define_method(m) do |x, y = nil, extra = false|
-          unless x.is_a?(::Integer) && y.is_a?(::Integer) && x >= 0 && y >= 0 && x < 4096 && y < 4096
-            return (three ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
-          end
-          # Checked once a frame (not on every call): table writes, map change, bridge.
-          c = @fandex_mc
-          fr = FanDex.frame
-          if c.nil? || c[:fr] != fr || c[:ver] != FanDex.tver
-            g = $PokemonGlobal
-            b = g ? (g.bridge rescue nil) : nil
-            if c.nil? || c[:ver] != FanDex.tver || !c[:map].equal?(@map) || c[:id] != @map_id || c[:bridge] != b
-              c = @fandex_mc = { :ver => FanDex.tver, :map => @map, :id => @map_id, :bridge => b, :h => {} }
-            end
-            c[:fr] = fr
-          end
-          h = c[:h]
-          key = (((x << 12) | y) << 4) | (mi << 1) | (extra ? 1 : 0)
-          return h[key] if h.key?(key)
-          r = (three ? send(:"fandex_memo_#{m}", x, y, extra) : send(:"fandex_memo_#{m}", x, y))
-          h[key] = r
+      next unless ::Game_Map.method_defined?(m) && !layered?(::Game_Map, m, :memo)
+      layer_mark(::Game_Map, m, :memo)
+      # Hot path (called many times a frame): its own prepended layer, which looks for a
+      # kept answer first and only then goes down with super (guarded like wrap_around).
+      orig = ::Game_Map.instance_method(m)
+      busy = {}.compare_by_identity
+      layer = ::Module.new
+      # Some games (Reborn) take only x and y; others also take a bridge flag.
+      three = (m == :terrain_tag) && orig.arity != 2
+      layer.send(:define_method, m) do |x, y = nil, extra = false|
+        if busy[self]
+          return (three ? orig.bind_call(self, x, y, extra) : orig.bind_call(self, x, y))
         end
+        unless x.is_a?(::Integer) && y.is_a?(::Integer) && x >= 0 && y >= 0 && x < 4096 && y < 4096
+          busy[self] = true
+          begin
+            return (three ? super(x, y, extra) : super(x, y))
+          ensure
+            busy.delete(self)
+          end
+        end
+        # Checked once a frame (not on every call): table writes, map change, bridge.
+        c = @fandex_mc
+        fr = FanDex.frame
+        if c.nil? || c[:fr] != fr || c[:ver] != FanDex.tver
+          g = $PokemonGlobal
+          b = g ? (g.bridge rescue nil) : nil
+          if c.nil? || c[:ver] != FanDex.tver || !c[:map].equal?(@map) || c[:id] != @map_id || c[:bridge] != b
+            c = @fandex_mc = { :ver => FanDex.tver, :map => @map, :id => @map_id, :bridge => b, :h => {} }
+          end
+          c[:fr] = fr
+        end
+        h = c[:h]
+        key = (((x << 12) | y) << 4) | (mi << 1) | (extra ? 1 : 0)
+        return h[key] if h.key?(key)
+        busy[self] = true
+        begin
+          r = (three ? super(x, y, extra) : super(x, y))
+        ensure
+          busy.delete(self)
+        end
+        h[key] = r
       end
+      ::Game_Map.send(:prepend, layer)
     end
     o = ::Object
-    if o.private_method_defined?(:pbEventCommentInput) && !o.private_method_defined?(:fandex_memo_eci)
+    if o.private_method_defined?(:pbEventCommentInput) && !layered?(o, :pbEventCommentInput, :memo)
       cache = {}.compare_by_identity
-      o.class_eval do
-        alias_method :fandex_memo_eci, :pbEventCommentInput
-        define_method(:pbEventCommentInput) do |*args|
-          a0 = args[0]
-          list = (a0.respond_to?(:list) ? a0.list : nil)
-          return fandex_memo_eci(*args) unless list.is_a?(::Array)
-          cache.clear if cache.size > 3000
-          per = (cache[list] ||= {})
-          k = [args[1], args[2]]
-          if per.key?(k)
-            r = per[k]
-          else
-            r = fandex_memo_eci(*args)
-            per[k] = r
-          end
-          r.is_a?(::Array) ? r.dup : r
+      wrap_around(o, :pbEventCommentInput, tag: :memo) do |nxt, args, _b|
+        a0 = args[0]
+        list = (a0.respond_to?(:list) ? a0.list : nil)
+        next nxt.call(*args) unless list.is_a?(::Array)
+        cache.clear if cache.size > 3000
+        per = (cache[list] ||= {})
+        k = [args[1], args[2]]
+        if per.key?(k)
+          r = per[k]
+        else
+          r = nxt.call(*args)
+          per[k] = r
         end
-        private :pbEventCommentInput
+        r.is_a?(::Array) ? r.dup : r
       end
     end
     log("Map lookups remembered (grass, terrain, event comments)")
@@ -810,14 +907,11 @@ module FanDex
     scenes.each do |klass|
       [:pbCreateBackdropSprites, :pbBackdrop].each do |name|
         next unless klass.method_defined?(name) || klass.private_method_defined?(name)
-        next if klass.method_defined?(:"fandex_#{name}") || klass.private_method_defined?(:"fandex_#{name}")
-        klass.class_eval do
-          alias_method :"fandex_#{name}", name
-          define_method(name) do |*a, **k, &b|
-            r = send(:"fandex_#{name}", *a, **k, &b)
-            FanDex.widen_battle_backdrop(@sprites)
-            r
-          end
+        next if layered?(klass, name, :backdrop)
+        wrap_around(klass, name, tag: :backdrop) do |nxt, a, b|
+          r = nxt.call(*a, &b)
+          FanDex.widen_battle_backdrop(@sprites)
+          r
         end
       end
     end
@@ -878,14 +972,7 @@ module FanDex
     @menu_hook_tries = (@menu_hook_tries || 0) + 1
     return unless @menu_hook_tries % 30 == 1
     return unless Object.private_method_defined?(:pbFadeInAndShow) || Object.method_defined?(:pbFadeInAndShow)
-    Object.class_eval do
-      alias_method :fandex_pbFadeInAndShow, :pbFadeInAndShow
-      define_method(:pbFadeInAndShow) do |sprites, *rest, &blk|
-        FanDex.center_menu(sprites)
-        fandex_pbFadeInAndShow(sprites, *rest, &blk)
-      end
-      private :pbFadeInAndShow
-    end
+    wrap_method(Object, :pbFadeInAndShow, tag: :center, before: ->(_o, a) { FanDex.center_menu(a[0]) })
     @menus_hooked = true
     log("Widescreen: menu centering ready")
   rescue StandardError => e
@@ -996,13 +1083,10 @@ module FanDex
     ::Event.class_eval do
       [:trigger, :trigger2].each do |name|
         next unless method_defined?(name)
-        next if method_defined?(:"fandex_#{name}")
-        alias_method :"fandex_#{name}", name
-        define_method(name) do |*a, **k, &b|
-          cbs = instance_variable_get(:@callbacks)
+        FanDex.wrap_method(self, name, tag: :guard, before: lambda { |o, _a|
+          cbs = o.instance_variable_get(:@callbacks)
           cbs.map! { |cb| FanDex.guard_callback(cb) } if cbs.is_a?(Array)
-          send(:"fandex_#{name}", *a, **k, &b)
-        end
+        })
       end
     end
     @events_hooked = true
@@ -1087,13 +1171,7 @@ module FanDex
     @map_scene_tries = (@map_scene_tries || 0) + 1
     return unless @map_scene_tries % 30 == 1
     return unless defined?(::Scene_Map) && ::Scene_Map.method_defined?(:main)
-    ::Scene_Map.class_eval do
-      alias_method :fandex_main, :main
-      def main(*a, **k, &b)
-        FanDex.start_wide if FanDex.playing?
-        fandex_main(*a, **k, &b)
-      end
-    end
+    wrap_method(::Scene_Map, :main, tag: :wide, before: ->(_o, _a) { FanDex.start_wide if FanDex.playing? })
     @map_scene_hooked = true
   rescue StandardError => e
     @map_scene_hooked = true
@@ -1190,17 +1268,12 @@ module FanDex
     owners << ::EliteBattle if defined?(::EliteBattle) && ::EliteBattle.is_a?(Module)
     owners.each do |owner|
       next unless owner.method_defined?(:blur_sprite, false) || owner.private_method_defined?(:blur_sprite, false)
-      next if owner.method_defined?(:fandex_blur_sprite, false) || owner.private_method_defined?(:fandex_blur_sprite, false)
-      priv = owner.private_method_defined?(:blur_sprite, false)
+      next if layered?(owner, :blur_sprite, :blur)
       sprite_method = defined?(::Sprite) && owner == ::Sprite
-      owner.class_eval do
-        alias_method :fandex_blur_sprite, :blur_sprite
-        define_method(:blur_sprite) do |*args, &blk|
-          target = sprite_method ? self : args[0]
-          return nil unless FanDex.blur_fix_sprite(target)
-          fandex_blur_sprite(*args, &blk)
-        end
-        private :blur_sprite if priv
+      wrap_around(owner, :blur_sprite, tag: :blur) do |nxt, args, blk|
+        target = sprite_method ? self : args[0]
+        next nil unless FanDex.blur_fix_sprite(target)
+        nxt.call(*args, &blk)
       end
       done << owner.to_s
     end
@@ -1387,22 +1460,16 @@ module FanDex
     return unless PLATFORM == "android"
     keyboard_scene = ::PokemonEntryScene
     grid_scene = ::PokemonEntryScene2
-    keyboard_scene.singleton_class.class_eval do
-      alias_method :fandex_entry_new, :new
-      define_method(:new) do |*a, **k, &b|
-        return grid_scene.new(*a, **k, &b) if equal?(keyboard_scene)
-        fandex_entry_new(*a, **k, &b)
-      end
+    wrap_around(keyboard_scene.singleton_class, :new, tag: :entry) do |nxt, a, b|
+      next grid_scene.new(*a, &b) if equal?(keyboard_scene)
+      nxt.call(*a, &b)
     end
     # The letter grid also takes typed keys (on-screen or real keyboard).
     if grid_scene.method_defined?(:pbUpdate)
-      grid_scene.class_eval do
-        alias_method :fandex_grid_update, :pbUpdate
-        define_method(:pbUpdate) do |*a|
-          r = fandex_grid_update(*a)
-          FanDex.type_into_grid(self)
-          r
-        end
+      wrap_around(grid_scene, :pbUpdate, tag: :grid) do |nxt, a, _b|
+        r = nxt.call(*a)
+        FanDex.type_into_grid(self)
+        r
       end
     end
     log("Name entry uses the on-screen letter grid")
@@ -1453,13 +1520,10 @@ module FanDex
     return if @transfer_hooked
     return unless defined?(::Scene_Map) && ::Scene_Map.method_defined?(:transfer_player)
     @transfer_hooked = true
-    ::Scene_Map.class_eval do
-      alias_method :fandex_transfer_player, :transfer_player
-      define_method(:transfer_player) do |*a, **k, &b|
-        r = fandex_transfer_player(*a, **k, &b)
-        FanDex.tidy_memory
-        r
-      end
+    wrap_around(::Scene_Map, :transfer_player, tag: :tidy) do |nxt, a, b|
+      r = nxt.call(*a, &b)
+      FanDex.tidy_memory
+      r
     end
   rescue StandardError
     @transfer_hooked = true
@@ -1620,34 +1684,31 @@ module FanDex
         @done[:storage] = true
         k = ::PokemonStorage
         return unless k.method_defined?(:full?)
-        k.class_eval do
-          alias_method :fandex_gp_full_q, :full?
-          define_method(:full?) do |*a, &b|
-            r = fandex_gp_full_q(*a, &b)
-            next r unless r
-            begin
-              boxes = instance_variable_get(:@boxes)
-              room = nil
-              if boxes.is_a?(::Array)
-                boxes.each_with_index do |bx, i|
-                  slots = bx.respond_to?(:pokemon) ? bx.pokemon : bx.instance_variable_get(:@pokemon)
-                  next unless slots.is_a?(::Array)
-                  size = bx.respond_to?(:length) ? bx.length : slots.size
-                  if slots.size < size || slots[0, size].any?(&:nil?)
-                    room = i
-                    break
-                  end
+        FanDex.wrap_around(k, :full?, tag: :gp_full) do |nxt, a, b|
+          r = nxt.call(*a, &b)
+          next r unless r
+          begin
+            boxes = instance_variable_get(:@boxes)
+            room = nil
+            if boxes.is_a?(::Array)
+              boxes.each_with_index do |bx, i|
+                slots = bx.respond_to?(:pokemon) ? bx.pokemon : bx.instance_variable_get(:@pokemon)
+                next unless slots.is_a?(::Array)
+                size = bx.respond_to?(:length) ? bx.length : slots.size
+                if slots.size < size || slots[0, size].any?(&:nil?)
+                  room = i
+                  break
                 end
               end
-              if room
-                FanDex::Gameplay.note_storage(room, r)
-                false
-              else
-                r
-              end
-            rescue StandardError
+            end
+            if room
+              FanDex::Gameplay.note_storage(room, r)
+              false
+            else
               r
             end
+          rescue StandardError
+            r
           end
         end
         FanDex.log("Gameplay: PC full check ready")
@@ -1897,21 +1958,14 @@ module FanDex
 
       # Wrap method nm of each owner so that the block decides the result.
       def wrap(owner, nm, tag, &decide)
-        al = :"fandex_gp_#{nm.to_s.sub('?', '_q')}"
-        return false if owner.private_method_defined?(al) || owner.method_defined?(al)
-        was_private = owner.private_method_defined?(nm)
-        owner.class_eval do
-          alias_method al, nm
-          define_method(nm) do |*a, &b|
-            orig = send(al, *a, &b)
-            begin
-              decide.call(self, orig, a)
-            rescue StandardError
-              orig
-            end
+        return false if FanDex.layered?(owner, nm, :gp)
+        FanDex.wrap_around(owner, nm, tag: :gp) do |nxt, a, b|
+          orig = nxt.call(*a, &b)
+          begin
+            decide.call(self, orig, a)
+          rescue StandardError
+            orig
           end
-          ruby2_keywords(nm) if respond_to?(:ruby2_keywords, true)
-          private nm if was_private
         end
         FanDex.log("Gameplay: #{tag} ready (#{owner.inspect[0, 40]})")
         true
@@ -1921,17 +1975,10 @@ module FanDex
       # all (pbEncounter and pbBattleOnStepTaken start the battle themselves,
       # so answering "no" afterwards was too late, Gadir Deluxe).
       def skip_when(owner, nm, key, off_value, tag)
-        al = :"fandex_gp_#{nm.to_s.sub('?', '_q')}"
-        return false if owner.private_method_defined?(al) || owner.method_defined?(al)
-        was_private = owner.private_method_defined?(nm)
-        owner.class_eval do
-          alias_method al, nm
-          define_method(nm) do |*a, &b|
-            off = (FanDex::Gameplay.on?(key) rescue false)
-            off ? off_value : send(al, *a, &b)
-          end
-          ruby2_keywords(nm) if respond_to?(:ruby2_keywords, true)
-          private nm if was_private
+        return false if FanDex.layered?(owner, nm, :gp)
+        FanDex.wrap_around(owner, nm, tag: :gp) do |nxt, a, b|
+          off = (FanDex::Gameplay.on?(key) rescue false)
+          off ? off_value : nxt.call(*a, &b)
         end
         FanDex.log("Gameplay: #{tag} ready (#{owner.inspect[0, 40]})")
         true
@@ -2030,18 +2077,15 @@ module FanDex
 
       def hook_pc
         return if @done[:pc] || !defined?(::Scene_Map) || !::Scene_Map.method_defined?(:update)
-        ::Scene_Map.class_eval do
-          alias_method :fandex_gp_update, :update
-          def update(*a, &b)
-            # Called again from inside itself: another script wrapped update too.
-            return nil if @fandex_gp_busy
-            FanDex::Gameplay.open_pc if FanDex::Gameplay.pc_wanted?
-            @fandex_gp_busy = true
-            begin
-              fandex_gp_update(*a, &b)
-            ensure
-              @fandex_gp_busy = false
-            end
+        FanDex.wrap_around(::Scene_Map, :update, tag: :gp_pc, reentry: ->(_o, _a, _b) { nil }) do |nxt, a, b|
+          # Called again from inside itself: another script wrapped update too.
+          next nil if @fandex_gp_busy
+          FanDex::Gameplay.open_pc if FanDex::Gameplay.pc_wanted?
+          @fandex_gp_busy = true
+          begin
+            nxt.call(*a, &b)
+          ensure
+            @fandex_gp_busy = false
           end
         end
         @done[:pc] = true
@@ -2150,26 +2194,24 @@ module FanDex
     return if @maplog_hooked
     return unless defined?(::Game_Map) && ::Game_Map.method_defined?(:setup)
     @maplog_hooked = true
-    ::Game_Map.class_eval do
-      alias_method :fandex_logged_setup, :setup
-      define_method(:setup) do |map_id, *a, &b|
-        n = FanDex.instance_variable_set(:@maplog_n, (FanDex.instance_variable_get(:@maplog_n) || 0) + 1)
-        t = Time.now.to_f
-        FanDex.log("Map #{map_id} loading (Ruby memory about #{FanDex.memory_mb} MB)") if n <= 40
-        FanDex.tidy_files("map #{map_id}")
-        FanDex::MapTrace.start
-        FanDex.map_steps(true)
-        r = begin
-          fandex_logged_setup(map_id, *a, &b)
-        ensure
-          FanDex.map_steps(false)
-        end
-        if n <= 40
-          d = Time.now.to_f - t
-          FanDex.log(format("Map %s ready in %.1f s (Ruby memory about %d MB)", map_id, d, FanDex.memory_mb))
-        end
-        r
+    FanDex.wrap_around(::Game_Map, :setup, tag: :maplog) do |nxt, args, b|
+      map_id = args[0]
+      n = FanDex.instance_variable_set(:@maplog_n, (FanDex.instance_variable_get(:@maplog_n) || 0) + 1)
+      t = Time.now.to_f
+      FanDex.log("Map #{map_id} loading (Ruby memory about #{FanDex.memory_mb} MB)") if n <= 40
+      FanDex.tidy_files("map #{map_id}")
+      FanDex::MapTrace.start
+      FanDex.map_steps(true)
+      r = begin
+        nxt.call(*args, &b)
+      ensure
+        FanDex.map_steps(false)
       end
+      if n <= 40
+        d = Time.now.to_f - t
+        FanDex.log(format("Map %s ready in %.1f s (Ruby memory about %d MB)", map_id, d, FanDex.memory_mb))
+      end
+      r
     end
   rescue StandardError
     @maplog_hooked = true
@@ -2229,15 +2271,13 @@ module FanDex
     return unless @same_text_tries % 30 == 1
     return unless defined?(::Window_AdvancedTextPokemon)
     @same_text_hooked = true
-    ::Window_AdvancedTextPokemon.class_eval do
-      alias_method :fandex_same_text_set, :text=
-      define_method(:text=) do |value|
-        if value.is_a?(String) && value == @fandex_last_text && (caller_locations(1, 1)[0].path.to_s =~ /option/i)
-          return value
-        end
-        @fandex_last_text = value
-        fandex_same_text_set(value)
+    wrap_around(::Window_AdvancedTextPokemon, :text=, tag: :same_text) do |nxt, a, _b|
+      value = a[0]
+      if value.is_a?(String) && value == @fandex_last_text && (FanDex.outside_callers(1)[0]&.path.to_s =~ /option/i)
+        next value
       end
+      @fandex_last_text = value
+      nxt.call(value)
     end
     log("Options help text: drawn once")
   rescue StandardError
@@ -2266,41 +2306,26 @@ module FanDex
     return if @map_steps_hooked
     @map_steps_hooked = true
     if defined?(::Game_Event)
-      ::Game_Event.class_eval do
-        alias_method :fandex_step_initialize, :initialize
-        define_method(:initialize) do |*a, &b|
-          ev = a[1]
-          FanDex.map_step("event #{(ev.id rescue '?')} #{(ev.name rescue '').to_s[0, 30]} (#{(ev.x rescue '?')},#{(ev.y rescue '?')})")
-          fandex_step_initialize(*a, &b)
-        end
-      end
+      wrap_method(::Game_Event, :initialize, tag: :step, before: lambda { |_o, a|
+        ev = a[1]
+        FanDex.map_step("event #{(ev.id rescue '?')} #{(ev.name rescue '').to_s[0, 30]} (#{(ev.x rescue '?')},#{(ev.y rescue '?')})")
+      })
     end
     if defined?(::Game_Map)
       %w[updateTileset].each do |m|
         next unless ::Game_Map.method_defined?(m)
-        ::Game_Map.class_eval do
-          alias_method :"fandex_step_#{m}", m
-          define_method(m) { |*a, &b| FanDex.map_step(m); send(:"fandex_step_#{m}", *a, &b) }
-        end
+        wrap_method(::Game_Map, m, tag: :step, before: ->(_o, _a) { FanDex.map_step(m) })
       end
     end
     if defined?(::EventHandlers) && ::EventHandlers.respond_to?(:trigger)
-      ::EventHandlers.singleton_class.class_eval do
-        alias_method :fandex_step_trigger, :trigger
-        define_method(:trigger) do |ev, *a, &b|
-          FanDex.map_step("handlers #{ev}") if ev.to_s.include?("map")
-          fandex_step_trigger(ev, *a, &b)
-        end
-      end
+      wrap_method(::EventHandlers.singleton_class, :trigger, tag: :step, before: lambda { |_o, a|
+        FanDex.map_step("handlers #{a[0]}") if a[0].to_s.include?("map")
+      })
     end
     if defined?(::Game_CommonEvent)
-      ::Game_CommonEvent.class_eval do
-        alias_method :fandex_step_initialize, :initialize
-        define_method(:initialize) do |*a, &b|
-          FanDex.map_step("common event #{a[0]}") if a[0].to_i == 1
-          fandex_step_initialize(*a, &b)
-        end
-      end
+      wrap_method(::Game_CommonEvent, :initialize, tag: :step, before: lambda { |_o, a|
+        FanDex.map_step("common event #{a[0]}") if a[0].to_i == 1
+      })
     end
   rescue StandardError => e
     FanDex.log("map steps: #{e.class}")
@@ -2331,22 +2356,19 @@ module FanDex
     return if @shadows_hooked
     return unless defined?(::Sprite_Character) && ::Sprite_Character.method_defined?(:make_shadow)
     @shadows_hooked = true
-    ::Sprite_Character.class_eval do
-      alias_method :fandex_make_shadow, :make_shadow
-      def make_shadow(*a, **k, &b)
-        r = fandex_make_shadow(*a, **k, &b)
-        sh = instance_variable_get(:@shadow)
-        if sh && !sh.disposed?
-          old = sh.bitmap
-          w = old ? old.width : 28
-          h = old ? old.height : 14
-          sh.bitmap = FanDex.shadow_bitmap(w, h)
-          sh.src_rect.set(0, 0, sh.bitmap.width, sh.bitmap.height)
-          sh.ox = sh.bitmap.width / 2
-          sh.oy = sh.bitmap.height / 2
-        end
-        r
+    wrap_around(::Sprite_Character, :make_shadow, tag: :shadow) do |nxt, a, b|
+      r = nxt.call(*a, &b)
+      sh = instance_variable_get(:@shadow)
+      if sh && !sh.disposed?
+        old = sh.bitmap
+        w = old ? old.width : 28
+        h = old ? old.height : 14
+        sh.bitmap = FanDex.shadow_bitmap(w, h)
+        sh.src_rect.set(0, 0, sh.bitmap.width, sh.bitmap.height)
+        sh.ox = sh.bitmap.width / 2
+        sh.oy = sh.bitmap.height / 2
       end
+      r
     end
     log("Character shadows drawn by FanDex")
   rescue StandardError => e
@@ -2365,34 +2387,31 @@ module FanDex
     return unless defined?(::Messages) && defined?(::MessageTypes)
     return unless ::Messages.method_defined?(:loadMessageFile) && ::Messages.method_defined?(:delayedLoad)
     @msgs_hooked = true
-    ::Messages.class_eval do
-      alias_method :fandex_loadMessageFile, :loadMessageFile
-      def loadMessageFile(filename)
-        key = filename.to_s.downcase
-        where = (caller(1) || [])[0, 5].join(" < ")[0, 400]
-        if (m = FanDex.text_cache[key])
-          @messages = m
-          @fandex_loaded_from = key
-          FanDex.log("Text: reused #{filename} already in memory (asked by #{where})")
-          return m
-        end
-        t = Time.now
-        r = fandex_loadMessageFile(filename)
-        @fandex_loaded_from = key if @messages
-        FanDex.text_cache[key] = @messages if @messages.is_a?(Array)
-        FanDex.log(format("Text: read %s in %.1f s (asked by %s)", filename, Time.now - t, where))
-        r
+    wrap_around(::Messages, :loadMessageFile, tag: :text) do |nxt, args, blk|
+      filename = args[0]
+      key = filename.to_s.downcase
+      where = FanDex.outside_callers(5).map(&:to_s).join(" < ")[0, 400]
+      if (m = FanDex.text_cache[key])
+        @messages = m
+        @fandex_loaded_from = key
+        FanDex.log("Text: reused #{filename} already in memory (asked by #{where})")
+        next m
       end
-      alias_method :fandex_delayedLoad, :delayedLoad
-      def delayedLoad
-        if @filename && !@messages && (m = FanDex.loaded_messages(self, @filename))
-          @messages = m
-          FanDex.log("Text: reused the game's text already in memory instead of reading #{@filename} again")
-          @filename = nil
-          return
-        end
-        fandex_delayedLoad
+      t = Time.now
+      r = nxt.call(*args, &blk)
+      @fandex_loaded_from = key if @messages
+      FanDex.text_cache[key] = @messages if @messages.is_a?(Array)
+      FanDex.log(format("Text: read %s in %.1f s (asked by %s)", filename, Time.now - t, where))
+      r
+    end
+    wrap_around(::Messages, :delayedLoad, tag: :text) do |nxt, args, blk|
+      if @filename && !@messages && (m = FanDex.loaded_messages(self, @filename))
+        @messages = m
+        FanDex.log("Text: reused the game's text already in memory instead of reading #{@filename} again")
+        @filename = nil
+        next
       end
+      nxt.call(*args, &blk)
     end
     log("Hooked text loading (shared fallback text)")
   rescue StandardError => e
@@ -2433,21 +2452,13 @@ module FanDex
     return if @tiles_hooked
     return unless defined?(::RPG::Cache) && ::RPG::Cache.respond_to?(:tileEx)
     @tiles_hooked = true
-    ::RPG::Cache.singleton_class.class_eval do
-      alias_method :fandex_tileEx, :tileEx
-      define_method(:tileEx) do |filename, *args, &blk|
-        return fandex_tileEx(filename, *args, &blk) unless blk
-        fandex_tileEx(filename, *args) { |f| FanDex.tile_source(f) { blk.call(f) } }
-      end
+    wrap_around(::RPG::Cache.singleton_class, :tileEx, tag: :tiles) do |nxt, args, blk|
+      next nxt.call(*args, &blk) unless blk
+      filename, *rest = args
+      nxt.call(filename, *rest) { |f| FanDex.tile_source(f) { blk.call(f) } }
     end
     if ::RPG::Cache.respond_to?(:clear)
-      ::RPG::Cache.singleton_class.class_eval do
-        alias_method :fandex_cache_clear, :clear
-        define_method(:clear) do |*a, &b|
-          FanDex.free_tile_source
-          fandex_cache_clear(*a, &b)
-        end
-      end
+      wrap_method(::RPG::Cache.singleton_class, :clear, tag: :tiles, before: ->(_o, _a) { FanDex.free_tile_source })
     end
     log("Tileset reuse ready")
   rescue StandardError => e
@@ -3328,14 +3339,12 @@ module FanDex
   def self.hook_file_char
     return unless ::Object.private_method_defined?(:pbGetFileChar) || ::Object.method_defined?(:pbGetFileChar)
     @fc_hooked = true
-    ::Object.class_eval do
-      alias_method :fandex_pbGetFileChar, :pbGetFileChar
-      def pbGetFileChar(*a, &b)
-        fandex_pbGetFileChar(*a, &b)
+    wrap_around(::Object, :pbGetFileChar, tag: :filechar) do |nxt, a, b|
+      begin
+        nxt.call(*a, &b)
       rescue ::SystemCallError, ::IOError
         nil
       end
-      private :pbGetFileChar, :fandex_pbGetFileChar
     end
     log("File type check guarded (folders count as no file)")
   rescue StandardError => e
@@ -3351,16 +3360,14 @@ module FanDex
   def self.hook_play_time
     return unless ::Object.private_method_defined?(:getPlayTime) || ::Object.method_defined?(:getPlayTime)
     @pt_hooked = true
-    ::Object.class_eval do
-      alias_method :fandex_getPlayTime, :getPlayTime
-      def getPlayTime(*a, &b)
-        fandex_getPlayTime(*a, &b)
+    wrap_around(::Object, :getPlayTime, tag: :playtime) do |nxt, a, b|
+      begin
+        nxt.call(*a, &b)
       rescue ::NoMethodError, ::TypeError, ::ArgumentError => e
         FanDex.log("Song length not read (#{e.class}); using 0") unless @fandex_pt_logged
         @fandex_pt_logged = true
         0
       end
-      private :getPlayTime, :fandex_getPlayTime
     end
     log("Song length reading guarded")
   rescue StandardError => e
@@ -3395,17 +3402,14 @@ module FanDex
     return unless defined?(::PokemonMenu_Scene) && ::PokemonMenu_Scene.method_defined?(:pbShowCommands)
     return unless ::Input.instance_variable_defined?(:@triggerstate)
     @mc_hooked = true
-    ::PokemonMenu_Scene.class_eval do
-      alias_method :fandex_show_commands, :pbShowCommands
-      def pbShowCommands(*a, &b)
-        r = fandex_show_commands(*a, &b)
-        if r == -1
-          ts = ::Input.instance_variable_get(:@triggerstate)
-          [0x58, 0x1B].each { |k| ts[k] = false } if ts
-        end
-        FanDex.log("Pause menu left with #{r}") if (@fx_n = (@fx_n || 0) + 1) <= 12
-        r
+    wrap_around(::PokemonMenu_Scene, :pbShowCommands, tag: :menuclose) do |nxt, a, b|
+      r = nxt.call(*a, &b)
+      if r == -1
+        ts = ::Input.instance_variable_get(:@triggerstate)
+        [0x58, 0x1B].each { |k| ts[k] = false } if ts
       end
+      FanDex.log("Pause menu left with #{r}") if (@fx_n = (@fx_n || 0) + 1) <= 12
+      r
     end
     log("Pause menu: B press cleared when the menu closes")
   rescue StandardError => e
@@ -3423,26 +3427,24 @@ module FanDex
   # instead of stopping the game.
   def self.hook_animplayer
     return unless defined?(::PBAnimationPlayerX) && defined?(::PBAnimation)
-    return if ::PBAnimationPlayerX.private_method_defined?(:fandex_ap_init) || ::PBAnimationPlayerX.method_defined?(:fandex_ap_init)
+    return if layered?(::PBAnimationPlayerX, :initialize, :anim)
     @ap_hooked = true
-    ::PBAnimationPlayerX.class_eval do
-      alias_method :fandex_ap_init, :initialize
-      def initialize(animation, *rest)
-        unless animation.respond_to?(:graphic)
-          begin
-            data = ($game_temp ? $game_temp.battle_animations_data : nil)
-            FanDex.log("Battle animation was a #{animation.class} (#{animation.to_s[0, 20].inspect}); animation list is a #{data.class}#{data.respond_to?(:length) ? ' of ' + data.length.to_s : ''}")
-            FanDex::DATA_MEMO.delete("Data/PkmnAnimations.rxdata")
-            $game_temp.battle_animations_data = nil if $game_temp
-            fresh = (pbLoadBattleAnimations rescue nil)
-            FanDex.log("Animation list read again: #{fresh.class}#{fresh.respond_to?(:length) ? ' of ' + fresh.length.to_s : ''}")
-          rescue StandardError => e
-            FanDex.log("Animation list check failed: #{e.class}")
-          end
-          animation = ::PBAnimation.new
+    wrap_around(::PBAnimationPlayerX, :initialize, tag: :anim) do |nxt, args, _blk|
+      animation, *rest = args
+      unless animation.respond_to?(:graphic)
+        begin
+          data = ($game_temp ? $game_temp.battle_animations_data : nil)
+          FanDex.log("Battle animation was a #{animation.class} (#{animation.to_s[0, 20].inspect}); animation list is a #{data.class}#{data.respond_to?(:length) ? ' of ' + data.length.to_s : ''}")
+          FanDex::DATA_MEMO.delete("Data/PkmnAnimations.rxdata")
+          $game_temp.battle_animations_data = nil if $game_temp
+          fresh = (pbLoadBattleAnimations rescue nil)
+          FanDex.log("Animation list read again: #{fresh.class}#{fresh.respond_to?(:length) ? ' of ' + fresh.length.to_s : ''}")
+        rescue StandardError => e
+          FanDex.log("Animation list check failed: #{e.class}")
         end
-        fandex_ap_init(animation, *rest)
+        animation = ::PBAnimation.new
       end
+      nxt.call(animation, *rest)
     end
     log("Battle animation guard ready")
   rescue StandardError => e
@@ -3452,147 +3454,144 @@ module FanDex
 
   def self.hook_picwin
     return unless defined?(::PictureWindow) && ::PictureWindow.method_defined?(:update)
-    return if ::PictureWindow.method_defined?(:fandex_pw_update)
+    return if layered?(::PictureWindow, :update, :pic)
     @pw_hooked = true
     @pw_n = 0
-    ::PictureWindow.class_eval do
-      alias_method :fandex_pw_update, :update
-      alias_method :fandex_pw_setbitmap, :setBitmap
-      def setBitmap(pathOrBitmap, *a)
-        # Setting the picture it already shows must not throw it away first.
-        return if pathOrBitmap.is_a?(Bitmap) && pathOrBitmap.equal?(@_iconbitmap) && !pathOrBitmap.disposed?
-        if pathOrBitmap.is_a?(String)
-          @fx_path = pathOrBitmap
-          # In this engine the game's shared picture copy of a face came out
-          # empty, while loading the file directly works. Load it directly.
-          if defined?(::System) && ::System.respond_to?(:__vfs_read) && (a[0].nil? || a[0] == 0)
+    wrap_around(::PictureWindow, :setBitmap, tag: :pic) do |nxt, args, _blk|
+      pathOrBitmap, *a = args
+      # Setting the picture it already shows must not throw it away first.
+      next nil if pathOrBitmap.is_a?(Bitmap) && pathOrBitmap.equal?(@_iconbitmap) && !pathOrBitmap.disposed?
+      if pathOrBitmap.is_a?(String)
+        @fx_path = pathOrBitmap
+        # In this engine the game's shared picture copy of a face came out
+        # empty, while loading the file directly works. Load it directly.
+        if defined?(::System) && ::System.respond_to?(:__vfs_read) && (a[0].nil? || a[0] == 0)
+          begin
+            res = pbResolveBitmap(pathOrBitmap)
+            pathOrBitmap = Bitmap.new(res) if res
+          rescue StandardError
+            nil
+          end
+        end
+      end
+      r0 = nxt.call(pathOrBitmap, *a)
+      begin
+        if (FanDex.instance_variable_get(:@pw_sb) || 0) < 6
+          FanDex.instance_variable_set(:@pw_sb, (FanDex.instance_variable_get(:@pw_sb) || 0) + 1)
+          ib = @_iconbitmap
+          c = (ib.is_a?(Bitmap) && !ib.disposed? ? ib.get_pixel(80, 80) : nil)
+          FanDex.log("Face set: passed #{pathOrBitmap.class}, icon #{ib.class}, pixel #{c ? "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" : 'n/a'} from #{FanDex.outside_callers(3).map { |l| l.to_s[-60..-1] || l.to_s }.join(' < ')}")
+        end
+      rescue StandardError => e
+        FanDex.log("Face set check error: #{e.class}")
+      end
+      r0
+    end
+    wrap_around(::PictureWindow, :update, tag: :pic) do |nxt, a, b|
+      r = nxt.call(*a, &b)
+      begin
+        sp = (@sprites && @sprites["contents"])
+        bm = sp && sp.bitmap
+        if bm && !bm.disposed?
+          sr = sp.src_rect
+          if sr && (sr.width <= 0 || sr.height <= 0) && bm.width > 0
+            sr.set(0, 0, bm.width, bm.height)
+            FanDex.log("Face picture: empty visible area restored") if (@fx_fix = (@fx_fix || 0) + 1) == 1
+          end
+          @fx_age = (@fx_age || 0) + 1
+          # A face that came out blank is loaded again from its file a moment
+          # later (the same file loads fine then).
+          if !@fx_healed && @fx_age >= 2 && @fx_age <= 12 && @fx_path && @_iconbitmap.is_a?(Bitmap) && !@_iconbitmap.disposed?
             begin
-              res = pbResolveBitmap(pathOrBitmap)
-              pathOrBitmap = Bitmap.new(res) if res
-            rescue StandardError
-              nil
-            end
-          end
-        end
-        r0 = fandex_pw_setbitmap(pathOrBitmap, *a)
-        begin
-          if (FanDex.instance_variable_get(:@pw_sb) || 0) < 6
-            FanDex.instance_variable_set(:@pw_sb, (FanDex.instance_variable_get(:@pw_sb) || 0) + 1)
-            ib = @_iconbitmap
-            c = (ib.is_a?(Bitmap) && !ib.disposed? ? ib.get_pixel(80, 80) : nil)
-            FanDex.log("Face set: passed #{pathOrBitmap.class}, icon #{ib.class}, pixel #{c ? "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" : 'n/a'} from #{caller[0, 3].map { |l| l.to_s[-60..-1] || l.to_s }.join(' < ')}")
-          end
-        rescue StandardError => e
-          FanDex.log("Face set check error: #{e.class}")
-        end
-        r0
-      end
-      def update(*a, &b)
-        r = fandex_pw_update(*a, &b)
-        begin
-          sp = (@sprites && @sprites["contents"])
-          bm = sp && sp.bitmap
-          if bm && !bm.disposed?
-            sr = sp.src_rect
-            if sr && (sr.width <= 0 || sr.height <= 0) && bm.width > 0
-              sr.set(0, 0, bm.width, bm.height)
-              FanDex.log("Face picture: empty visible area restored") if (@fx_fix = (@fx_fix || 0) + 1) == 1
-            end
-            @fx_age = (@fx_age || 0) + 1
-            # A face that came out blank is loaded again from its file a moment
-            # later (the same file loads fine then).
-            if !@fx_healed && @fx_age >= 2 && @fx_age <= 12 && @fx_path && @_iconbitmap.is_a?(Bitmap) && !@_iconbitmap.disposed?
-              begin
-                if @_iconbitmap.get_pixel(@_iconbitmap.width / 2, @_iconbitmap.height / 2).alpha.to_i == 0
-                  res = pbResolveBitmap(@fx_path.to_s)
-                  nb = (res ? Bitmap.new(res) : nil)
-                  if nb && nb.get_pixel(nb.width / 2, nb.height / 2).alpha.to_i > 0
-                    @_iconbitmap = nb
-                    self.contents = nb
-                    @fx_healed = true
-                    FanDex.log("Face picture was blank at age #{@fx_age}: loaded again from its file") if (FanDex.instance_variable_get(:@pw_heal) || 0) < 6
-                    FanDex.instance_variable_set(:@pw_heal, (FanDex.instance_variable_get(:@pw_heal) || 0) + 1)
-                  end
-                else
+              if @_iconbitmap.get_pixel(@_iconbitmap.width / 2, @_iconbitmap.height / 2).alpha.to_i == 0
+                res = pbResolveBitmap(@fx_path.to_s)
+                nb = (res ? Bitmap.new(res) : nil)
+                if nb && nb.get_pixel(nb.width / 2, nb.height / 2).alpha.to_i > 0
+                  @_iconbitmap = nb
+                  self.contents = nb
                   @fx_healed = true
+                  FanDex.log("Face picture was blank at age #{@fx_age}: loaded again from its file") if (FanDex.instance_variable_get(:@pw_heal) || 0) < 6
+                  FanDex.instance_variable_set(:@pw_heal, (FanDex.instance_variable_get(:@pw_heal) || 0) + 1)
                 end
-              rescue StandardError => e
+              else
                 @fx_healed = true
-                FanDex.log("Face picture reload error: #{e.class}")
               end
+            rescue StandardError => e
+              @fx_healed = true
+              FanDex.log("Face picture reload error: #{e.class}")
             end
-            if @fx_age == 4 && (FanDex.instance_variable_get(:@pw_dp) || 0) < 3
-              FanDex.instance_variable_set(:@pw_dp, (FanDex.instance_variable_get(:@pw_dp) || 0) + 1)
-              begin
-                px = lambda { |b, x, yy| c = b.get_pixel(x, yy); "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" }
-                res = (pbResolveBitmap(@fx_path.to_s) rescue nil)
-                size = (res && File.exist?(res) ? File.size(res) : (res ? "missing" : "none"))
-                b2 = (res ? Bitmap.new(res) : nil)
-                FanDex.log("Face picture file: asked #{@fx_path.inspect} -> #{res.inspect} (#{size} bytes); " \
-                           "window bitmap direct pixel #{px.call(bm, 80, 80)} / #{px.call(bm, 20, 20)}; " \
-                           "fresh load #{b2 ? "#{b2.width}x#{b2.height} pixel #{px.call(b2, 80, 80)} / #{px.call(b2, 20, 20)}" : 'none'}")
-                ib = @_iconbitmap
-                ic = (ib.is_a?(Bitmap) && !ib.disposed? ? px.call(ib, 80, 80) : 'n/a')
-                FanDex.log("Face picture link: icon #{ib.class} pixel #{ic}; same object as window picture: #{ib.equal?(bm)}; contents same: #{@contents.equal?(bm)}")
-                b2.dispose if b2
-              rescue StandardError => e
-                FanDex.log("Face picture file check error: #{e.class} #{e.message[0, 60]}")
-              end
-            end
-            if @fx_age == 3 && (FanDex.instance_variable_get(:@pw_px) || 0) < 4
-              FanDex.instance_variable_set(:@pw_px, (FanDex.instance_variable_get(:@pw_px) || 0) + 1)
-              begin
-                t = Bitmap.new(3, 1)
-                t.blt(0, 0, bm, Rect.new(80, 80, 1, 1))
-                t.blt(1, 0, bm, Rect.new(20, 20, 1, 1))
-                t.blt(2, 0, bm, Rect.new(140, 100, 1, 1))
-                cs = (0..2).map { |i| c = t.get_pixel(i, 0); "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" }
-                t.dispose
-                FanDex.log("Face picture pixels (centre, top-left, right): #{cs.join(' | ')} bitmap=#{bm.class} disposed=#{bm.disposed?}")
-              rescue StandardError => e
-                FanDex.log("Face picture pixel check error: #{e.class}")
-              end
-            end
-            if @fx_age == 2 && (FanDex.instance_variable_get(:@pw_re) || 0) < 8
-              FanDex.instance_variable_set(:@pw_re, (FanDex.instance_variable_get(:@pw_re) || 0) + 1)
-              before = [sp.x, sp.y]
-              privRefresh(true)
-              sp2 = @sprites["contents"]
-              FanDex.log("Face picture redraw: contents at #{before.inspect} -> #{[sp2.x, sp2.y].inspect} (window #{x},#{y})")
-              begin
-                m = sp2.method(:y=)
-                m2 = sp2.method(:y)
-                old_y = sp2.y
-                sp2.y = 112
-                a = sp2.y
-                sp2.y = 33
-                b = sp2.y
-                sp2.y = old_y
-                FanDex.log("Sprite y test: wrote 112 read #{a}; wrote 33 read #{b}; y= from #{m.owner} #{m.source_location.inspect}; y from #{m2.owner} #{m2.source_location.inspect}; class #{sp2.class}")
-              rescue StandardError => e
-                FanDex.log("Sprite y test error: #{e.class} #{e.message[0, 60]}")
-              end
-            end
-            if [1, 6, 40].include?(@fx_age) && (FanDex.instance_variable_get(:@pw_n) || 0) < 14
-              FanDex.instance_variable_set(:@pw_n, (FanDex.instance_variable_get(:@pw_n) || 0) + 1)
-              parts = @sprites.map do |k, v|
-                next nil unless v && !(v.disposed? rescue true)
-                "#{k}:#{v.x},#{v.y} z#{v.z} v#{v.visible ? 1 : 0} o#{v.opacity}"
-              end.compact.join(" | ")
-              FanDex.log("Face picture age #{@fx_age}: window #{width}x#{height} at #{x},#{y} z#{z} open=#{openness} " \
-                         "bitmap #{bm.width}x#{bm.height} src=#{sr ? [sr.x, sr.y, sr.width, sr.height].inspect : 'none'} " \
-                         "tone=#{(sp.tone.red.to_i rescue '?')},#{(sp.tone.green.to_i rescue '?')},#{(sp.tone.blue.to_i rescue '?')} " \
-                         "color_a=#{(sp.color.alpha.to_i rescue '?')} zoom=#{sp.zoom_x},#{sp.zoom_y} blend=#{sp.blend_type} :: #{parts}")
-            end
-          elsif !@fx_logged_nb
-            @fx_logged_nb = true
-            FanDex.log("Face picture: window has no picture (contents #{contents.inspect[0, 40]})") if (FanDex.instance_variable_get(:@pw_n) || 0) < 6
           end
-        rescue StandardError => e
-          FanDex.log("Face picture trace error: #{e.class}") if (@fx_err = (@fx_err || 0) + 1) <= 1
+          if @fx_age == 4 && (FanDex.instance_variable_get(:@pw_dp) || 0) < 3
+            FanDex.instance_variable_set(:@pw_dp, (FanDex.instance_variable_get(:@pw_dp) || 0) + 1)
+            begin
+              px = lambda { |b, x, yy| c = b.get_pixel(x, yy); "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" }
+              res = (pbResolveBitmap(@fx_path.to_s) rescue nil)
+              size = (res && File.exist?(res) ? File.size(res) : (res ? "missing" : "none"))
+              b2 = (res ? Bitmap.new(res) : nil)
+              FanDex.log("Face picture file: asked #{@fx_path.inspect} -> #{res.inspect} (#{size} bytes); " \
+                         "window bitmap direct pixel #{px.call(bm, 80, 80)} / #{px.call(bm, 20, 20)}; " \
+                         "fresh load #{b2 ? "#{b2.width}x#{b2.height} pixel #{px.call(b2, 80, 80)} / #{px.call(b2, 20, 20)}" : 'none'}")
+              ib = @_iconbitmap
+              ic = (ib.is_a?(Bitmap) && !ib.disposed? ? px.call(ib, 80, 80) : 'n/a')
+              FanDex.log("Face picture link: icon #{ib.class} pixel #{ic}; same object as window picture: #{ib.equal?(bm)}; contents same: #{@contents.equal?(bm)}")
+              b2.dispose if b2
+            rescue StandardError => e
+              FanDex.log("Face picture file check error: #{e.class} #{e.message[0, 60]}")
+            end
+          end
+          if @fx_age == 3 && (FanDex.instance_variable_get(:@pw_px) || 0) < 4
+            FanDex.instance_variable_set(:@pw_px, (FanDex.instance_variable_get(:@pw_px) || 0) + 1)
+            begin
+              t = Bitmap.new(3, 1)
+              t.blt(0, 0, bm, Rect.new(80, 80, 1, 1))
+              t.blt(1, 0, bm, Rect.new(20, 20, 1, 1))
+              t.blt(2, 0, bm, Rect.new(140, 100, 1, 1))
+              cs = (0..2).map { |i| c = t.get_pixel(i, 0); "#{c.red.to_i},#{c.green.to_i},#{c.blue.to_i},#{c.alpha.to_i}" }
+              t.dispose
+              FanDex.log("Face picture pixels (centre, top-left, right): #{cs.join(' | ')} bitmap=#{bm.class} disposed=#{bm.disposed?}")
+            rescue StandardError => e
+              FanDex.log("Face picture pixel check error: #{e.class}")
+            end
+          end
+          if @fx_age == 2 && (FanDex.instance_variable_get(:@pw_re) || 0) < 8
+            FanDex.instance_variable_set(:@pw_re, (FanDex.instance_variable_get(:@pw_re) || 0) + 1)
+            before = [sp.x, sp.y]
+            privRefresh(true)
+            sp2 = @sprites["contents"]
+            FanDex.log("Face picture redraw: contents at #{before.inspect} -> #{[sp2.x, sp2.y].inspect} (window #{x},#{y})")
+            begin
+              m = sp2.method(:y=)
+              m2 = sp2.method(:y)
+              old_y = sp2.y
+              sp2.y = 112
+              a = sp2.y
+              sp2.y = 33
+              b = sp2.y
+              sp2.y = old_y
+              FanDex.log("Sprite y test: wrote 112 read #{a}; wrote 33 read #{b}; y= from #{m.owner} #{m.source_location.inspect}; y from #{m2.owner} #{m2.source_location.inspect}; class #{sp2.class}")
+            rescue StandardError => e
+              FanDex.log("Sprite y test error: #{e.class} #{e.message[0, 60]}")
+            end
+          end
+          if [1, 6, 40].include?(@fx_age) && (FanDex.instance_variable_get(:@pw_n) || 0) < 14
+            FanDex.instance_variable_set(:@pw_n, (FanDex.instance_variable_get(:@pw_n) || 0) + 1)
+            parts = @sprites.map do |k, v|
+              next nil unless v && !(v.disposed? rescue true)
+              "#{k}:#{v.x},#{v.y} z#{v.z} v#{v.visible ? 1 : 0} o#{v.opacity}"
+            end.compact.join(" | ")
+            FanDex.log("Face picture age #{@fx_age}: window #{width}x#{height} at #{x},#{y} z#{z} open=#{openness} " \
+                       "bitmap #{bm.width}x#{bm.height} src=#{sr ? [sr.x, sr.y, sr.width, sr.height].inspect : 'none'} " \
+                       "tone=#{(sp.tone.red.to_i rescue '?')},#{(sp.tone.green.to_i rescue '?')},#{(sp.tone.blue.to_i rescue '?')} " \
+                       "color_a=#{(sp.color.alpha.to_i rescue '?')} zoom=#{sp.zoom_x},#{sp.zoom_y} blend=#{sp.blend_type} :: #{parts}")
+          end
+        elsif !@fx_logged_nb
+          @fx_logged_nb = true
+          FanDex.log("Face picture: window has no picture (contents #{contents.inspect[0, 40]})") if (FanDex.instance_variable_get(:@pw_n) || 0) < 6
         end
-        r
+      rescue StandardError => e
+        FanDex.log("Face picture trace error: #{e.class}") if (@fx_err = (@fx_err || 0) + 1) <= 1
       end
+      r
     end
     log("Face picture window watched")
   rescue StandardError => e
@@ -3640,13 +3639,10 @@ module FanDex
     return unless defined?(::Sprite_Picture)
     @pic_hooked = true
     @pic_seen = {}
-    ::Sprite_Picture.class_eval do
-      alias_method :fandex_pic_update, :update
-      def update(*a, &b)
-        r = fandex_pic_update(*a, &b)
-        FanDex.note_pic(self)
-        r
-      end
+    wrap_around(::Sprite_Picture, :update, tag: :pictrace) do |nxt, a, b|
+      r = nxt.call(*a, &b)
+      FanDex.note_pic(self)
+      r
     end
   rescue StandardError => e
     @pic_hooked = true
@@ -3692,14 +3688,10 @@ module FanDex
     return if @kt_hooked
     return unless ::Object.private_method_defined?(:common_keystate) || ::Object.method_defined?(:common_keystate)
     @kt_hooked = true
-    ::Object.class_eval do
-      alias_method :fandex_common_keystate, :common_keystate
-      def common_keystate(vkey)
-        r = fandex_common_keystate(vkey)
-        FanDex.note_vk(vkey, r) if r == 1
-        r
-      end
-      private :common_keystate, :fandex_common_keystate
+    wrap_around(::Object, :common_keystate, tag: :keytrace) do |nxt, a, b|
+      r = nxt.call(*a, &b)
+      FanDex.note_vk(a[0], r) if r == 1
+      r
     end
   rescue StandardError => e
     log("Key trace skipped: #{e.class}")
@@ -3724,18 +3716,15 @@ module FanDex
     @prof_late_done = true
     hook_hm7
     hook_key_trace
-    ::Spriteset_Map.class_eval do
-      %w[initialize dispose].each do |m|
-        next unless private_method_defined?(m) || method_defined?(m)
-        alias_method :"fandex_late_#{m}", m
-        label = m == "dispose" ? "map scenery clear-up" : "map scenery set-up"
-        define_method(m) do |*a, &b|
-          t = Time.now
-          begin
-            send(:"fandex_late_#{m}", *a, &b)
-          ensure
-            FanDex::Prof.add(label, Time.now - t)
-          end
+    %w[initialize dispose].each do |m|
+      next unless ::Spriteset_Map.private_method_defined?(m) || ::Spriteset_Map.method_defined?(m)
+      label = m == "dispose" ? "map scenery clear-up" : "map scenery set-up"
+      wrap_around(::Spriteset_Map, m, tag: :late) do |nxt, a, b|
+        t = Time.now
+        begin
+          nxt.call(*a, &b)
+        ensure
+          FanDex::Prof.add(label, Time.now - t)
         end
       end
     end
@@ -3865,22 +3854,18 @@ module FanDex
           int = @interpreter
           (int && int.respond_to?(:running?) && int.running?) ? true : false
         end
-        alias_method :fandex_mapopt_update, :update
-        def update(*a, &b)
-          return if FanDex::MapOpt.far?(self)
-          fandex_mapopt_update(*a, &b)
-        end
+      end
+      FanDex.wrap_gate(::Game_Event, :update, tag: :mapopt) do |o, _a|
+        FanDex::MapOpt.far?(o) ? nil : FanDex::GATE_GO
       end
       if defined?(::Sprite_Character) && ::Sprite_Character.method_defined?(:update)
-        ::Sprite_Character.class_eval do
-          alias_method :fandex_mapopt_update, :update
-          def update(*a, &b)
-            ch = @character
-            if ch && FanDex::MapOpt.far?(ch)
-              self.visible = false
-              return
-            end
-            fandex_mapopt_update(*a, &b)
+        FanDex.wrap_gate(::Sprite_Character, :update, tag: :mapopt) do |o, _a|
+          ch = o.instance_variable_get(:@character)
+          if ch && FanDex::MapOpt.far?(ch)
+            o.visible = false
+            nil
+          else
+            FanDex::GATE_GO
           end
         end
       end
@@ -5126,14 +5111,11 @@ module FanDex
     return if @map_tileset_hooked
     return unless defined?(::Spriteset_Map) && defined?(::Game_Map)
     @map_tileset_hooked = true
-    # Wrapped (not prepended): games alias initialize themselves, and mixing
-    # the two makes Ruby call round in circles.
-    ::Spriteset_Map.class_eval do
-      alias_method :fandex_tileset_initialize, :initialize
-      def initialize(*args, **k, &b)
-        FanDex.check_map_tileset(args[0].is_a?(::Game_Map) ? args[0] : $game_map) rescue nil
-        fandex_tileset_initialize(*args, **k, &b)
-      end
+    # Prepended through wrap_around, which also copes with a game that aliases
+    # initialize itself after this (the loop guard in wrap_around).
+    wrap_around(::Spriteset_Map, :initialize, tag: :tileset) do |nxt, args, b|
+      (FanDex.check_map_tileset(args[0].is_a?(::Game_Map) ? args[0] : $game_map) rescue nil)
+      nxt.call(*args, &b)
     end
   rescue StandardError
     nil
@@ -5292,22 +5274,16 @@ module FanDex
         @saves_hooked = true
         mark = proc { FanDex::Companion.saved_now = Time.now.to_i }
         if defined?(::Game) && ::Game.respond_to?(:save)
-          ::Game.singleton_class.class_eval do
-            alias_method :fandex_saved_save, :save
-            define_method(:save) do |*a, **k, &b|
-              r = fandex_saved_save(*a, **k, &b)
-              mark.call if r
-              r
-            end
+          FanDex.wrap_around(::Game.singleton_class, :save, tag: :saved) do |nxt, a, b|
+            r = nxt.call(*a, &b)
+            mark.call if r
+            r
           end
         elsif Object.private_method_defined?(:pbSave) || Object.method_defined?(:pbSave)
-          Object.class_eval do
-            alias_method :fandex_saved_pbSave, :pbSave
-            define_method(:pbSave) do |*a, **k, &b|
-              r = fandex_saved_pbSave(*a, **k, &b)
-              mark.call if r
-              r
-            end
+          FanDex.wrap_around(Object, :pbSave, tag: :saved) do |nxt, a, b|
+            r = nxt.call(*a, &b)
+            mark.call if r
+            r
           end
         end
       rescue StandardError
@@ -6065,24 +6041,20 @@ module FanDex
         o = ::Object
         return unless (o.private_method_defined?(:find_valid_move) || o.method_defined?(:find_valid_move)) &&
                       (o.private_method_defined?(:invalid_move?) || o.method_defined?(:invalid_move?))
-        o.class_eval do
-          alias_method :fandex_invalid_move?, :invalid_move?
-          define_method(:invalid_move?) do |*a, &b|
-            r = fandex_invalid_move?(*a, &b)
-            FanDex::Companion.rand_note(a) if r
-            if r && (FanDex::Companion.rand_rejects += 1) > 3000
-              raise FanDex::RandomizerStuck
-            end
-            r
+        FanDex.wrap_around(o, :invalid_move?, tag: :rand) do |nxt, a, b|
+          r = nxt.call(*a, &b)
+          FanDex::Companion.rand_note(a) if r
+          if r && (FanDex::Companion.rand_rejects += 1) > 3000
+            raise FanDex::RandomizerStuck
           end
-          alias_method :fandex_find_valid_move, :find_valid_move
-          define_method(:find_valid_move) do |*a, &b|
-            FanDex::Companion.rand_rejects = 0
-            begin
-              fandex_find_valid_move(*a, &b)
-            rescue FanDex::RandomizerStuck
-              FanDex::Companion.rand_fallback
-            end
+          r
+        end
+        FanDex.wrap_around(o, :find_valid_move, tag: :rand) do |nxt, a, b|
+          FanDex::Companion.rand_rejects = 0
+          begin
+            nxt.call(*a, &b)
+          rescue FanDex::RandomizerStuck
+            FanDex::Companion.rand_fallback
           end
         end
         FanDex.log("Randomizer safety net ready")

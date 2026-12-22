@@ -1,3 +1,6 @@
+# 0.1.377
+- Fixed: the same kind of loop that froze battles could happen in other places where the player hooks into a game (menus, messages, maps, shadows, event text). All of those are now layered safely, so game plugins can no longer make a game freeze or fail to load this way.
+
 # 0.1.375
 - Fixed: on the new engine, battles froze in World Frontier and Pokémon Anil (and the same would have happened in Indigo). It was the same kind of mistake as the loading hang: the player's hooks and the games' own plugins were calling each other forever. It is fixed for the battle menus, dialogue log, battle start and event text.
 
