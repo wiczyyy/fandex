@@ -601,19 +601,21 @@ module FanDex
       busy = {}.compare_by_identity
       layer = ::Module.new
       # Some games (Reborn) take only x and y; others also take a bridge flag.
-      three = (m == :terrain_tag) && orig.arity != 2
-      layer.send(:define_method, m) do |x, y = nil, extra = false|
+      # Hand the game exactly the arguments the caller gave (never add a third one:
+      # Reborn's terrain_tag(x, y) stopped with "given 3, expected 2", #224).
+      layer.send(:define_method, m) do |x, y = nil, *rest|
         if busy[self]
-          return (three ? orig.bind_call(self, x, y, extra) : orig.bind_call(self, x, y))
+          return orig.bind_call(self, x, y, *rest)
         end
-        unless x.is_a?(::Integer) && y.is_a?(::Integer) && x >= 0 && y >= 0 && x < 4096 && y < 4096
+        unless rest.length <= 1 && x.is_a?(::Integer) && y.is_a?(::Integer) && x >= 0 && y >= 0 && x < 4096 && y < 4096
           busy[self] = true
           begin
-            return (three ? super(x, y, extra) : super(x, y))
+            return super(x, y, *rest)
           ensure
             busy.delete(self)
           end
         end
+        extra = rest[0]
         # Checked once a frame (not on every call): table writes, map change, bridge.
         c = @fandex_mc
         fr = FanDex.frame
@@ -626,11 +628,11 @@ module FanDex
           c[:fr] = fr
         end
         h = c[:h]
-        key = (((x << 12) | y) << 4) | (mi << 1) | (extra ? 1 : 0)
+        key = (((x << 12) | y) << 4) | (mi << 2) | (rest.empty? ? 0 : (extra ? 1 : 2))
         return h[key] if h.key?(key)
         busy[self] = true
         begin
-          r = (three ? super(x, y, extra) : super(x, y))
+          r = super(x, y, *rest)
         ensure
           busy.delete(self)
         end
@@ -4442,6 +4444,52 @@ begin
   end
 rescue StandardError, ScriptError => e
   FanDex.log("No-internet stand-in failed: #{e.class}")
+end
+
+# New engine: `require_relative` is replaced by the engine's own virtual-file
+# version (it reads the caller's file name to find the folder). On Pokemon Reborn
+# (#217) it lost the caller, looked in the game folder instead and Ruby's own
+# `uri.rb` stopped with "cannot load such file -- <game folder>/uri/version".
+# Same answer as the engine's version when the caller is known; when it is not,
+# look for the file in Ruby's own library folders before giving up. Does nothing
+# unless the engine's version is the one in place.
+begin
+  rr = (::Kernel.instance_method(:require_relative) rescue nil)
+  if defined?(::MkxpVFS) && rr && rr.source_location && rr.source_location[0].to_s == "mkxp-vfs-prelude" &&
+     !::Kernel.private_method_defined?(:fandex_vfs_require_relative)
+    module ::Kernel
+      alias_method :fandex_vfs_require_relative, :require_relative
+      private :fandex_vfs_require_relative
+      def require_relative(name)
+        loc = (caller_locations(1, 1) || []).first
+        base = loc && (loc.absolute_path || loc.path)
+        if base.is_a?(::String) && base.start_with?("/")
+          full = ::File.expand_path(name.to_s, ::File.dirname(base))
+          if ::MkxpVFS.virtual?(base)
+            r = ::MkxpVFS.require_virtual(full)
+            return r unless r.nil?
+            raise ::LoadError, "cannot load such file -- " + full
+          end
+          return require(full)
+        end
+        n = name.to_s
+        $LOAD_PATH.each do |d|
+          d = d.to_s
+          next unless d.include?("/lib/ruby/")
+          f = ::File.join(d, n)
+          f = ::Dir.glob(::File.join(d, "*", n + ".rb")).sort.first if !::File.file?(f + ".rb") && !::File.file?(f)
+          if f && (::File.file?(f + ".rb") || ::File.file?(f))
+            ($fandex_rr_logged = ($fandex_rr_logged || 0) + 1) <= 3 && (FanDex.log("require_relative '#{n}' found in Ruby's library folder (caller unknown)") rescue nil)
+            return require(f)
+          end
+        end
+        fandex_vfs_require_relative(name)
+      end
+      private :require_relative
+    end
+  end
+rescue StandardError, ScriptError => e
+  FanDex.log("require_relative stand-in failed: #{e.class}") rescue nil
 end
 
 # Keyboard: this engine passes keys through but not typed text, and it only
