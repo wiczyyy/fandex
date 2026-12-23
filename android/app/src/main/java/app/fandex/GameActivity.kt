@@ -366,8 +366,19 @@ open class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener 
         if (i < 0) null else lines.drop(i).filter { it.contains("[mkxp-z exception]") }.take(3)
             .joinToString("\n") { it.substringAfter("[mkxp-z exception]").trim() }
             // The native engine words it differently ("Script '...' line N: SyntaxError occurred.")
-            .ifBlank { lines.lastOrNull { it.contains("SyntaxError") }?.substringAfter("] ")?.trim()?.take(200) ?: "(no details)" }
+            // and prints Ruby's own report just before it ("... in `first': wrong number of
+            // arguments (ArgumentError)" plus "from ..." lines): quote that.
+            .ifBlank { nativeError(lines, i) }
     }.getOrNull()
+
+    private fun nativeError(lines: List<String>, at: Int): String {
+        val head = lines.take(at + 1).indexOfLast { Regex("\\((\\w+(::\\w+)*)\\)\\s*$").containsMatchIn(it) && it.contains(": ") }
+        if (head >= 0) {
+            val t = lines.drop(head).take(4).joinToString("\n") { it.substringAfter("] ").trim() }
+            return t.take(500)
+        }
+        return lines.lastOrNull { it.contains("SyntaxError") }?.substringAfter("] ")?.trim()?.take(200) ?: "(no details)"
+    }
 
     // A game that stops drawing for a long time (frozen, or stuck on a black
     // screen) gets a window offering to send a report.
