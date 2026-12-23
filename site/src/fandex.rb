@@ -163,7 +163,12 @@ module FanDex
 
   def self.outside_callers(count = 1, depth = 12)
     me = own_path
-    (caller_locations(1, depth) || []).reject { |l| l.path == me }.first(count)
+    # Slice, not first(count): some games (GS Vitro, "Ruby Utilities") replace
+    # Array#first with a version that takes no number, and this helper runs
+    # inside hooks, where an error stops the game. It must never raise.
+    (caller_locations(1, depth) || []).reject { |l| l.path == me }[0, count] || []
+  rescue StandardError
+    []
   end
 end
 
@@ -2249,7 +2254,7 @@ module FanDex
   def self.note_text_caller
     @tc_n = (@tc_n || 0) + 1
     return unless @tc_n % 200 == 0
-    where = (caller(3, 8) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") || l.include?("SpriteWindow") || l.include?("DrawText") }.first(2).join(" < ")
+    where = (caller(3, 8) || []).reject { |l| l.include?("FanDex") || l.include?("fandex") || l.include?("SpriteWindow") || l.include?("DrawText") }[0, 2].join(" < ")
     (@tc_hits ||= Hash.new(0))[where[0, 200]] += 1
     return unless @tc_n % 20_000 == 0
     @tc_logs = (@tc_logs || 0) + 1
@@ -3304,7 +3309,7 @@ module FanDex
       @tp.disable
       @tp = nil
       took = Time.now.to_f - @t0
-      top = @tot.reject { |k, _| k.include?("FanDex") || k.include?("TracePoint") }.sort_by { |_, v| -v }.first(30)
+      top = @tot.reject { |k, _| k.include?("FanDex") || k.include?("TracePoint") }.sort_by { |_, v| -v }[0, 30]
       FanDex.log(format("Map change trace (%.2f s, slowed by the trace): ", took) +
                  top.map { |k, v| format("%s %.2f", k.sub(/\A#<Class:(.*)>/, '\\1.'), v) }.join(", ")[0, 2500])
       @tot = nil
@@ -3703,7 +3708,7 @@ module FanDex
     @vk_seen[vkey] = true
     down = []
     (::Input.raw_key_states rescue []).each_with_index { |v, i| down << i if v }
-    log(format("Windows key read as pressed: 0x%02X (engine keys down: %s)", vkey.to_i, down.first(12).join(",")))
+    log(format("Windows key read as pressed: 0x%02X (engine keys down: %s)", vkey.to_i, down[0, 12].join(",")))
   rescue StandardError
     nil
   end
@@ -6765,7 +6770,7 @@ module FanDex
           end
           if @tries == 1 || @tries == 301
             cands = (::Kernel.singleton_class.instance_methods(false) + ::Object.private_instance_methods(false))
-                      .map(&:to_s).grep(/mess|msg|text/i).first(20)
+                      .map(&:to_s).grep(/mess|msg|text/i)[0, 20]
             FanDex.log("Dialogue log: no message method yet (seen: #{cands.join(' ')})")
           end
           return
