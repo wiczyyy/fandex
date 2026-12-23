@@ -549,6 +549,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "native-test-${{ github.run_number }}" FanDex.apk engine-symbols.txt.gz \
-            --title "FanDex Thor test build ${{ github.run_number }} (one-tap update)" \
-            --notes "Test build for one handheld, not for everyone: the Update button on a game in My games updates it in one tap. Install FanDex.apk over the normal app." \
+            --title "FanDex Thor test build ${{ github.run_number }} (one-tap update, side-by-side double battles)" \
+            --notes "Test build for one handheld, not for everyone: the Update button on a game in My games updates it in one tap, and double battles show both foes side by side. Install FanDex.apk over the normal app." \
             --prerelease --latest=false

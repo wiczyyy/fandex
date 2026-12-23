@@ -798,18 +798,23 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val foes = b.optJSONArray("foes") ?: JSONArray()
         val first = foes.optJSONObject(0)
         val ft = strings(first?.optJSONArray("types"))
+        // Two foes (a double battle): the cards sit side by side, so the move
+        // buttons below stay on screen without scrolling. One foe keeps the long card.
+        battleFoeMax = maxOf(battleFoeMax, foes.length())
+        val sideBySide = battleFoeMax >= 2
+        val foeRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         for (f in 0 until foes.length()) {
             val foe = foes.optJSONObject(f) ?: continue
             val t = strings(foe.optJSONArray("types"))
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = tint(t.firstOrNull(), t.getOrNull(1)); setPadding(dp(7), dp(7), dp(9), dp(7))
+                background = tint(t.firstOrNull(), t.getOrNull(1)); setPadding(dp(7), dp(7), dp(if (sideBySide) 7 else 9), dp(7))
                 setOnClickListener { battleView = "info"; otherKey = ""; render() }
             }
-            card.addView(iconView(foe.optJSONObject("sprite"), 56), LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(8) })
+            card.addView(iconView(foe.optJSONObject("sprite"), 56), LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(if (sideBySide) 6 else 8) })
             val side = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            head.addView(text(foe.optString("name"), 14f, CompanionColors.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            head.addView(text(foe.optString("name"), 14f, CompanionColors.TEXT, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
             head.addView(text("Lv ${foe.optInt("level")}", 12f, CompanionColors.TEXT2))
             side.addView(head)
             val fr = foe.optInt("hp").toFloat() / maxOf(1, foe.optInt("max"))
@@ -819,17 +824,19 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val mySpd = b.optJSONObject("mine")?.optInt("spd", 0) ?: 0
             val foeSpd = foe.optInt("spd", 0)
             val order = if (f == 0 && dmgPreview() && mySpd > 0 && foeSpd > 0 && mySpd != foeSpd)
-                (if (mySpd > foeSpd) "You'll probably move first" else "They'll probably move first") else null
+                (if (sideBySide) (if (mySpd > foeSpd) "You first" else "They first")
+                 else (if (mySpd > foeSpd) "You'll probably move first" else "They'll probably move first")) else null
             side.addView(text(if (order != null) "$order  ·  info ›" else "Tap for info  ›", 11f,
-                if (order != null && mySpd > foeSpd) CompanionColors.TEAL_LIGHT else CompanionColors.TEXT2).apply { setPadding(0, dp(4), 0, 0) })
+                if (order != null && mySpd > foeSpd) CompanionColors.TEAL_LIGHT else CompanionColors.TEXT2).apply {
+                    setPadding(0, dp(4), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             card.addView(side, LinearLayout.LayoutParams(0, -2, 1f))
-            otherList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            if (sideBySide) foeRow.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply { if (f == 0) marginEnd = dp(3) else marginStart = dp(3) })
+            else otherList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
-        // A foe that fainted leaves its card gone; keep its room empty so the
-        // move buttons stay the size they were during the fight.
-        battleFoeMax = maxOf(battleFoeMax, foes.length())
-        for (gap in foes.length() until battleFoeMax) {
-            otherList.addView(View(context), LinearLayout.LayoutParams(-1, dp(70)).apply { bottomMargin = dp(8) })
+        if (sideBySide) {
+            // A foe that fainted leaves its half empty, so the other card keeps its size.
+            for (gap in foes.length() until 2) foeRow.addView(View(context), LinearLayout.LayoutParams(0, dp(70), 1f))
+            otherList.addView(foeRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
         // Your moves: glass buttons in the move's type colour; tap to use
         val moves = b.optJSONObject("mine")?.optJSONArray("moves") ?: JSONArray()
