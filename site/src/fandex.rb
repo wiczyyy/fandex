@@ -400,10 +400,12 @@ end
 FanDex.wrap_inplace(::Graphics.singleton_class, :update, tag: :frame) do |nxt, args, blk|
   unless @fandex_first_frame
     @fandex_first_frame = true
+    FanDex::Breadcrumb.mark("first Graphics.update") if defined?(FanDex::Breadcrumb)
     FanDex.log_game_version
     FanDex.base_size ||= [width, height]
     FanDex.report_size
   end
+  FanDex::Breadcrumb.scene_check if defined?(FanDex::Breadcrumb)
   fd_t0 = Time.now.to_f
   FanDex.frame_hooks
   if FanDex::MODE == "wide"
@@ -1513,13 +1515,112 @@ module FanDex
   end
 end
 
+# "Last Ruby position" breadcrumb: a tiny file (ruby-position.txt next to ruby-stderr.txt)
+# that always holds the last few steps the game's Ruby took (script being evaluated, first
+# frame, scene changes), so a crash that leaves no Ruby backtrace (GS Vitro, "Fatal signal
+# 16384", #226-#228, #243) still shows how far it got. Every step is written straight to
+# the file (one fixed-size write, no buffering), so it survives the process dying. Nothing
+# in here can raise or change what the game does: any file problem just turns it off.
+module FanDex
+  module Breadcrumb
+    FILES = "%FANDEX_FILES%"
+    KEEP = 5
+    SIZE = 1024
+    @ring = []
+    @io = nil
+    @off = false
+    @dir = nil
+    @scene_stamps = 0
+    @last_scene = nil
+    class << self
+      attr_writer :dir
+      attr_reader :ring
+
+      def dir
+        d = @dir || FILES
+        d.nil? || d.empty? || d.start_with?("%") ? nil : d
+      end
+
+      def reset!   # tests
+        (@io.close rescue nil)
+        @io = nil; @off = false; @ring = []; @scene_stamps = 0; @last_scene = nil
+      end
+
+      # Starts a step, returns its entry (pass it to done).
+      def enter(name)
+        return nil if @off
+        e = [name.to_s[0, 70], "running", Process.clock_gettime(Process::CLOCK_REALTIME)]
+        @ring << e
+        @ring.shift if @ring.size > KEEP
+        flush
+        e
+      rescue StandardError, NotImplementedError
+        @off = true
+        nil
+      end
+
+      def done(e, state = "done")
+        return unless e
+        e[1] = state
+        flush
+      rescue StandardError, NotImplementedError
+        @off = true
+      end
+
+      # A one-off marker such as "first Graphics.update".
+      def mark(text)
+        done(enter(text), "reached")
+      end
+
+      # Called every frame: stamps the first few times the scene object's class changes.
+      def scene_check
+        return if @off || @scene_stamps >= 12
+        sc = $scene
+        return if sc.nil?
+        k = sc.class
+        return if k.equal?(@last_scene)
+        @last_scene = k
+        @scene_stamps += 1
+        mark("scene #{k}")
+      rescue StandardError, NotImplementedError
+        @off = true
+      end
+
+      private
+
+      def flush
+        return if @off
+        unless @io
+          d = dir
+          if d.nil?
+            @off = true
+            return
+          end
+          @io = ::File.open(::File.join(d, "ruby-position.txt"), ::File::RDWR | ::File::CREAT | ::File::TRUNC)
+        end
+        t0 = @ring.first ? @ring.first[2] : 0.0
+        text = @ring.map { |n, st, t| format("%+.2fs %s: %s\n", t - t0, st, n) }.join[0, SIZE - 1]
+        @io.pos = 0
+        @io.syswrite(text.ljust(SIZE - 1) + "\n")
+      rescue StandardError, NotImplementedError
+        @off = true
+        (@io.close rescue nil) if @io
+        @io = nil
+      end
+    end
+  end
+end
+
 FanDex.wrap_inplace(TOPLEVEL_BINDING.receiver.singleton_class, :eval, tag: :scripts) do |nxt, a, _blk|
   src, bnd, file, line = a
+  bc = FanDex::Breadcrumb.enter(file || "(eval)")
   bnd ||= TOPLEVEL_BINDING
   src = FanDex.fix_byte_index(src)
   tries = 0
   begin
-    file ? (line ? nxt.call(src, bnd, file, line) : nxt.call(src, bnd, file)) : nxt.call(src, bnd)
+    r = file ? (line ? nxt.call(src, bnd, file, line) : nxt.call(src, bnd, file)) : nxt.call(src, bnd)
+    FanDex::Breadcrumb.done(bc)
+    r
   rescue ::SyntaxError => e
     tries += 1
     fixed = tries <= 12 ? FanDex.fix_multibyte_line(src, e) : nil
@@ -1531,12 +1632,18 @@ FanDex.wrap_inplace(TOPLEVEL_BINDING.receiver.singleton_class, :eval, tag: :scri
         FanDex.log("Script #{file}: fixed old-style 'when x:' lines")
       else
         fixed = tries <= 12 ? FanDex.fix_ensure_retry(src, e) : nil
-        raise unless fixed
+        unless fixed
+          FanDex::Breadcrumb.done(bc, "syntax error")
+          raise
+        end
         FanDex.log("Script #{file}: fixed 'retry' inside 'ensure'")
       end
     end
     src = fixed
     retry
+  rescue ::Exception => e
+    FanDex::Breadcrumb.done(bc, "raised #{e.class}")
+    raise
   end
 end
 TOPLEVEL_BINDING.receiver.singleton_class.send(:public, :eval)   # as the old def was
