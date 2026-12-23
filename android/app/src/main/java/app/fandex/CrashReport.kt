@@ -128,6 +128,14 @@ object CrashReport {
             "(A system log line \"Fatal signal 16384 (?), code 0 (SI_USER)\" is just how Android reports this: Ruby hands its own crash on with the wrong arguments.)"
     }.getOrDefault("")
 
+    // New engine: fandex.rb keeps the last few Ruby steps (script being evaluated, first frame,
+    // scene changes) in this small file as it goes, so a crash with no Ruby backtrace still shows
+    // how far the game got.
+    fun rubyPosition(ctx: Context): String = runCatching {
+        val f = File(ctx.filesDir, "ruby-position.txt")
+        if (f.isFile) f.readText().trim().take(1200) else ""
+    }.getOrDefault("")
+
     fun copyNow(ctx: Context, title: String) {
         Reporter.copy(ctx, menuReport(ctx, title))
     }
@@ -154,6 +162,7 @@ object CrashReport {
             append("Ruby mode: ${Setup.lastRubyMode}\n")
             append("Loading screen still up: ${loadingShown}\n")
             append("\nEngine:\n${engineLog(ctx).ifBlank { "(no engine messages yet)" }}\n")
+            rubyPosition(ctx).takeIf { it.isNotBlank() }?.let { append("\nLast Ruby position (newest last):\n$it\n") }
             rubyReport(ctx).takeIf { it.isNotBlank() }?.let { append("\nRuby's own report (the game's Ruby wrote this):\n$it\n") }
             append("\nLog:\n${log.ifBlank { "(the app couldn't read its log)" }}\n")
             if (notes.isNotBlank()) append("\nGame scripts (screen and map lines):\n").append(notes.take(30000)).append("\n")
@@ -194,6 +203,7 @@ object CrashReport {
             runCatching { File(ctx.filesDir, "engine.txt").takeIf { it.isFile }?.readText() }.getOrNull()?.let { append("Game engine: $it\n") }
             if (crash != null) append("\n$crash\n")
             engineLog(ctx).takeIf { it.isNotBlank() }?.let { append("\nEngine:\n$it\n") }
+            rubyPosition(ctx).takeIf { it.isNotBlank() }?.let { append("\nLast Ruby position (newest last; 'running' = it died inside this):\n$it\n") }
             rubyReport(ctx).takeIf { it.isNotBlank() }?.let { append("\nRuby's own report (the game's Ruby wrote this):\n$it\n") }
             if (log.isNotBlank()) append("\nLog:\n$log\n")
         }
@@ -201,6 +211,7 @@ object CrashReport {
         runningFile(ctx).delete()
         runCatching { File(ctx.filesDir, "ruby-stderr.txt").delete() }
         runCatching { File(ctx.filesDir, "last-script.rb").delete() }
+        runCatching { File(ctx.filesDir, "ruby-position.txt").delete() }
         val name = game ?: "FanDex"
         if (ctx is android.app.Activity) {
             Reporter.ask(ctx, name, if (stuck != null) "$name froze last time." else "$name closed unexpectedly.", report, trigger = if (stuck != null) "stuck" else "crash")
