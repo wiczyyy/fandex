@@ -5939,11 +5939,26 @@ module FanDex
           y0 = 0
           h = bmp.height
           w = whole ? bmp.width : [bmp.width, h].min
-          if rect && rect.width.to_i > 0 && rect.height.to_i > 0
-            x0 = rect.x.to_i
-            y0 = rect.y.to_i
-            w = [rect.width.to_i, bmp.width - x0].min
-            h = [rect.height.to_i, bmp.height - y0].min
+          # The cut-out rectangle may be a Rect or a plain [x, y, w, h] copy.
+          # A sprite's own src_rect keeps changing (sprite sheets, 2.5D
+          # sprites), so battle_sprite hands over a copy made at the time.
+          # A rectangle that is empty or sits outside the picture is ignored
+          # and the whole picture is copied instead: a zero-size copy made
+          # the companion show an empty square.
+          rx, ry, rw, rh = rect.is_a?(Array) ? rect.map(&:to_i) : (rect ? [t { rect.x }.to_i, t { rect.y }.to_i, t { rect.width }.to_i, t { rect.height }.to_i] : [0, 0, 0, 0])
+          if rw > 0 && rh > 0 && rx >= 0 && ry >= 0 && rx < bmp.width && ry < bmp.height
+            x0 = rx
+            y0 = ry
+            w = [rw, bmp.width - x0].min
+            h = [rh, bmp.height - y0].min
+          end
+          if w <= 0 || h <= 0
+            # Nothing to copy (an empty picture): note it as blank and move on.
+            (@blank_out ||= {})[out] = true
+            t { bmp.dispose } unless given
+            t { owner.dispose } if owner
+            @icon_queue.shift
+            return
           end
           # Big pictures (some games draw battlers at 3x) are copied at about
           # 96 pixels across, which is plenty for the companion.
@@ -6137,7 +6152,7 @@ module FanDex
               info["info"] = t { pokemon(pk) }
               info["ability"] = name_of("Ability", t { x.ability } || t { pk.ability })
             end
-            info["sprite"] = battle_sprite(b, i, t { x.species } || t { pk.species })
+            info["sprite"] = battle_sprite(b, i, t { x.species } || t { pk.species }, pk)
             foes << info
           elsif mine.nil? && (ch.nil? || ch == i)
             info["moves"] = (t { x.moves } || []).compact.map do |m|
@@ -6161,13 +6176,14 @@ module FanDex
 
       # The foe's picture, copied from the battle screen itself (so fusions and
       # custom sprites come out right), a few rows a frame.
-      def battle_sprite(b, i, species)
+      def battle_sprite(b, i, species, pk = nil)
         sc = t { b.scene }
         sprites = sc && t { sc.instance_variable_get(:@sprites) }
         # "pokemon_1" in newer Essentials, "pokemon1" in older ones (Pokemon Infinity)
         spr = sprites && (sprites["pokemon_#{i}"] || sprites["pokemon#{i}"])
         bmp = spr && t { spr.bitmap }
-        return nil unless bmp && !t { bmp.disposed? }
+        # No picture on the battle screen (yet): the species' own picture.
+        return battle_fallback(pk, species) unless bmp && !t { bmp.disposed? }
         sweep_sprites
         # Keyed by the picture itself: when the game swaps a "?" for the
         # downloaded sprite mid-battle, the new picture is copied too.
@@ -6202,20 +6218,59 @@ module FanDex
           @bs_keys[i] = [key, @frame, species, size, oid]
         end
         out = "icons/#{key[0, 90]}.raw"
-        unless t { File.file?("#{DIR}/#{out}") }
+        @bs_tries ||= {}
+        have = t { File.file?("#{DIR}/#{out}") }
+        if have && @blank_out && @blank_out[out]
+          # The copy came out empty (the battle screen had not drawn the
+          # picture yet, or this frame of an animated sprite was empty): throw
+          # it away and copy again a little later, a few times.
+          tr = @bs_tries[out]
+          if tr && tr[0] < 4 && @frame.to_i - tr[1].to_i >= 20
+            (::File.delete("#{DIR}/#{out}") rescue nil)
+            @blank_out.delete(out)
+            have = false
+          end
+        end
+        if have
+          return { "raw" => out, "whole" => true } unless @blank_out && @blank_out[out]
+          # Still empty after the retries: use the species' own picture.
+          return battle_fallback(pk, species) || { "raw" => out, "whole" => true }
+        end
+        tr = (@bs_tries[out] ||= [0, @frame.to_i])
+        if tr[0] >= 4 && !@icon_queue.to_a.any? { |q| q[1] == out }
+          # Copying keeps failing (the picture is swapped or disposed while it
+          # is read): use the species' own picture.
+          fb = battle_fallback(pk, species)
+          return fb if fb
+        end
+        unless @icon_queue.to_a.any? { |q| q[1] == out }
           @battle_files ||= []
           @battle_files << out unless @battle_files.include?(out)
           while @battle_files.size > 8
             old = @battle_files.shift
             (::File.delete("#{DIR}/#{old}") rescue nil)
+            @bs_tries.delete(old)
           end
           @icon_queue ||= []
-          rect = t { spr.src_rect }
-          @icon_queue << [bmp, out, true, rect] unless @icon_queue.any? { |q| q[1] == out }
+          # A copy of the sprite's cut-out rectangle taken now (it is the same
+          # object the sprite keeps changing). Every other try copies the
+          # whole picture instead, in case the rectangle is what is wrong.
+          r = t { spr.src_rect }
+          rect = (r && tr[0].even?) ? [t { r.x }.to_i, t { r.y }.to_i, t { r.width }.to_i, t { r.height }.to_i] : nil
+          tr[0] += 1
+          tr[1] = @frame.to_i
+          @icon_queue << [bmp, out, true, rect]
         end
         { "raw" => out, "whole" => true }
       rescue StandardError
         nil
+      end
+
+      # The species' own front picture (or small icon) for a foe whose copied
+      # battle picture is empty.
+      def battle_fallback(pk, species)
+        pic = (t { party_sprite(pk) } if pk)
+        pic || t { species_icon(species) }
       end
 
       # Touch battle: the companion leaves a note ("use move 2", "bag", "run")
