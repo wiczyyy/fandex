@@ -851,7 +851,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 val mv = moves.optJSONObject(i + k)
                 val lp = LinearLayout.LayoutParams(0, -1, 1f).apply { if (k == 0) marginEnd = dp(3) else marginStart = dp(3) }
                 if (mv == null) { row.addView(emptySlot(), lp); continue }
-                row.addView(moveButton(mv, i + k, ft, first), lp)
+                row.addView(moveButton(mv, i + k, ft, first, (0 until foes.length()).mapNotNull { foes.optJSONObject(it) }), lp)
             }
             otherList.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(6); height = 0 }.also { row.minimumHeight = dp(64) })
             i += 2
@@ -876,7 +876,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         }
     }
 
-    private fun moveButton(mv: JSONObject, index: Int, foeTypes: List<String>, foe: JSONObject? = null): View {
+    private fun moveButton(mv: JSONObject, index: Int, foeTypes: List<String>, foe: JSONObject? = null, allFoes: List<JSONObject> = emptyList()): View {
+        // Two foes (a double battle): the matchup and damage are shown for each one.
+        val twin = allFoes.size >= 2
         val type = mv.optString("type")
         val c = CompanionColors.type(type)
         val box = FrameLayout(context).apply {
@@ -895,7 +897,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val line1 = listOfNotNull(type.takeIf { it.isNotEmpty() && it != "null" }, cat.takeIf { it.isNotEmpty() }, if (power > 1) "$power" else null).joinToString(" · ")
         val showDmg = dmgPreview() && mv.optJSONArray("dmg")?.length() == 2 && (foe?.optInt("max") ?: 0) > 0
         col.addView(text(line1, 11f, Color.argb(200, 0xF1, 0xEF, 0xF5)).apply {
-            setPadding(0, dp(2), if (showDmg) dp(58) else 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(2), if (twin) dp(78) else if (showDmg) dp(58) else 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             // Priority moves (Quick Attack and friends) always go first.
             if (dmgPreview() && mv.optInt("prio", 0) > 0) {
                 val sp = android.text.SpannableString("Goes first · $line1")
@@ -913,7 +915,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         // the best roll could knock it out from where it is now.
         val dmg = mv.optJSONArray("dmg")
         val foeMax = foe?.optInt("max") ?: 0
-        if (showDmg && dmg != null) {
+        if (!twin && showDmg && dmg != null) {
             val lo = dmg.optInt(0); val hi = dmg.optInt(1)
             val hp = foe!!.optInt("hp")
             fun pct(v: Int) = minOf(100, (v * 100 + foeMax - 1) / foeMax)
@@ -932,7 +934,42 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             est.addView(text(range, 15f, Color.WHITE, bold = true).apply { gravity = Gravity.END })
             box.addView(est, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
         }
-        if (mv.optString("cat") != "status") hit(type, foeTypes)?.let { m ->
+        if (twin) {
+            // Damage against each foe, with the foe's own little picture beside it.
+            val dmgs = mv.optJSONArray("dmgs")
+            if (dmgPreview() && dmgs != null) {
+                val colm = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+                var any = false
+                allFoes.forEachIndexed { k, fo ->
+                    val r = dmgs.optJSONArray(k) ?: return@forEachIndexed
+                    val fmax = fo.optInt("max"); val fhp = fo.optInt("hp")
+                    if (r.length() != 2 || fmax <= 0) return@forEachIndexed
+                    fun pct(v: Int) = minOf(100, (v * 100 + fmax - 1) / fmax)
+                    val lo = r.optInt(0); val hi = r.optInt(1)
+                    val label = when {
+                        fhp > 0 && lo >= fhp -> "KO"
+                        fhp > 0 && hi >= fhp -> "Could KO"
+                        pct(lo) == pct(hi) -> "${pct(hi)}%"
+                        else -> "${pct(lo)}–${pct(hi)}%"
+                    }
+                    val rowv = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END }
+                    rowv.addView(iconView(fo.optJSONObject("sprite"), 18), LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(4) })
+                    rowv.addView(text(label, 13f, if (label.startsWith("KO") || label.startsWith("Could")) CompanionColors.TEAL else Color.WHITE, bold = true))
+                    colm.addView(rowv); any = true
+                }
+                if (any) box.addView(colm, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
+            }
+            if (mv.optString("cat") != "status") {
+                val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                allFoes.forEach { fo ->
+                    val m = hit(type, strings(fo.optJSONArray("types"))) ?: return@forEach
+                    val (label, color) = multLabel(m)
+                    chips.addView(iconView(fo.optJSONObject("sprite"), 16), LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4); marginEnd = dp(2) })
+                    chips.addView(chip(label, color, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE))
+                }
+                if (chips.childCount > 0) box.addView(chips, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+            }
+        } else if (mv.optString("cat") != "status") hit(type, foeTypes)?.let { m ->
             val (label, color) = multLabel(m)
             box.addView(chip(label, color, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE),
                 FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))

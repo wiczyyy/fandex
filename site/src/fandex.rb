@@ -6120,7 +6120,9 @@ module FanDex
         mine = nil
         # The first foe still standing: the move buttons estimate damage on it.
         target = nil
-        list.each_with_index { |x, i| target ||= x if i.odd? && x && !t { x.fainted? } && t { x.hp }.to_i > 0 }
+        targets = []   # every foe still standing, in the same order as "foes" below
+        list.each_with_index { |x, i| targets << x if i.odd? && x && !t { x.fainted? } && t { x.hp }.to_i > 0 }
+        target = targets.first
         list.each_with_index do |x, i|
           next if x.nil? || t { x.fainted? } || t { x.hp }.to_i <= 0
           types = battler_types(x).map { |y| name_of("Type", y) }.compact.uniq
@@ -6145,6 +6147,8 @@ module FanDex
               { "name" => name_of("Move", id), "type" => name_of("Type", t { m.type }),
                 "power" => power, "cat" => cat.to_s.downcase, "pp" => t { m.pp }, "max" => t { m.total_pp } || t { m.totalpp },
                 "dmg" => (t { damage_range(x, target, t { m.type }, power, cat.to_s.downcase) } if target),
+                # The same estimate against each foe (a double battle has two).
+                "dmgs" => targets.map { |tg| t { damage_range(x, tg, t { m.type }, power, cat.to_s.downcase) } },
                 "prio" => (t { m.priority } || 0) }
             end.compact
             mine = info
