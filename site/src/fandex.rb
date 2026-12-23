@@ -722,6 +722,71 @@ module FanDex
     @bench_ms = nil
   end
 
+  # What was on screen when one frame took seconds inside the engine's drawing.
+  # Read-only and capped (3 per session); every part is guarded so it can never
+  # stop the game. Looks at the biggest pictures alive, how many sprites and
+  # viewports exist, and any class whose name looks like a versus/intro/transition
+  # (with where its update method lives), then names the likely suspect.
+  def self.slow_screen_probe(took)
+    @probe_n = (@probe_n || 0) + 1
+    return if @probe_n > 3
+    parts = []
+    begin
+      gw = (Graphics.width rescue nil)
+      gh = (Graphics.height rescue nil)
+      parts << "screen #{gw}x#{gh}"
+    rescue StandardError
+      nil
+    end
+    if defined?(::ObjectSpace) && ::ObjectSpace.respond_to?(:each_object)
+      begin
+        big = []
+        count = 0
+        ::ObjectSpace.each_object(::Bitmap) do |b|
+          next if (b.disposed? rescue true)
+          count += 1
+          big << [b.width * b.height, b.width, b.height]
+        end
+        big = big.sort_by { |a| -a[0] }[0, 5]
+        parts << "pictures alive #{count}, biggest " + big.map { |a| "#{a[1]}x#{a[2]}" }.join(", ")
+        over = big.count { |a| a[1] > 4096 || a[2] > 4096 }
+        parts << "#{over} bigger than 4096 px" if over > 0
+      rescue StandardError, NoMemoryError
+        nil
+      end
+      begin
+        sp = 0
+        vis = 0
+        ::ObjectSpace.each_object(::Sprite) do |s|
+          next if (s.disposed? rescue true)
+          sp += 1
+          vis += 1 if (s.visible rescue false)
+        end
+        vp = 0
+        ::ObjectSpace.each_object(::Viewport) { |v| vp += 1 unless (v.disposed? rescue true) } if defined?(::Viewport)
+        parts << "sprites #{sp} (visible #{vis}), viewports #{vp}"
+      rescue StandardError
+        nil
+      end
+      begin
+        names = []
+        ::ObjectSpace.each_object(::Class) do |c|
+          n = (c.name rescue nil).to_s
+          next unless n =~ /versus|intro|transition|vs[A-Z_]/i
+          next if n.start_with?("FanDex")
+          loc = (c.instance_method(:update).source_location rescue nil)
+          names << "#{n}#{loc ? " update at #{File.basename(loc[0].to_s)}:#{loc[1]}" : ''}"
+        end
+        parts << "classes: " + names.first(8).join("; ") unless names.empty?
+      rescue StandardError
+        nil
+      end
+    end
+    log(format("Slow screen probe: frame took %.1f s in the engine's drawing. %s", took, parts.join(" | "))[0, 900])
+  rescue StandardError, NoMemoryError
+    nil
+  end
+
   def self.time_frame(t0, t1, now = nil)
     # Real time: the engine's own clock only counts frames, so it can't see
     # a frame that took long. (The caller passes the time it already took.)
@@ -771,6 +836,10 @@ module FanDex
           log("  game went on in: #{where.join(' < ')[0, 500]}") unless where.empty?
           log("  last sound from: #{@sound_where}") if @sound_where
         end
+        # A frame that was slow inside the engine's own drawing (nothing in the game's
+        # scripts): write down what was on screen, once or twice a session, so the
+        # next report says which pictures made it slow (#242).
+        slow_screen_probe(engine_t) if engine_t > 3.0 && scripts_t < 0.5
       end
     else
       FanDex::Prof.clear
