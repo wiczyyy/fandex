@@ -52,7 +52,13 @@ object CrashReport {
         val before = lines.subList(maxOf(0, start - 400), start).filter { l ->
             !l.contains("InsetsController") && (keep.any { l.contains(it) } || (pid != null && l.contains("($pid)") && Regex("\\s[EFW]/").containsMatchIn(l)))
         }.takeLast(80)
-        val after = lines.subList(start, lines.size).filter { it.contains("F/DEBUG") || it.contains("AndroidRuntime") || it.contains("Fatal signal") }.take(70)
+        // Everything the system wrote about the death: the crash dump ("DEBUG"), the dump helper, the tombstone
+        // service and the process manager's note. A "Fatal signal 16384 (?)" with none of these after it means the
+        // dump never ran (see rubyCrashSummary).
+        val after = lines.subList(start, lines.size).filter { l ->
+            l.contains("F/DEBUG") || l.contains("AndroidRuntime") || l.contains("Fatal signal") || l.contains("crash_dump") ||
+                l.contains("tombstoned") || l.contains("Tombstone") || l.contains("F/libc") || (l.contains("ActivityManager") && l.contains(":game"))
+        }.take(90)
         return (before + listOf("----- crash -----") + after).joinToString("\n")
     }
 
@@ -60,7 +66,16 @@ object CrashReport {
         if (Build.VERSION.SDK_INT < 30) return ""
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val e = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull() ?: return ""
-        return "reason ${e.reason}, status ${e.status}, ${e.description ?: ""}"
+        val name = when (e.reason) {
+            android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "the process ended itself with exit()"
+            android.app.ApplicationExitInfo.REASON_SIGNALED -> "killed by signal ${e.status}"
+            android.app.ApplicationExitInfo.REASON_CRASH -> "Java crash"
+            android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+            android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+            android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by the user"
+            else -> ""
+        }
+        return "reason ${e.reason}${if (name.isNotEmpty()) " ($name)" else ""}, status ${e.status}, ${e.description ?: ""}"
     }
 
     // From the in-game menu: what the engine is doing right now, no crash needed.
@@ -78,7 +93,39 @@ object CrashReport {
     fun rubyReport(ctx: Context): String = runCatching {
         val f = File(ctx.filesDir, "ruby-stderr.txt")
         val text = if (f.isFile) f.readText().removePrefix("FanDex: engine standard error starts here\n").trim() else ""
-        if (text.isBlank()) "" else text.take(6000)
+        if (text.isBlank()) "" else (text.take(6000) + scriptExcerpt(ctx, text))
+    }.getOrDefault("")
+
+    // "425:Walker QR:49: [BUG] Segmentation fault at 0x..." -> script "425:Walker QR", line 49.
+    private val bugLine = Regex("^(\\d+:[^\\r\\n]*?):(\\d+): \\[BUG\\] ([^\\r\\n]*)", RegexOption.MULTILINE)
+
+    // The lines of the crashing game script around the line Ruby named. fandex.rb keeps the source of the
+    // script that is running in last-script.rb, so the report shows the code, not just a number.
+    private fun scriptExcerpt(ctx: Context, report: String): String = runCatching {
+        val m = bugLine.find(report) ?: return ""
+        val name = m.groupValues[1]
+        val line = m.groupValues[2].toInt()
+        val f = File(ctx.filesDir, "last-script.rb")
+        if (!f.isFile) return "\n(the game script's source was not saved)\n"
+        val all = f.readLines()
+        val head = all.firstOrNull()?.removePrefix("# ") ?: ""
+        if (head != name) return "\n(the saved script is \"$head\", not \"$name\"; no source shown)\n"
+        val src = all.drop(1)
+        val from = maxOf(1, line - 8)
+        val to = minOf(src.size, line + 4)
+        buildString {
+            append("\nGame script $name, lines $from-$to (crash on line $line, marked >>):\n")
+            for (n in from..to) append(if (n == line) ">> " else "   ").append(n).append(": ").append(src[n - 1].take(220)).append('\n')
+        }
+    }.getOrDefault("")
+
+    // One line for the top of a report: what Ruby says crashed it, where.
+    fun rubyCrashSummary(ctx: Context): String = runCatching {
+        val f = File(ctx.filesDir, "ruby-stderr.txt")
+        if (!f.isFile) return ""
+        val m = bugLine.find(f.readText()) ?: return ""
+        "The game's Ruby crashed: ${m.groupValues[3]} in script ${m.groupValues[1]}, line ${m.groupValues[2]}. " +
+            "(A system log line \"Fatal signal 16384 (?), code 0 (SI_USER)\" is just how Android reports this: Ruby hands its own crash on with the wrong arguments.)"
     }.getOrDefault("")
 
     fun copyNow(ctx: Context, title: String) {
@@ -143,6 +190,7 @@ object CrashReport {
             append(" · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n")
             if (game != null) append("Game: $game\n")
             if (exit.isNotBlank()) append("Exit: $exit\n")
+            rubyCrashSummary(ctx).takeIf { it.isNotBlank() }?.let { append("Cause: $it\n") }
             runCatching { File(ctx.filesDir, "engine.txt").takeIf { it.isFile }?.readText() }.getOrNull()?.let { append("Game engine: $it\n") }
             if (crash != null) append("\n$crash\n")
             engineLog(ctx).takeIf { it.isNotBlank() }?.let { append("\nEngine:\n$it\n") }
@@ -152,6 +200,7 @@ object CrashReport {
         crashFile(ctx).delete()
         runningFile(ctx).delete()
         runCatching { File(ctx.filesDir, "ruby-stderr.txt").delete() }
+        runCatching { File(ctx.filesDir, "last-script.rb").delete() }
         val name = game ?: "FanDex"
         if (ctx is android.app.Activity) {
             Reporter.ask(ctx, name, if (stuck != null) "$name froze last time." else "$name closed unexpectedly.", report, trigger = if (stuck != null) "stuck" else "crash")

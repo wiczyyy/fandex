@@ -1513,9 +1513,28 @@ module FanDex
   end
 end
 
+# Keeps the source of the game script that is running right now in last-script.rb
+# (next to ruby-stderr.txt). If the engine's Ruby crashes (see capture_ruby_report
+# below) its report names a script and a line, for example "425:Walker QR:49", but
+# the player's phone cannot show that line. The app reads this file after the
+# crash and adds the lines around it to the report. Only top-level scripts
+# ("<number>:<name>") are kept, one file, overwritten each time.
+module FanDex
+  def self.note_script(file, src)
+    return unless file.is_a?(::String) && src.is_a?(::String) && file =~ /\A\d+:/
+    return unless const_defined?(:RUBY_REPORT, false)
+    dir = const_get(:RUBY_REPORT, false)
+    return if !dir.is_a?(::String) || dir.empty? || dir.start_with?("%") || src.bytesize > 600_000
+    ::File.binwrite(::File.join(dir, "last-script.rb"), "# #{file.gsub(/[\r\n]/, ' ')}\n#{src}")
+  rescue ::StandardError, ::NotImplementedError
+    nil
+  end
+end
+
 FanDex.wrap_inplace(TOPLEVEL_BINDING.receiver.singleton_class, :eval, tag: :scripts) do |nxt, a, _blk|
   src, bnd, file, line = a
   bnd ||= TOPLEVEL_BINDING
+  FanDex.note_script(file, src)
   src = FanDex.fix_byte_index(src)
   tries = 0
   begin
