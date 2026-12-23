@@ -887,17 +887,17 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 cornerRadius = dp(13).toFloat(); setStroke(dp(1), Color.argb(130, Color.red(c), Color.green(c), Color.blue(c)))
             }, type, c, dp(13).toFloat())
             foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(70, 255, 255, 255)), null, rounded(Color.WHITE, 13))
-            setPadding(dp(10), dp(9), dp(10), dp(9))
+            setPadding(dp(10), dp(if (twin) 7 else 9), dp(10), dp(if (twin) 7 else 9))
             setOnClickListener { sendBattle("move", index) }
         }
         val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(text(mv.optString("name"), 14f, Color.WHITE, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, 0, dp(34), 0) })
+        col.addView(text(mv.optString("name"), 14f, Color.WHITE, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, 0, if (twin) 0 else dp(34), 0) })
         val cat = when (mv.optString("cat")) { "physical" -> "Physical"; "special" -> "Special"; "status" -> "Status"; else -> "" }
         val power = mv.optInt("power", 0)
         val line1 = listOfNotNull(type.takeIf { it.isNotEmpty() && it != "null" }, cat.takeIf { it.isNotEmpty() }, if (power > 1) "$power" else null).joinToString(" · ")
         val showDmg = dmgPreview() && mv.optJSONArray("dmg")?.length() == 2 && (foe?.optInt("max") ?: 0) > 0
-        col.addView(text(line1, 11f, Color.argb(200, 0xF1, 0xEF, 0xF5)).apply {
-            setPadding(0, dp(2), if (twin) dp(78) else if (showDmg) dp(58) else 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        val l1 = text(line1, 11f, Color.argb(200, 0xF1, 0xEF, 0xF5)).apply {
+            setPadding(0, dp(2), if (twin) 0 else if (showDmg) dp(58) else 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             // Priority moves (Quick Attack and friends) always go first.
             if (dmgPreview() && mv.optInt("prio", 0) > 0) {
                 val sp = android.text.SpannableString("Goes first · $line1")
@@ -905,10 +905,21 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 sp.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, 10, 0)
                 text = sp
             }
-        })
-        if (!mv.isNull("pp")) {
+        }
+        // In a double battle the type line and the PP share one row, so there
+        // is room underneath for the per-foe panel without making the button taller.
+        val ppView = if (!mv.isNull("pp")) {
             val pp = mv.optInt("pp"); val mx = maxOf(1, mv.optInt("max"))
-            col.addView(text("$pp/$mx PP", 11f, if (pp == 0) Color.rgb(0xFF, 0x6B, 0x7F) else if (pp * 4 <= mx) Color.rgb(0xE8, 0xB3, 0x3A) else Color.argb(200, 0xF1, 0xEF, 0xF5), bold = pp * 4 <= mx))
+            text("$pp/$mx PP", 11f, if (pp == 0) Color.rgb(0xFF, 0x6B, 0x7F) else if (pp * 4 <= mx) Color.rgb(0xE8, 0xB3, 0x3A) else Color.argb(200, 0xF1, 0xEF, 0xF5), bold = pp * 4 <= mx)
+        } else null
+        if (twin) {
+            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            r.addView(l1, LinearLayout.LayoutParams(0, -2, 1f))
+            if (ppView != null) r.addView(ppView.apply { setPadding(dp(6), dp(2), 0, 0); maxLines = 1 }, LinearLayout.LayoutParams(-2, -2))
+            col.addView(r)
+        } else {
+            col.addView(l1)
+            if (ppView != null) col.addView(ppView)
         }
         box.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
         // Damage estimate on the first foe: share of its full HP, and whether
@@ -935,15 +946,31 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             box.addView(est, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
         }
         if (twin) {
-            // Damage against each foe, with the foe's own little picture beside it.
+            // One dark panel along the bottom of the button: for each foe, its own
+            // little picture, how well the move hits it, and the damage. The dark
+            // backing keeps it readable over the move's patterned colour.
             val dmgs = mv.optJSONArray("dmgs")
-            if (dmgPreview() && dmgs != null) {
-                val colm = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+            val panel = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = rounded(Color.argb(185, 10, 8, 16), 9)
+                setPadding(dp(5), dp(3), dp(5), dp(3))
+            }
+            var cells = 0
+            allFoes.forEachIndexed { k, fo ->
+                val cell = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
                 var any = false
-                allFoes.forEachIndexed { k, fo ->
-                    val r = dmgs.optJSONArray(k) ?: return@forEachIndexed
-                    val fmax = fo.optInt("max"); val fhp = fo.optInt("hp")
-                    if (r.length() != 2 || fmax <= 0) return@forEachIndexed
+                cell.addView(iconView(fo.optJSONObject("sprite"), 22), LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(3) })
+                if (mv.optString("cat") != "status") hit(type, strings(fo.optJSONArray("types")))?.let { m ->
+                    val (label0, color) = multLabel(m)
+                    val label = if (label0 == "No effect") "×0" else label0
+                    cell.addView(text(label, 11f, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE, bold = true).apply {
+                        setPadding(dp(5), dp(1), dp(5), dp(1)); background = rounded(color, 7)
+                    }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(4) })
+                    any = true
+                }
+                val r = dmgs?.optJSONArray(k)
+                val fmax = fo.optInt("max"); val fhp = fo.optInt("hp")
+                if (dmgPreview() && r != null && r.length() == 2 && fmax > 0) {
                     fun pct(v: Int) = minOf(100, (v * 100 + fmax - 1) / fmax)
                     val lo = r.optInt(0); val hi = r.optInt(1)
                     val label = when {
@@ -952,23 +979,16 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                         pct(lo) == pct(hi) -> "${pct(hi)}%"
                         else -> "${pct(lo)}–${pct(hi)}%"
                     }
-                    val rowv = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END }
-                    rowv.addView(iconView(fo.optJSONObject("sprite"), 18), LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(4) })
-                    rowv.addView(text(label, 13f, if (label.startsWith("KO") || label.startsWith("Could")) CompanionColors.TEAL else Color.WHITE, bold = true))
-                    colm.addView(rowv); any = true
+                    val ko = label.startsWith("KO") || label.startsWith("Could")
+                    cell.addView(text(label, if (label == "Could KO") 11f else 13f, if (ko) CompanionColors.TEAL_LIGHT else Color.WHITE, bold = true).apply { maxLines = 1 })
+                    any = true
                 }
-                if (any) box.addView(colm, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
+                if (!any) return@forEachIndexed
+                if (cells > 0) panel.addView(View(context).apply { setBackgroundColor(Color.argb(60, 255, 255, 255)) }, LinearLayout.LayoutParams(dp(1), dp(18)).apply { marginStart = dp(2); marginEnd = dp(2) })
+                panel.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+                cells++
             }
-            if (mv.optString("cat") != "status") {
-                val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                allFoes.forEach { fo ->
-                    val m = hit(type, strings(fo.optJSONArray("types"))) ?: return@forEach
-                    val (label, color) = multLabel(m)
-                    chips.addView(iconView(fo.optJSONObject("sprite"), 16), LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4); marginEnd = dp(2) })
-                    chips.addView(chip(label, color, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE))
-                }
-                if (chips.childCount > 0) box.addView(chips, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
-            }
+            if (cells > 0) col.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         } else if (mv.optString("cat") != "status") hit(type, foeTypes)?.let { m ->
             val (label, color) = multLabel(m)
             box.addView(chip(label, color, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE),
