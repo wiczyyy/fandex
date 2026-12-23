@@ -365,8 +365,9 @@ class MainActivity : AppCompatActivity() {
             else KeepAlive.progress(this@MainActivity, "Adding $what", "Unpacking…", -1)
             val file = result.getOrElse { e ->
                 if (e is InterruptedException) return@launch
+                val (plain, detail) = Downloader.explain(e)
                 AlertDialog.Builder(this@MainActivity).setTitle("Couldn't download it here")
-                    .setMessage("FanDex couldn't fetch this file itself (${e.message}). Open the download in your browser instead? FanDex picks it up from your Downloads.")
+                    .setMessage("FanDex couldn't download this file itself.\n\n$plain\n\nOpen the download in your browser instead? FanDex picks it up from your Downloads.\n\n(For a bug report: $detail)")
                     .setPositiveButton("Open in browser") { _, _ -> startDownload(g, url, updating) }
                     .setNegativeButton("Cancel", null).show()
                 return@launch

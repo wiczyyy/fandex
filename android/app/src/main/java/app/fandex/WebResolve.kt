@@ -51,7 +51,7 @@ object WebResolve {
             val look = object : Runnable {
                 override fun run() {
                     if (finished) return
-                    if (System.currentTimeMillis() - start > timeoutMs) { finish(null); return }
+                    if (System.currentTimeMillis() - start > timeoutMs) { android.util.Log.w("FanDex", "download failed: class=BROWSER_TIMEOUT status=0 host=${runCatching { java.net.URL(page).host }.getOrDefault("?")}"); finish(null); return }
                     runCatching {
                         web.evaluateJavascript(FIND) { v ->
                             val link = v?.trim('"')?.replace("\\u0026", "&")?.replace("\\/", "/").orEmpty()
