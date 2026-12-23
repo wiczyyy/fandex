@@ -447,6 +447,7 @@ module FanDex
     hook_prof_late unless @prof_late_done
     hook_play_time unless @pt_hooked
     hook_file_char unless @fc_hooked
+    hook_exp_diag unless @exp_hooked
     hook_pic_trace unless @pic_hooked
     hook_win_getstate unless @gs_hooked
     hook_menu_close unless @mc_hooked
@@ -1411,7 +1412,7 @@ module FanDex
   # On the lines Ruby names, "retry" becomes "nil", so the rest runs as before.
   def self.fix_ensure_retry(src, err)
     return nil unless src.is_a?(::String)
-    nums = err.message.to_s.scan(/:(\d+): Invalid retry after ensure/).flatten.map(&:to_i).uniq
+    nums = err.message.to_s.scan(/:(\d+): Invalid retry (?:after ensure|without rescue|after else)/).flatten.map(&:to_i).uniq
     return nil if nums.empty?
     lines = src.lines
     changed = false
@@ -1427,10 +1428,26 @@ module FanDex
   end
 end
 
+module FanDex
+  # Ruby 1.8 gave back a number for string[0] (the byte); Ruby 1.9 and newer give
+  # back a one-letter string. The old Essentials sound-file reader (AudioUtilities,
+  # getOggPage) counts its loop with file.read(1)[0], so on modern Ruby it stops with
+  # "undefined method `times' for an instance of String" (Pokemon Z, title music).
+  # Only that reader is touched, and only where it has not already been written the
+  # modern way (".ord" after it). Same bytes, read with unpack instead.
+  def self.fix_byte_index(src)
+    return src unless src.is_a?(::String) && src.include?("getOggPage")
+    src.gsub(/\.read\(\s*1\s*\)\[0\](?!\s*\.ord)/, '.read(1).unpack("C")[0]')
+  rescue StandardError
+    src
+  end
+end
+
 class << TOPLEVEL_BINDING.receiver
   alias_method :fandex_eval, :eval
   def eval(src, bnd = nil, file = nil, line = nil)
     bnd ||= TOPLEVEL_BINDING
+    src = FanDex.fix_byte_index(src)
     tries = 0
     begin
       file ? (line ? fandex_eval(src, bnd, file, line) : fandex_eval(src, bnd, file)) : fandex_eval(src, bnd)
@@ -3449,6 +3466,40 @@ module FanDex
   rescue StandardError => e
     @pt_hooked = true
     log("Song length guard skipped: #{e.class}")
+  end
+
+  # Pokemon Z (18 Dec test build): giving the player a first Pokemon stopped on
+  # "comparison of String with 6 failed" inside PBExperience.pbGetStartExperience,
+  # so one of its two values came in as text where the old engine had a number
+  # (Ruby 1.8 string[0] / byte reads give a number, modern Ruby a one-letter text).
+  # This writes down once what it was given. If a value is exactly one byte of text,
+  # it is turned into the number it stood for and the call is tried once more; any
+  # other failure goes on exactly as before.
+  EXP_SAID = {}
+
+  def self.hook_exp_diag
+    return unless defined?(::PBExperience) && ::PBExperience.respond_to?(:pbGetStartExperience)
+    @exp_hooked = true
+    wrap_around(::PBExperience.singleton_class, :pbGetStartExperience, tag: :expdiag) do |nxt, a, b|
+      begin
+        nxt.call(*a, &b)
+      rescue ::ArgumentError => e
+        raise unless e.message.to_s.start_with?("comparison of String with")
+        if !FanDex::EXP_SAID[:diag]
+          FanDex::EXP_SAID[:diag] = true
+          FanDex.log("Start experience failed (#{e.message}): given " + a.map { |x| "#{x.class}=#{x.inspect[0, 24]}" }.join(", "))
+        end
+        fixed = a.map { |x| x.is_a?(::String) && x.bytesize == 1 ? x.getbyte(0) : x }
+        raise if fixed == a
+        FanDex.log("Start experience: one-byte text read as its number") unless FanDex::EXP_SAID[:fix]
+        FanDex::EXP_SAID[:fix] = true
+        nxt.call(*fixed, &b)
+      end
+    end
+    log("Start experience check ready")
+  rescue StandardError => e
+    @exp_hooked = true
+    log("Start experience check skipped: #{e.class}")
   end
 
   # Pokemon Insurgence replaces the engine's buttons with its own: it asks
