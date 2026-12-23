@@ -23,6 +23,9 @@ object Support {
     const val PATREON = "https://www.patreon.com/c/FanDex"
     const val GITHUB = "https://github.com/wiczyyy/fandex"
 
+    // Patreon is kept here but hidden for now: flip this when it is time to show it.
+    private const val SHOW_PATREON = false
+
     fun show(act: Activity, onClose: (() -> Unit)? = null) {
         val d = act.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
@@ -50,21 +53,22 @@ object Support {
         top.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(top)
         val grid = GridLayout(act).apply { columnCount = 2; setPadding(0, dp(12), 0, 0) }
-        fun button(label: String, fill: GradientDrawable, url: String) {
+        fun button(label: String, fill: GradientDrawable, url: String, wide: Boolean = false) {
             val b = TextView(act).apply {
                 text = label; textSize = 14f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER; setPadding(0, dp(13), 0, dp(13)); background = fill
                 foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, round(Color.WHITE, 12))
                 setOnClickListener { runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
             }
-            grid.addView(b, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply {
+            grid.addView(b, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, if (wide) 2 else 1, 1f)).apply {
                 width = 0; setMargins(dp(4), dp(4), dp(4), dp(4))
             })
         }
         button("Discord", round(Color.rgb(0x58, 0x65, 0xF2), 12), DISCORD)
         button("Ko-fi", round(red, 12), KOFI)
-        button("Patreon", round(Color.rgb(0x3B, 0x18, 0x20), 12, red), PATREON)
-        button("GitHub", round(Color.argb(22, 255, 255, 255), 12, Color.argb(36, 255, 255, 255)), GITHUB)
+        if (SHOW_PATREON) button("Patreon", round(Color.rgb(0x3B, 0x18, 0x20), 12, red), PATREON)
+        // With Patreon hidden, GitHub takes the whole last row instead of sitting alone.
+        button("GitHub", round(Color.argb(22, 255, 255, 255), 12, Color.argb(36, 255, 255, 255)), GITHUB, wide = !SHOW_PATREON)
         card.addView(grid)
         card.addView(TextView(act).apply {
             text = "How FanDex works  →"; textSize = 13.5f; setTextColor(Color.rgb(0x7E, 0xE6, 0xD2)); typeface = Typeface.DEFAULT_BOLD

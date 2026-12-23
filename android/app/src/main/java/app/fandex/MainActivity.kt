@@ -185,7 +185,7 @@ class MainActivity : AppCompatActivity() {
             settings.edit().putBoolean("grid", !settings.getBoolean("grid", false)).apply()
             v.setImageResource(gridIcon()); refresh()
         }, head)
-        // Made by Wiczy: Discord, Ko-fi, Patreon, GitHub
+        // Made by Wiczy: Discord, Ko-fi, GitHub (Patreon is hidden for now)
         head.addView(iconButton(R.drawable.ic_heart, "About and support FanDex", tint = Color.rgb(0xFF, 0x5A, 0x6E)) { Support.show(this) },
             LinearLayout.LayoutParams(btn, btn).apply { marginStart = gap })
         root.addView(head)
@@ -771,7 +771,7 @@ class MainActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(-1, -2))
             page.addView(TextView(this).apply {
                 text = (if (fetchable != null) "FanDex downloads the new version and puts it in place. " else "This game's download is on a site FanDex can't fetch from, so it opens in your browser. Once it's downloaded, FanDex puts it in place. ") +
-                    "Your saves are kept, and backed up first. FanDex Plus feature, free while Plus is being built."
+                    "Your saves are kept, and backed up first."
                 textSize = 12f; setTextColor(soft); setPadding(0, dp(8), 0, 0)
             })
         }
