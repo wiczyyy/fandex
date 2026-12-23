@@ -6019,7 +6019,7 @@ module FanDex
           next if (@battle_wrapped ||= {})[k]
           @battle_wrapped[k] = true
           FanDex.wrap_method(k, :pbStartBattle,
-                             before: ->(o, _a) { FanDex::Companion.battle = o; FanDex.watch_loop },
+                             before: ->(o, _a) { FanDex::Companion.battle = o; FanDex::Companion.chooser = nil; FanDex.watch_loop },
                              after: ->(_o) { FanDex::Companion.battle = nil; FanDex::Companion.battles_done += 1 })
         end
         @battle_hooked = true unless klasses.empty?
@@ -6120,7 +6120,11 @@ module FanDex
         mine = nil
         # The first foe still standing: the move buttons estimate damage on it.
         target = nil
-        list.each_with_index { |x, i| target ||= x if i.odd? && x && !t { x.fainted? } && t { x.hp }.to_i > 0 }
+        ch = FanDex::Companion.chooser
+        ch = nil unless ch.is_a?(Integer) && ch.even? && ch < list.length && list[ch] && !t { list[ch].fainted? }
+        targets = []   # every foe still standing, in the same order as "foes" below
+        list.each_with_index { |x, i| targets << x if i.odd? && x && !t { x.fainted? } && t { x.hp }.to_i > 0 }
+        target = targets.first
         list.each_with_index do |x, i|
           next if x.nil? || t { x.fainted? } || t { x.hp }.to_i <= 0
           types = battler_types(x).map { |y| name_of("Type", y) }.compact.uniq
@@ -6135,7 +6139,7 @@ module FanDex
             end
             info["sprite"] = battle_sprite(b, i, t { x.species } || t { pk.species })
             foes << info
-          elsif mine.nil?
+          elsif mine.nil? && (ch.nil? || ch == i)
             info["moves"] = (t { x.moves } || []).compact.map do |m|
               id = t { m.id } || t { m.move }
               next nil if id.nil? || id == 0
@@ -6145,6 +6149,8 @@ module FanDex
               { "name" => name_of("Move", id), "type" => name_of("Type", t { m.type }),
                 "power" => power, "cat" => cat.to_s.downcase, "pp" => t { m.pp }, "max" => t { m.total_pp } || t { m.totalpp },
                 "dmg" => (t { damage_range(x, target, t { m.type }, power, cat.to_s.downcase) } if target),
+                # The same estimate against each foe (a double battle has two).
+                "dmgs" => targets.map { |tg| t { damage_range(x, tg, t { m.type }, power, cat.to_s.downcase) } },
                 "prio" => (t { m.priority } || 0) }
             end.compact
             mine = info
@@ -6299,6 +6305,8 @@ module FanDex
       # Which battle menu is waiting for a choice, told by the scene's own
       # menu methods (works for custom battle screens too).
       attr_accessor :menu_open
+      # The battler the game is asking for a choice right now (a double battle asks for each in turn).
+      attr_accessor :chooser
 
       def hook_battle_menus(sc)
         return if @menus_hooked || sc.nil?
@@ -6309,7 +6317,7 @@ module FanDex
           next if (@menus_wrapped ||= {})[[klass, m]]
           @menus_wrapped[[klass, m]] = true
           FanDex.wrap_method(klass, m,
-                             before: ->(_o, _a) { FanDex::Companion.menu_open = kind },
+                             before: ->(_o, a) { FanDex::Companion.menu_open = kind; FanDex::Companion.chooser = a[0] if a[0].is_a?(Integer) },
                              after: ->(_o) { FanDex::Companion.menu_open = nil })
         end
         FanDex.log("Touch battle: menus found (#{klass})")

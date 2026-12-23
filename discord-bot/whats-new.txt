@@ -1,3 +1,8 @@
+# 0.1.384
+- New: when a game has an update, there is now an "Update" button right on its card (list and grid). One tap and FanDex downloads and installs it, keeping your saves.
+- New: double battles on the second screen. Both foes sit side by side so the moves fit without scrolling, each move shows how well it hits and how much damage it does to each foe, and tapping a foe opens its info with a switch to the other one.
+- Fixed: in double battles the moves shown now follow the Pokemon the game is asking about, instead of staying on the first one.
+
 # 0.1.377
 - Fixed: the same kind of loop that froze battles could happen in other places where the player hooks into a game (menus, messages, maps, shadows, event text). All of those are now layered safely, so game plugins can no longer make a game freeze or fail to load this way.
 

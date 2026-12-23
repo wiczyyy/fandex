@@ -925,7 +925,31 @@ class MainActivity : AppCompatActivity() {
             setTextColor(ink)
             setPadding(dp(4), dp(10), dp(4), 0)
         })
+        updateFor(g)?.let { upd -> box.addView(updateButton(upd, g), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }) }
         return box
+    }
+
+    // One clear button on the game itself: tap, confirm, and FanDex updates it.
+    private fun updateButton(upd: CatGame, g: Game) = TextView(this).apply {
+        text = "⟳  Update" + (upd.ver.takeIf { it.isNotBlank() }?.let { " to v$it" } ?: "")
+        textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.parseColor("#0f0e13"))
+        gravity = Gravity.CENTER
+        setPadding(dp(16), dp(9), dp(16), dp(9))
+        background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(Color.parseColor("#f0b35a")) }
+        setOnClickListener { quickUpdate(upd, g) }
+    }
+
+    private fun quickUpdate(upd: CatGame, g: Game) {
+        val links = if (upd.dl.isNotEmpty()) upd.dl else listOf("Game page (${upd.src})" to upd.link)
+        val fetchable = links.firstOrNull { Downloader.canFetch(it.second) }
+        if (fetchable == null) { showGamePage(upd, g); return }  // that page explains the browser step
+        AlertDialog.Builder(this)
+            .setTitle("Update ${g.title}?")
+            .setMessage("FanDex downloads the new version and puts it in place. Your saves are kept and backed up first.")
+            .setPositiveButton("Update") { _, _ -> fetchGame(upd, fetchable.second, g) }
+            .setNegativeButton("Not now", null)
+            .show()
     }
 
     private fun refresh() {
@@ -964,8 +988,8 @@ class MainActivity : AppCompatActivity() {
         })
         val upd = updateFor(g)
         when {
-            upd != null -> text.addView(badge("Update available" + (upd.ver.takeIf { it.isNotBlank() }?.let { " · v$it" } ?: ""), true) { showGamePage(upd, g) },
-                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+            upd != null -> text.addView(updateButton(upd, g),
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
             g.catalogId == null && !g.own && catalogForBadges.isNotEmpty() -> text.addView(badge("Not in the catalog · Suggest it", false) { suggest(g) },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         }
