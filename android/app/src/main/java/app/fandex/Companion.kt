@@ -745,6 +745,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
 
     // ---- Touch battle: Moves | Info ----
     private var battleView = "moves"
+    // Which foe the Info page shows in a double battle (the card you tapped).
+    private var infoFoe = 0
     // Most foe cards seen in this battle, so the move buttons keep their size after a foe faints.
     private var battleFoeMax = 0
 
@@ -809,7 +811,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 background = tint(t.firstOrNull(), t.getOrNull(1)); setPadding(dp(7), dp(7), dp(if (sideBySide) 7 else 9), dp(7))
-                setOnClickListener { battleView = "info"; otherKey = ""; render() }
+                setOnClickListener { infoFoe = f; battleView = "info"; otherKey = ""; render() }
             }
             card.addView(iconView(foe.optJSONObject("sprite"), 56), LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(if (sideBySide) 6 else 8) })
             val side = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -942,7 +944,22 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         val mine = b.optJSONObject("mine")
         val moves = mine?.optJSONArray("moves") ?: JSONArray()
         val foes = b.optJSONArray("foes") ?: JSONArray()
+        if (infoFoe >= foes.length()) infoFoe = 0
+        // Double battle: a switch at the top to pick which foe's info to read.
+        if (foes.length() > 1) {
+            val pick = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for (k in 0 until foes.length()) {
+                val on = k == infoFoe
+                pick.addView(text(foes.optJSONObject(k)?.optString("name") ?: "", 13f, if (on) Color.WHITE else CompanionColors.SOFT, bold = true).apply {
+                    gravity = Gravity.CENTER; setPadding(dp(8), dp(9), dp(8), dp(9)); maxLines = 1
+                    background = if (on) rounded(Color.argb(60, 255, 255, 255), 12, CompanionColors.TEAL) else rounded(Color.argb(16, 255, 255, 255), 12, Color.argb(40, 255, 255, 255))
+                    setOnClickListener { infoFoe = k; otherKey = ""; render() }
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (k > 0) marginStart = dp(6) })
+            }
+            otherList.addView(pick, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
         for (f in 0 until foes.length()) {
+            if (foes.length() > 1 && f != infoFoe) continue
             val foe = foes.optJSONObject(f) ?: continue
             val ft = strings(foe.optJSONArray("types"))
             val card = box().apply { background = tint(ft.firstOrNull(), ft.getOrNull(1)) }
