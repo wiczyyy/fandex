@@ -1254,9 +1254,9 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     }
 
     // A Pokémon's picture. Battle sprites and party icons sit in a mostly empty
-    // square, so the empty edges are cut off and the Pokémon fills its box. A
-    // tiny one is not blown up all the way (at least 40% of the original square
-    // is kept), so it doesn't turn into big blocks.
+    // square, so most of the empty edges are cut off. Everyone gets bigger, but
+    // sizes stay relative: a small Pokémon keeps more space around it than a big
+    // one, so it still looks smaller beside it (square root of its share).
     private val trimmed = java.util.WeakHashMap<Bitmap, Bitmap>()
 
     private fun trim(src: Bitmap): Bitmap = trimmed[src] ?: runCatching {
@@ -1272,7 +1272,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         }
         if (x1 < 0) return@runCatching src
         val cw = x1 - x0 + 1; val ch = y1 - y0 + 1
-        val side = maxOf(cw, ch, minOf(w, h) * 2 / 5, 1)
+        val big = maxOf(cw, ch)
+        val side = maxOf(big, Math.sqrt(big.toDouble() * maxOf(w, h)).toInt(), 1)
         val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         out.setPixels(px, y0 * w + x0, w, (side - cw) / 2, (side - ch) / 2, cw, ch)
         out
