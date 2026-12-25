@@ -1647,8 +1647,47 @@ module FanDex
   end
 end
 
+module FanDex
+  # The engine runs all the game's scripts again when a Reset ends them (F12, or
+  # the game raising it). Two ways that never stops (Pokemon Riviera, #244: all
+  # scripts run about once a second for 90 s, nothing drawn):
+  # - The engine looks at the last error to see whether a Reset ended the scripts,
+  #   and that is not cleared. After one restart, a normal end of the scripts (the
+  #   player quits) still looks like a Reset. Same error object twice: quit.
+  # - The game raises a new Reset every time before its first picture. Five quick
+  #   restarts in a row: stop with an error that says where the Reset came from.
+  RESTARTS = { :first => nil, :last_error => nil, :last_time => 0.0, :quick => 0 }
+
+  def self.scripts_restarted(file, err)
+    return unless file.is_a?(::String) && file =~ /\A\d+:/
+    r = RESTARTS
+    if r[:first].nil?
+      r[:first] = file
+      r[:last_time] = Time.now.to_f
+      return
+    end
+    return unless file == r[:first]
+    now = Time.now.to_f
+    gap = now - r[:last_time]
+    r[:last_time] = now
+    r[:quick] = gap < 6 ? r[:quick] + 1 : 0
+    from = err ? "#{err.class}: #{err.message.to_s[0, 120]} at #{(err.backtrace || [])[0, 6].join(' < ')[0, 700]}" : "no error"
+    log("Game scripts restarted after #{gap.round(1)} s (#{from})")
+    same = err && err.equal?(r[:last_error])
+    r[:last_error] = err
+    if same
+      log("The scripts had ended normally: closing instead of restarting")
+      raise ::SystemExit.new(0, "scripts ended")
+    end
+    return if r[:quick] < 5
+    r[:quick] = 0
+    raise ::RuntimeError, "The game kept restarting itself (#{from})"
+  end
+end
+
 FanDex.wrap_inplace(TOPLEVEL_BINDING.receiver.singleton_class, :eval, tag: :scripts) do |nxt, a, _blk|
   src, bnd, file, line = a
+  FanDex.scripts_restarted(file, $!)
   bc = FanDex::Breadcrumb.enter(file || "(eval)")
   bnd ||= TOPLEVEL_BINDING
   FanDex.note_script(file, src)

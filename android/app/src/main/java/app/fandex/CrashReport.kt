@@ -145,7 +145,7 @@ object CrashReport {
         val log = runCatching {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "5000"))
             p.inputStream.bufferedReader().readLines()
-                .filter { l -> keep.any { l.contains(it) } && !l.contains("InsetsController") && !l.contains("RETRO_ENVIRONMENT_GET_VARIABLE") && !l.contains("Variable requested") }
+                .filter { l -> keep.any { l.contains(it) } && !l.contains("InsetsController") && !l.contains("RETRO_ENVIRONMENT_GET_VARIABLE") && !l.contains("Variable requested") && !l.contains("was designed for mkxp-z") && !l.contains("Essentials may not work properly") }
                 .takeLast(200).joinToString("\n")
         }.getOrDefault("")
         val mem = runCatching {
