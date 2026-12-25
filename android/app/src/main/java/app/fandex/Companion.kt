@@ -1331,7 +1331,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                     background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (p.optInt("hp") == 0) CompanionColors.RED else Color.rgb(0xE8, 0xB3, 0x3A)); setStroke(dp(2), CompanionColors.BASE) }
                 }, FrameLayout.LayoutParams(dp(11), dp(11), Gravity.TOP or Gravity.END))
             }
-            strip.addView(slot, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+            strip.addView(slot, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
         }
         home.addView(strip, LinearLayout.LayoutParams(-1, -2))
         // The map, as big as the space allows
@@ -1499,7 +1499,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             if (!big) setOnClickListener { open = i; buildParty(state?.optJSONArray("party") ?: JSONArray()) }
         }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val size = if (big) 112 else 92
+        // 84 keeps all three rows of the party on the Thor's lower screen
+        val size = if (big) 112 else 84
         // The battle picture once it's ready; the party icon until then.
         val pic = p.optJSONObject("sprite")?.takeIf { cachedIcon(it) != null } ?: p.optJSONObject("icon")
         row.addView(monView(pic, size), LinearLayout.LayoutParams(dp(size), dp(size)).apply { marginEnd = dp(8) })
