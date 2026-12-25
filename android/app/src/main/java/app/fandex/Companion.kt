@@ -157,6 +157,13 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private val otherScroll = ScrollView(ctx).apply { addView(otherList); isVerticalScrollBarEnabled = false; isFillViewport = true }
     // Touch battle: Bag, Pokémon and Run stay pinned under the moves, always in view.
     private val battleBar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
+    // Back buttons and switches that belong to a page stay here, above the part
+    // that scrolls, so they never slide out of view (one for the party, one for
+    // the tabs that share the other list).
+    private val partyPin = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+    private val otherPin = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+    // The bag's pocket list: it follows the scrolling, for the same reason.
+    private var bagRail: View? = null
     private lateinit var headBox: LinearLayout
     private var otherKey = ""
     private var types: Pair<List<String>, List<List<Double>>>? = null
@@ -228,6 +235,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         head.addView(talkSwitch, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         headBox = head
         col.addView(head)
+        col.addView(partyPin); col.addView(otherPin)
+        otherScroll.setOnScrollChangeListener { _, _, _, _, _ -> followRail() }
         val body = FrameLayout(context)
         body.addView(mapView, LayoutParams(-1, -1))
         body.addView(regionView, LayoutParams(-1, -1))
@@ -277,6 +286,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     }
 
     private fun showTab(id: String) {
+        // Tapping Party again while one Pokémon is open goes back to the whole party.
+        if (id == "party" && tab == "party" && open >= 0) closePokemon()
         tab = id
         buildTabs()
         render()
@@ -422,6 +433,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         roomSwitch.bringToFront()
         partyScroll.visibility = if (s != null && tab == "party") View.VISIBLE else View.GONE
         otherScroll.visibility = if (s != null && tab in listTabs) View.VISIBLE else View.GONE
+        partyPin.visibility = if (s != null && tab == "party" && open >= 0 && partyPin.childCount > 0) View.VISIBLE else View.GONE
+        otherPin.visibility = if (s != null && (tab == "battle" || tab == "more")) View.VISIBLE else View.GONE
         val battleMoves = s != null && tab == "battle" && s.optJSONObject("battle") != null && battleView == "moves"
         battleBar.visibility = if (battleMoves) View.VISIBLE else View.GONE
         if (s == null || s.optJSONObject("battle") == null) battleFoeMax = 0
@@ -541,10 +554,12 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             "boxes", "journal", "team" -> { place.text = tabNames[tab] ?: ""; sub.text = "Coming soon" }
             "dex" -> { val d = s.optJSONObject("dex"); place.text = "Pokédex"; sub.text = if (d != null) "${d.optInt("owned")} caught · ${d.optInt("seen")} seen" else "" }
         }
-        val key = tab + data + (if (tab == "bag" || tab == "home" || tab == "battle") iconsReady() else 0) + bagPocket
+        val key = tab + data + (if (tab == "bag" || tab == "wild" || tab == "home" || tab == "battle") iconsReady() else 0) + bagPocket
         if (key == otherKey) return
         otherKey = key
         otherList.removeAllViews()
+        otherPin.removeAllViews()
+        bagRail = null
         when (tab) {
             "home" -> buildHome(s)
             "battle" -> buildBattle(s.optJSONObject("battle"))
@@ -555,6 +570,15 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             "more" -> buildMore()
             else -> otherList.addView(text("This feature is coming in a later version of FanDex.", 13f, CompanionColors.SOFT))
         }
+    }
+
+    // Keeps the bag's pockets in view while the items scroll beside them (when
+    // the pockets are taller than the screen they scroll along until their end).
+    private fun followRail() {
+        val rail = bagRail ?: return
+        val row = rail.parent as? View ?: return
+        val over = maxOf(0, rail.height - otherScroll.height)
+        rail.translationY = (otherScroll.scrollY - over).coerceIn(0, maxOf(0, row.height - rail.height)).toFloat()
     }
 
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
@@ -701,7 +725,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     // ---- More: every feature, and the bar's six ----
     private fun buildMore() {
         val bar = pinned()
-        otherList.addView(text(if (editingBar) "Done" else "Edit bar", 12f, Color.WHITE, bold = true).apply {
+        otherPin.addView(text(if (editingBar) "Done" else "Edit bar", 12f, Color.WHITE, bold = true).apply {
             setPadding(dp(14), dp(7), dp(14), dp(7))
             background = TypeMarks.withMark(GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat(); setColor(Color.argb(200, 0x5A, 0x1C, 0x2A)); setStroke(dp(1), Color.rgb(0xE8, 0x46, 0x5F))
@@ -766,7 +790,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                 setOnClickListener { battleView = id; otherKey = ""; render() }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        otherList.addView(sw, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        otherPin.addView(sw, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         if (battleView == "moves") buildBattleMoves(b) else buildBattleInfo(b)
     }
 
@@ -1014,7 +1038,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
                     setOnClickListener { infoFoe = k; otherKey = ""; render() }
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (k > 0) marginStart = dp(6) })
             }
-            otherList.addView(pick, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            otherPin.addView(pick, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
         for (f in 0 until foes.length()) {
             if (foes.length() > 1 && f != infoFoe) continue
@@ -1219,10 +1243,11 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             rail.addView(text(p.optString("name"), 12f, if (on) Color.WHITE else CompanionColors.SOFT, bold = on).apply {
                 setPadding(dp(8), dp(7), dp(6), dp(7))
                 background = if (on) rounded(CompanionColors.RED, 9) else null
-                setOnClickListener { bagPocket = i; otherKey = ""; render() }
+                setOnClickListener { bagPocket = i; otherKey = ""; render(); otherScroll.scrollTo(0, 0) }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
         }
         row.addView(rail, LinearLayout.LayoutParams(dp(84), -2))
+        bagRail = rail; rail.post { followRail() }
         val list = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(CompanionColors.CARD, 12, CompanionColors.LINE)
@@ -1432,16 +1457,25 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
 
     // Two columns of cards, each tinted with the Pokémon's type, its icon on
     // the left. Tap one for its stats and moves.
+    private fun closePokemon() {
+        open = -1
+        buildParty(state?.optJSONArray("party") ?: JSONArray())
+        partyScroll.scrollTo(0, 0)
+    }
+
     private fun buildParty(party: JSONArray) {
         partyList.removeAllViews()
+        partyPin.removeAllViews(); partyPin.visibility = View.GONE
         if (open >= party.length()) open = -1
         // One Pokémon open: drop the "party" heading so its whole card fits.
         if (tab == "party") headBox.visibility = if (open >= 0) View.GONE else View.VISIBLE
         if (party.length() == 0) { partyList.addView(text("No Pokémon in the party yet.", 13f, CompanionColors.SOFT)); return }
         if (open >= 0) {
-            partyList.addView(text("‹  All of the party", 12f, CompanionColors.TEAL_LIGHT, bold = true).apply {
-                setPadding(dp(2), 0, 0, dp(6)); setOnClickListener { open = -1; buildParty(party) }
-            })
+            partyPin.addView(text("‹  All of the party", 14f, CompanionColors.TEAL_LIGHT, bold = true).apply {
+                setPadding(dp(12), dp(8), dp(14), dp(8)); background = rounded(CompanionColors.CARD, 12, CompanionColors.LINE)
+                setOnClickListener { closePokemon() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6); bottomMargin = dp(6) })
+            partyPin.visibility = if (tab == "party") View.VISIBLE else View.GONE
             val p = party.optJSONObject(open) ?: return
             val c = card(open, p, big = true)
             if (!p.optBoolean("egg")) (c as LinearLayout).addView(details(p))
@@ -1496,7 +1530,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             background = TypeMarks.withMark(tint(t1, types.optString(1, "")), t1, CompanionColors.type(t1), dp(14).toFloat())
             setPadding(dp(8), dp(8), dp(8), dp(8))
             gravity = Gravity.CENTER_VERTICAL
-            if (!big) setOnClickListener { open = i; buildParty(state?.optJSONArray("party") ?: JSONArray()) }
+            if (!big) setOnClickListener { open = i; buildParty(state?.optJSONArray("party") ?: JSONArray()); partyScroll.scrollTo(0, 0) }
         }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         // 84 keeps all three rows of the party on the Thor's lower screen
