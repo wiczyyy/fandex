@@ -466,9 +466,22 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         if (battleNow != inBattle) {
             inBattle = battleNow
             buildTabs()
-            if (battleNow) battleView = "moves"
+            if (battleNow) { battleView = "moves"; picking = false; swapOpen = -1 }
             if (battleNow && tab != "battle") { tabBeforeBattle = tab; showTab("battle"); return }
             if (!battleNow) { val back = tabBeforeBattle ?: "home"; tabBeforeBattle = null; showTab(if (tab == "battle") back else tab); return }
+        }
+        // The game's party screen opened in a battle: show who is best to send
+        // in. When it closes, back to the moves.
+        val pickNow = s.optJSONObject("battle")?.optBoolean("picking") == true
+        if (pickNow != picking) {
+            picking = pickNow
+            if (pickNow) swapOpen = -1
+            if (pickNow || battleView == "swap") {
+                battleView = if (pickNow) "swap" else "moves"
+                otherKey = ""
+                otherScroll.scrollTo(0, 0)
+                showTab("battle"); return
+            }
         }
         if (tab in listTabs) { renderOther(s); return }
         val map = s.optJSONObject("map")
@@ -536,7 +549,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         loadTypes()
         val data = when (tab) {
             "home" -> listOf(s.optJSONArray("party"), s.optJSONObject("map")?.optString("name"), s.optJSONObject("dex"), s.optJSONArray("wild"), showRoom, regionView.ready).joinToString("|")
-            "battle" -> (s.optJSONObject("battle")?.toString() ?: "") + dmgPreview()
+            "battle" -> (s.optJSONObject("battle")?.toString() ?: "") + dmgPreview() + (if (battleView == "swap") s.optJSONArray("party")?.toString() else "")
             "wild" -> (s.optJSONArray("wild")?.toString() ?: "") + s.optJSONObject("map")?.optString("name")
             "bag" -> s.optJSONArray("bag")?.toString() ?: ""
             "talk" -> "$talkLen:${settings.getBoolean(speakKey, false)}"
@@ -782,7 +795,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             background = rounded(CompanionColors.DEEP, 11)
             setPadding(dp(2), dp(2), dp(2), dp(2))
         }
-        for ((id, label) in listOf("moves" to "Moves", "info" to "Info")) {
+        for ((id, label) in listOf("moves" to "Moves", "swap" to "Switch", "info" to "Info")) {
             val on = battleView == id
             sw.addView(text(label, 13f, if (on) Color.WHITE else CompanionColors.SOFT, bold = true).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6))
@@ -791,7 +804,7 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         otherPin.addView(sw, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        if (battleView == "moves") buildBattleMoves(b) else buildBattleInfo(b)
+        when (battleView) { "moves" -> buildBattleMoves(b); "swap" -> buildSwap(b); else -> buildBattleInfo(b) }
     }
 
     // Touch battle goes to the game as a key press (F13 + a letter), set by the
@@ -1018,6 +1031,120 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
             val (label, color) = multLabel(m)
             box.addView(chip(label, color, if (color == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE),
                 FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        }
+        return box
+    }
+
+    // ---- Switch: who to send in, best first ----
+    private var picking = false
+    private var swapOpen = -1 // the party place whose moves are unfolded
+
+    private fun takes(m: Double): Pair<String, Int> = when {
+        m <= 0.0 -> "Takes nothing" to CompanionColors.TEAL
+        m < 0.5 -> "Takes ×¼" to CompanionColors.TEAL
+        m < 1.0 -> "Takes ×½" to CompanionColors.TEAL
+        m < 2.0 -> "Takes ×1" to Color.rgb(0x4A, 0x45, 0x55)
+        m < 4.0 -> "Takes ×2" to CompanionColors.RED
+        else -> "Takes ×4" to CompanionColors.RED
+    }
+
+    private fun onTeal(c: Int) = if (c == CompanionColors.TEAL) Color.rgb(0x04, 0x34, 0x2C) else Color.WHITE
+
+    // "34–40%" of the foe's full HP, or KO from where it is now.
+    private fun dmgLabel(mv: JSONArray, foe: JSONObject?): String? {
+        val max = foe?.optInt("max") ?: 0
+        if (mv.isNull(3) || mv.isNull(4) || max <= 0) return null
+        val lo = mv.optInt(3); val hi = mv.optInt(4); val hp = foe!!.optInt("hp")
+        fun pct(v: Int) = minOf(100, (v * 100 + max - 1) / max)
+        return when {
+            hi <= 0 -> "0%"
+            hp > 0 && lo >= hp -> "KO"
+            hp > 0 && hi >= hp -> "Could KO"
+            pct(lo) == pct(hi) -> "${pct(hi)}%"
+            else -> "${pct(lo)}–${pct(hi)}%"
+        }
+    }
+
+    private fun buildSwap(b: JSONObject) {
+        val party = state?.optJSONArray("party") ?: JSONArray()
+        val foes = b.optJSONArray("foes") ?: JSONArray()
+        val rows = b.optJSONArray("swap") ?: JSONArray()
+        val list = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+        val bench = list.filter { !it.optBoolean("cur") }
+        if (bench.isEmpty()) { otherList.addView(text("Nobody else in your party can battle right now.", 13f, CompanionColors.SOFT)); return }
+        val names = (0 until foes.length()).mapNotNull { foes.optJSONObject(it)?.optString("name") }.joinToString(" and ")
+        otherList.addView(text("Best against $names", 13f, CompanionColors.TEXT, bold = true).apply { setPadding(dp(2), 0, 0, 0) })
+        // Switching costs a turn, so say when staying in is just as good.
+        val cur = list.firstOrNull { it.optBoolean("cur") }
+        val stay = foes.length() == 1 && cur != null && cur.optInt("score") >= bench[0].optInt("score")
+        val curName = party.optJSONObject(cur?.optInt("i") ?: -1)?.optString("name") ?: ""
+        otherList.addView(text(if (stay && curName.isNotEmpty()) "$curName is already your best match here" else "By type, moves, HP and Speed · tap one for its moves", 11f,
+            if (stay && curName.isNotEmpty()) CompanionColors.TEAL_LIGHT else CompanionColors.SOFT).apply { setPadding(dp(2), dp(1), 0, dp(6)) })
+        bench.forEachIndexed { n, r -> otherList.addView(swapCard(r, party.optJSONObject(r.optInt("i")), foes, n == 0 && r.optInt("score") > 0), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }) }
+        if (cur != null && foes.length() == 1) {
+            otherList.addView(section("In battle now"))
+            otherList.addView(swapCard(cur, party.optJSONObject(cur.optInt("i")), foes, false), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+    }
+
+    private fun swapCard(r: JSONObject, p: JSONObject?, foes: JSONArray, best: Boolean): View {
+        val at = r.optInt("i")
+        val types = strings(p?.optJSONArray("types"))
+        val vs = r.optJSONArray("vs") ?: JSONArray()
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = tint(types.firstOrNull(), types.getOrNull(1)).also { if (best) (it as? GradientDrawable)?.setStroke(dp(2), CompanionColors.TEAL) }
+            setPadding(dp(8), dp(6), dp(10), dp(6))
+            setOnClickListener { swapOpen = if (swapOpen == at) -1 else at; otherKey = ""; render() }
+        }
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val pic = p?.optJSONObject("sprite")?.takeIf { cachedIcon(it) != null } ?: p?.optJSONObject("icon")
+        row.addView(monView(pic, 68), LinearLayout.LayoutParams(dp(68), dp(68)).apply { marginEnd = dp(8) })
+        val mid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(text(p?.optString("name") ?: "", 14f, CompanionColors.TEXT, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (best) head.addView(chip("Best pick", CompanionColors.TEAL, onTeal(CompanionColors.TEAL)), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+        head.addView(text("Lv ${p?.optInt("level")}", 12f, CompanionColors.TEXT2))
+        mid.addView(head)
+        val fr = (p?.optInt("hp") ?: 0).toFloat() / maxOf(1, p?.optInt("max") ?: 1)
+        mid.addView(HpBarView(context, fr, hpColor(fr)), LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(3) })
+        for (k in 0 until vs.length()) {
+            val v = vs.optJSONObject(k) ?: continue
+            val foe = foes.optJSONObject(k)
+            val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            if (vs.length() > 1) line.addView(monView(foe?.optJSONObject("sprite"), 24), LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(4) })
+            val (label, color) = takes(v.optDouble("take", 1.0))
+            line.addView(chip(label, color, onTeal(color)), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(7) })
+            val mv = if (v.isNull("best")) null else v.optJSONArray("moves")?.optJSONArray(v.optInt("best"))
+            val hit = mv?.let { "${it.optString(0)}  ${multLabel(it.optDouble(2, 1.0)).first}" + (if (dmgPreview()) dmgLabel(it, foe)?.let { d -> "  $d" } ?: "" else "") } ?: "No attacking moves"
+            line.addView(text(hit, 12f, CompanionColors.TEXT, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (v.optBoolean("faster")) line.addView(text("Faster", 10f, CompanionColors.TEAL_LIGHT, bold = true))
+            mid.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        }
+        row.addView(mid, LinearLayout.LayoutParams(0, -2, 1f))
+        box.addView(row)
+        // Unfolded: every move against each foe
+        if (swapOpen == at) for (k in 0 until vs.length()) {
+            val moves = vs.optJSONObject(k)?.optJSONArray("moves") ?: continue
+            val foe = foes.optJSONObject(k)
+            if (vs.length() > 1) box.addView(section("Against ${foe?.optString("name")}"))
+            for (m in 0 until moves.length()) {
+                val mv = moves.optJSONArray(m) ?: continue
+                val type = if (mv.isNull(1)) "" else mv.optString(1)
+                val l = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(6), dp(8), dp(6)); background = rounded(Color.argb(150, 10, 8, 16), 10)
+                }
+                l.addView(chip(type.ifEmpty { "?" }, CompanionColors.type(type)), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+                l.addView(text(mv.optString(0), 13f, CompanionColors.TEXT, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (mv.isNull(2)) l.addView(text("Status move", 11f, CompanionColors.SOFT))
+                else {
+                    val (ml, mc) = multLabel(mv.optDouble(2, 1.0))
+                    l.addView(chip(ml, mc, onTeal(mc)))
+                    if (dmgPreview()) dmgLabel(mv, foe)?.let { l.addView(text(it, 13f, Color.WHITE, bold = true).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(dp(74), -2)) }
+                }
+                box.addView(l, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            }
         }
         return box
     }

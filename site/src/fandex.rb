@@ -6439,7 +6439,7 @@ module FanDex
           next if (@battle_wrapped ||= {})[k]
           @battle_wrapped[k] = true
           FanDex.wrap_method(k, :pbStartBattle,
-                             before: ->(o, _a) { FanDex::Companion.battle = o; FanDex::Companion.chooser = nil; FanDex.watch_loop },
+                             before: ->(o, _a) { FanDex::Companion.battle = o; FanDex::Companion.chooser = nil; FanDex::Companion.new_swap; FanDex.watch_loop },
                              after: ->(_o) { FanDex::Companion.battle = nil; FanDex::Companion.battles_done += 1 })
         end
         @battle_hooked = true unless klasses.empty?
@@ -6576,7 +6576,120 @@ module FanDex
             mine = info
           end
         end
-        { "wild" => (t { b.wildBattle? } ? true : false), "foes" => foes, "mine" => mine }
+        # Worked out only while the player is choosing (not in the middle of a
+        # turn's animations); the last answer stands until then.
+        @swap = t { swap_state(list, targets) } if @party_open || @menu_open || @swap.nil?
+        { "wild" => (t { b.wildBattle? } ? true : false), "foes" => foes, "mine" => mine,
+          "swap" => @swap, "picking" => (@party_open ? true : false) }
+      end
+
+      # -- Who to switch to ---------------------------------------------------
+      def new_swap
+        @swap = @swap_sig = @swap_last = nil
+        @party_open = false
+      end
+
+      # The battle's party screen is open (set by the hook below).
+      attr_reader :party_open
+      def party_open=(on)
+        @party_open = on
+        # Made right away, even in a game whose battle data is made less often.
+        @part_at.delete("battle") if on && @part_at
+      end
+
+      # Every party member that can fight, best choice first. "take" is how hard
+      # the foe's own types hit it, "moves" what each of its moves would do. The
+      # foe's actual moves are not used: the player can't see them either.
+      def swap_state(list, targets)
+        return nil if targets.empty?
+        mates = ((t { player.party }) || []).compact[0, 6]
+        out = {}
+        list.each_with_index { |x, i| (pk = t { x.pokemon }) && out[pk.object_id] = x if i.even? && x }
+        sig = [targets.map { |f| [f.object_id, t { f.species }, t { f.hp }, t { f.status }, t { f.stages }.inspect, battler_types(f)] },
+               mates.map { |m| [m.object_id, t { m.hp }, t { m.status }, t { m.level }, t { out[m.object_id].stages }.inspect] }]
+        return @swap_last if @swap_sig == sig
+        foes = targets.map do |f|
+          { :b => f, :types => battler_types(f), :hp => t { f.hp }.to_i, :max => [t { f.totalhp }.to_i, 1].max,
+            :spd => (t { f.pbSpeed } || t { f.speed }).to_i }
+        end
+        rows = []
+        mates.each_with_index do |pk, i|
+          next if t { pk.egg? } || t { pk.isEgg? } || t { pk.hp }.to_i <= 0
+          user = out[pk.object_id] || pk
+          types = battler_types(user)
+          moves = (t { user.moves } || t { pk.moves } || []).compact.map { |m| move_facts(m) }.compact
+          speed = (t { user.pbSpeed } || t { user.speed }).to_i
+          score = 0.0
+          vs = foes.map do |f|
+            take = f[:types].map { |ty| type_mult(ty, types) * (ability_blocks?(user, ty) ? 0 : 1) }.max || 1.0
+            hits = moves.map do |m|
+              next [m[:name], m[:type], nil, nil, nil] if m[:cat] == "status" || m[:power].to_i <= 0
+              x = type_mult(m[:tid], f[:types]) * (ability_blocks?(f[:b], m[:tid]) ? 0 : 1)
+              d = m[:pp] == 0 ? nil : t { damage_range(user, f[:b], m[:tid], m[:power], m[:cat]) }
+              d = [0, 0] if d && x <= 0
+              [m[:name], m[:type], x.round(2), d && d[0], d && d[1]]
+            end
+            top = hits.each_index.select { |k| hits[k][4] }.max_by { |k| hits[k][3] + hits[k][4] }
+            avg = top ? (hits[top][3] + hits[top][4]) / 2.0 : 0
+            score += [avg * 100 / [f[:hp], 1].max, 100].min * 0.8
+            score += take <= 0 ? 55 : take <= 0.25 ? 45 : take < 1 ? 28 : take < 2 ? 0 : take < 4 ? -35 : -75
+            score += 20 if top && hits[top][3] >= f[:hp] && speed > f[:spd]
+            { "take" => take.round(2), "best" => top, "moves" => hits, "faster" => speed > f[:spd] }
+          end
+          score /= foes.size
+          score -= (1 - t { pk.hp }.to_f / [t { pk.totalhp }.to_i, 1].max) * 35
+          score -= 25 if %w[sleep frozen].include?(status_name(t { pk.status }).to_s)
+          rows << { "i" => i, "cur" => out.key?(pk.object_id), "score" => score.round, "vs" => vs }
+        end
+        rows = rows.each_with_index.sort_by { |h, k| [-h["score"], k] }.map { |h, _k| h }
+        FanDex.log("Switch ideas: #{rows.size} party members ranked") unless @swap_logged
+        @swap_logged = true
+        @swap_sig = sig
+        @swap_last = rows
+      end
+
+      # A move's type, power and kind, from a battle move or a party move, in any Essentials version.
+      def move_facts(m)
+        id = t { m.id } || t { m.move }
+        return nil if id.nil? || id == 0
+        power = t { m.power } || t { m.baseDamage } || t { m.base_damage } || t { m.basedamage }
+        cat = t { m.category }
+        tid = t { m.type }
+        if (power.nil? || cat.nil?) && id.is_a?(Integer)
+          if (d = t { ::PBMoveData.new(id) })                  # up to v17
+            power ||= t { d.basedamage }
+            cat ||= t { d.category }
+            tid ||= t { d.type }
+          elsif (d = t { pbGetMoveData(id) })                  # v18
+            power ||= t { d[::MOVE_BASE_DAMAGE] }
+            cat ||= t { d[::MOVE_CATEGORY] }
+            tid ||= t { d[::MOVE_TYPE] }
+          end
+        end
+        cat = %w[physical special status][cat] if cat.is_a?(Integer)
+        { :name => name_of("Move", id), :type => name_of("Type", tid), :tid => tid, :power => power,
+          :cat => cat.to_s.downcase, :pp => t { m.pp } }
+      end
+
+      def type_mult(atk, types)
+        return 1.0 if atk.nil?
+        normal = defined?(::GameData::Type) ? :NORMAL : 0
+        one = eff(normal, normal).to_f
+        one = 1.0 if one <= 0
+        types.inject(1.0) { |m, ty| m * eff(atk, ty).to_f / one }
+      end
+
+      # Abilities that make a whole type do nothing.
+      TYPE_BLOCKERS = { "Ground" => %i[LEVITATE EARTHEATER], "Water" => %i[WATERABSORB DRYSKIN STORMDRAIN],
+                        "Electric" => %i[VOLTABSORB LIGHTNINGROD MOTORDRIVE], "Fire" => %i[FLASHFIRE WELLBAKEDBODY],
+                        "Grass" => %i[SAPSIPPER] }.freeze
+
+      def ability_blocks?(x, type)
+        names = TYPE_BLOCKERS[name_of("Type", type)] or return false
+        ab = t { x.ability_id } || t { x.ability }
+        return names.any? { |n| t { ::PBAbilities.const_get(n) } == ab } if ab.is_a?(Integer)
+        ab = t { ab.id } unless ab.nil? || ab.is_a?(Symbol)
+        names.include?(ab)
       end
 
       # The foe's picture, copied from the battle screen itself (so fusions and
@@ -6780,7 +6893,19 @@ module FanDex
                              before: ->(_o, a) { FanDex::Companion.menu_open = kind; FanDex::Companion.chooser = a[0] if a[0].is_a?(Integer) },
                              after: ->(_o) { FanDex::Companion.menu_open = nil })
         end
-        FanDex.log("Touch battle: menus found (#{klass})")
+        # The battle's party screen: pbPartyScreen, or pbSwitch in Essentials v17
+        # and older. (Its third argument 1 means "send to the Boxes", not a switch.)
+        pick = %i[pbPartyScreen pbSwitch].find { |m| klass.method_defined?(m) }
+        if pick && !(@menus_wrapped ||= {})[[klass, pick]]
+          @menus_wrapped[[klass, pick]] = true
+          FanDex.wrap_method(klass, pick,
+                             before: ->(_o, a) {
+                               FanDex::Companion.chooser = a[0] if a[0].is_a?(Integer)
+                               FanDex::Companion.party_open = !(pick == :pbPartyScreen && a[2] == 1)
+                             },
+                             after: ->(_o) { FanDex::Companion.party_open = false })
+        end
+        FanDex.log("Touch battle: menus found (#{klass}), party screen #{pick || 'not found'}")
       rescue StandardError => e
         FanDex.log("Touch battle: menu hook skipped (#{e.class})")
       end
@@ -6839,7 +6964,7 @@ module FanDex
 
       # A battler's types: newer games have pbTypes, older ones type1/type2.
       def battler_types(x)
-        list = t { x.pbTypes(true) } || t { x.pbTypes } || [t { x.type1 }, t { x.type2 }]
+        list = t { x.pbTypes(true) } || t { x.pbTypes } || t { x.types } || [t { x.type1 }, t { x.type2 }]
         list.compact.uniq
       end
 
