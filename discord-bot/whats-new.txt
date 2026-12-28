@@ -1,12 +1,12 @@
-# 0.1.397
+# 0.1.399
+- Fixed: Pokemon Z and GS Vitro crashed on the first map. This could happen in other games too, so please try again if one of yours stopped there.
+- Fixed: battles in Pokemon Unchained froze right after sending out your Pokemon.
 - New: in a battle, the second screen now suggests who to switch to. It opens by itself when you pick Pokemon, puts the best choice first, and shows how hard each one gets hit, its strongest move and whether it's faster. Tap one to see all of its moves.
 - New: add a zip of a game you already have and FanDex asks if you want to update it, keeping your saves and settings. There is also "Update from a zip" in each game's options.
 - New: "Bring back old saves" in each game's options. Removing a game never deleted its saves, and now you can get them back.
 - New: Pokemon pictures on the second screen are a lot bigger, and back buttons stay in place while you scroll.
 - Better: downloads from MediaFire retry and carry on when the connection drops, and tell you in plain words what went wrong if they fail.
-- Better: the player's hooks into games are safer, so game plugins are less likely to break them.
 - Fixed: a Pokemon's picture could be a blank square on the second screen (seen in World Frontier).
-- Should help: Pokemon Z errors, and a game that kept restarting itself without showing anything (Riviera). Please send a report if you still see either.
 
 # 0.1.384
 - New: when a game has an update, there is now an "Update" button right on its card (list and grid). One tap and FanDex downloads and installs it, keeping your saves.
