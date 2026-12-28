@@ -58,6 +58,14 @@ class MainActivity : AppCompatActivity() {
     private val pickZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) addZip(uri)
     }
+    // "Update from a zip" on one game. Its id is kept in the settings, so it
+    // survives Android closing FanDex while the file picker is open.
+    private val pickUpdateZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = settings.getString("zipFor", null)
+        settings.edit().remove("zipFor").apply()
+        val g = Library.load(this).firstOrNull { it.id == id }
+        if (uri != null && g != null) updateFromZip(g, uri)
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -372,47 +380,95 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("Cancel", null).show()
                 return@launch
             }
-            if (updating != null) applyUpdate(updating, file, deleteAfter = true)
+            if (updating != null) applyUpdate(updating, Uri.fromFile(file), deleteAfter = file)
             else { pendingCatalogId = g.id; showTab(false); addZip(Uri.fromFile(file), deleteAfter = file) }
         }
     }
 
     // Put a new version of a game in place of the old one. Saves are backed up
-    // first and never removed: the new files are copied over the old ones.
-    private fun applyUpdate(g: Game, zip: File, deleteAfter: Boolean) {
+    // first and never removed: the new files go over the old ones, and the game
+    // keeps its id, so its saves, settings and picture stay with it.
+    // `unpacked`: the new version, when it has been unpacked already.
+    private fun applyUpdate(g: Game, zip: Uri, deleteAfter: File? = null, unpacked: File? = null, catalogId: String? = null) {
         val (dlg, bar, label) = progressDialog("Updating ${g.title}", "Backing up your saves…")
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         lifecycleScope.launch {
+            var begun = false
+            var newTitle: String? = null
             val error = withContext(Dispatchers.IO) {
+                val tmp = unpacked ?: File(filesDir, "games/update-" + System.currentTimeMillis().toString(36))
                 runCatching {
+                    // No backup, no update.
+                    val note = SaveBackup.run(this@MainActivity, g)
+                    android.util.Log.i("FanDex", "Update of ${g.id}: saves $note")
+                    if (note.startsWith("failed")) error("your saves couldn't be backed up")
                     if (Backup.hasAccess()) Backup.backup(this@MainActivity)
-                    val tmp = File(filesDir, "games/update-" + System.currentTimeMillis().toString(36))
-                    try {
-                        val total = zip.length()
+                    if (unpacked == null) {
                         runOnUiThread { label.text = "Unpacking…" }
-                        if (isRarOr7z(Uri.fromFile(zip))) unarchive(Uri.fromFile(zip), tmp) { _, name -> runOnUiThread { label.text = "Unpacking… ${name.substringAfterLast('/')}" } }
-                        else unzipAny(Uri.fromFile(zip), tmp, total) { done, _ -> runOnUiThread { showProgress(bar, label, "Unpacking…", done, total) } }
-                        val newDir = Library.findGameDir(tmp, 4) ?: error("the new version has no Game.ini")
-                        runOnUiThread { label.text = "Putting the new version in place…"; bar.isIndeterminate = true }
-                        newDir.copyRecursively(File(g.dir), overwrite = true)
-                    } finally {
-                        tmp.deleteRecursively()
-                        if (deleteAfter) zip.delete()
+                        val total = sizeOf(zip)
+                        if (isRarOr7z(zip)) unarchive(zip, tmp) { _, name -> runOnUiThread { label.text = "Unpacking… ${name.substringAfterLast('/')}" } }
+                        else unzipAny(zip, tmp, total) { done, _ -> runOnUiThread { showProgress(bar, label, "Unpacking…", done, total) } }
                     }
-                }.exceptionOrNull()
+                    val newDir = Library.findGameDir(tmp, 4) ?: error("the new version has no Game.ini")
+                    runOnUiThread { label.text = "Putting the new version in place…"; bar.isIndeterminate = true }
+                    newTitle = GameFiles.title(newDir)
+                    GameFiles.keepTitle(File(g.dir), newDir)
+                    GameFiles.merge(newDir, File(g.dir)) { begun = true }
+                }.exceptionOrNull().also {
+                    tmp.deleteRecursively()
+                    deleteAfter?.delete()
+                }
             }
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             dlg.dismiss()
             KeepAlive.stop(this@MainActivity)
             if (error != null) {
                 AlertDialog.Builder(this@MainActivity).setTitle("Couldn't update ${g.title}")
-                    .setMessage("The old version is still there and your saves are safe.\n\n(${error.message})")
+                    .setMessage((if (begun) "It stopped partway, so the game may not start until you update it again. Your saves are safe."
+                        else "The old version is still there and your saves are safe.") + "\n\n(${error.message})")
                     .setPositiveButton("OK", null).show()
                 return@launch
             }
             g.added = System.currentTimeMillis()
+            if (g.catalogId == null && catalogId != null) g.catalogId = catalogId
             Library.update(this@MainActivity, g)
-            settings.edit().remove("pendingUpdate").apply()
+            // The game keeps its old title line (see GameFiles.keepTitle), so
+            // remember what the new version calls itself for the next zip.
+            settings.edit().remove("pendingUpdate").putString("zipTitle.${g.id}", newTitle).apply()
             refresh()
             Toast.makeText(this@MainActivity, "Updated ${g.title}. Your saves are kept.", Toast.LENGTH_LONG).show()
+            if (catalogId != null) patchesFor(catalogId).takeIf { it.isNotEmpty() }?.let { applyPatches(g.title, File(g.dir), it) }
+        }
+    }
+
+    private fun patchesFor(catId: String?) =
+        catId?.let { id -> (catalog.ifEmpty { Catalog.cached(this) }).firstOrNull { it.id == id }?.patch }.orEmpty()
+
+    private fun sizeOf(uri: Uri): Long = if (uri.scheme == "file") File(uri.path ?: "").length()
+        else runCatching { contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
+
+    // The title in a .zip's Game.ini, read without unpacking the whole file.
+    // Null for .rar and .7z, or when the zip can't be opened this way.
+    private fun peekTitle(uri: Uri): String? =
+        if (uri.scheme == "file") GameFiles.titleInZip(uri.path ?: "")
+        else runCatching { contentResolver.openFileDescriptor(uri, "r")?.use { GameFiles.titleInZip("/proc/self/fd/${it.fd}") } }.getOrNull()
+
+    // The games in My games with this title in their own Game.ini.
+    private fun sameTitle(title: String?): List<Game> {
+        val k = GameFiles.key(title)
+        if (k.isEmpty()) return emptyList()
+        return Library.load(this).filter { g ->
+            GameFiles.key(GameFiles.title(File(g.dir)) ?: g.title) == k || GameFiles.key(settings.getString("zipTitle.${g.id}", null)) == k
+        }.sortedByDescending { it.played }
+    }
+
+    // One game's "Update from a zip": the same as the catalog's update, with a
+    // question first when the zip says it is another game.
+    private fun updateFromZip(g: Game, uri: Uri) {
+        lifecycleScope.launch {
+            val (title, same) = withContext(Dispatchers.IO) { peekTitle(uri).let { it to sameTitle(it) } }
+            if (title == null || same.any { it.id == g.id }) applyUpdate(g, uri)
+            else UpdateScreen.askOther(this@MainActivity, g, title, { applyUpdate(g, uri) }, {})
         }
     }
 
@@ -846,7 +902,7 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Update ${upd.title}?")
                 .setMessage("FanDex found ${found.name} in your Downloads. Put it in place of the old version? Your saves are kept.")
-                .setPositiveButton("Update") { _, _ -> applyUpdate(upd, found, deleteAfter = false) }
+                .setPositiveButton("Update") { _, _ -> applyUpdate(upd, Uri.fromFile(found)) }
                 .setNegativeButton("Not now", null).show()
             return
         }
@@ -1026,6 +1082,8 @@ class MainActivity : AppCompatActivity() {
                 "Send saves to another device",
                 "Get saves from another device",
                 "Save backups…",
+                "Bring back old saves…",
+                "Update from a zip…",
                 if (Engine.useNative(this, g)) "Engine: new (fast). Tap to use the old one" else if (Engine.available(this)) "Engine: old. Tap to use the new (fast) one" else "Engine: old (the only one in this build)",
                 if (g.own) "Not my own game (show catalog badges)" else if (g.catalogId == null) "This is my own game" else "See it in the catalog",
                 android.text.SpannableString("Remove from My games").apply {
@@ -1040,18 +1098,23 @@ class MainActivity : AppCompatActivity() {
                     4 -> SaveTransfer.send(this, g)
                     5 -> SaveTransfer.get(this, g, { pickSaves.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) })
                     6 -> SaveBackupScreen.show(this, g)
-                    7 -> if (Engine.available(this)) {
+                    7 -> OldSavesScreen.show(this, g)
+                    8 -> {
+                        settings.edit().putString("zipFor", g.id).apply()
+                        pickUpdateZip.launch(arrayOf("*/*"))
+                    }
+                    9 -> if (Engine.available(this)) {
                         val toNative = !Engine.useNative(this, g)
                         Engine.setNative(this, g, toNative)
                         Toast.makeText(this, if (toNative) "${g.title} will use the new engine." else "${g.title} will use the old engine.", Toast.LENGTH_LONG).show()
                     }
-                    8 -> when {
+                    10 -> when {
                         g.own -> { g.own = false; Library.update(this, g); refresh() }
                         g.catalogId == null -> { g.own = true; Library.update(this, g); refresh() }
                         else -> catalogGame(g)?.let { showGamePage(it) }
                     }
-                    9 -> AlertDialog.Builder(this)
-                        .setMessage(if (g.copied) "Remove ${g.title}? FanDex's copy of the game is deleted. Your saves are kept."
+                    11 -> AlertDialog.Builder(this)
+                        .setMessage(if (g.copied) "Remove ${g.title}? FanDex's copy of the game is deleted. Your saves are kept: if you add it again, use \"Bring back old saves\" in its options."
                             else "Remove ${g.title} from My games? The game's folder on your device isn't touched.")
                         .setPositiveButton("Remove") { _, _ -> Library.remove(this, g); refresh() }
                         .setNegativeButton("Cancel", null).show()
@@ -1151,7 +1214,22 @@ class MainActivity : AppCompatActivity() {
 
     // ---- Adding a .zip: unpacked into FanDex's own storage ----
 
+    // A game with the same title is already here: ask before unpacking when the
+    // title can be read straight from the zip, otherwise right after unpacking.
     private fun addZip(uri: Uri, deleteAfter: File? = null) {
+        val catId = pendingCatalogId.also { pendingCatalogId = null }
+        lifecycleScope.launch {
+            val (title, same) = withContext(Dispatchers.IO) { peekTitle(uri).let { it to sameTitle(it) } }
+            if (same.isEmpty()) { unpackNew(uri, deleteAfter, catId, ask = title == null); return@launch }
+            KeepAlive.stop(this@MainActivity)
+            UpdateScreen.ask(this@MainActivity, same,
+                update = { g -> applyUpdate(g, uri, deleteAfter, catalogId = catId) },
+                separate = { unpackNew(uri, deleteAfter, catId, ask = false) },
+                cancel = { deleteAfter?.delete() })
+        }
+    }
+
+    private fun unpackNew(uri: Uri, deleteAfter: File?, catId: String?, ask: Boolean) {
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
         val label = TextView(this).apply { text = "Unpacking…"; setPadding(0, 0, 0, dp(10)) }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(20), dp(24), dp(8)); addView(label); addView(bar) }
@@ -1191,13 +1269,20 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             val title = withContext(Dispatchers.IO) { Library.titleOf(dir) }
-            val catId = pendingCatalogId.also { pendingCatalogId = null }
-            Library.update(this@MainActivity, Game(Library.newId(title), title, dir.absolutePath, copied = true,
-                catalogId = catId))
-            Toast.makeText(this@MainActivity, "Added $title", Toast.LENGTH_SHORT).show()
-            refresh()
-            val patches = catId?.let { id -> (catalog.ifEmpty { Catalog.cached(this@MainActivity) }).firstOrNull { it.id == id }?.patch }.orEmpty()
-            if (patches.isNotEmpty()) applyPatches(title, dir, patches)
+            val add = {
+                Library.update(this@MainActivity, Game(Library.newId(title), title, dir.absolutePath, copied = true,
+                    catalogId = catId))
+                Toast.makeText(this@MainActivity, "Added $title", Toast.LENGTH_SHORT).show()
+                refresh()
+                patchesFor(catId).takeIf { it.isNotEmpty() }?.let { applyPatches(title, dir, it) }
+                Unit
+            }
+            val same = if (ask) withContext(Dispatchers.IO) { sameTitle(GameFiles.title(dir)) } else emptyList()
+            if (same.isEmpty()) { add(); return@launch }
+            UpdateScreen.ask(this@MainActivity, same,
+                update = { g -> applyUpdate(g, uri, unpacked = dest, catalogId = catId) },
+                separate = add,
+                cancel = { kotlin.concurrent.thread { dest.deleteRecursively() } })
         }
     }
 
