@@ -484,6 +484,8 @@ module FanDex
     hook_prof_late unless @prof_late_done
     hook_play_time unless @pt_hooked
     hook_file_char unless @fc_hooked
+    hook_font_installer unless @fi_hooked
+    hook_set_controls unless @sc_hooked
     hook_exp_diag unless @exp_hooked
     hook_pic_trace unless @pic_hooked
     hook_win_getstate unless @gs_hooked
@@ -3631,6 +3633,42 @@ module FanDex
     log("H-Mode7 effect not available here: those maps are drawn flat")
   rescue StandardError => e
     log("H-Mode7 fallback skipped: #{e.class}")
+  end
+
+  # The "Set the Controls Screen" add-on (FL, many games) replaces the buttons with
+  # its own key list in Windows numbers: its Down (0x28) is this engine's Enter, so
+  # the A button moved the cursor down (Decades). The standard buttons go back to
+  # the engine's own (FanDex has its own remapping); actions a game added to the
+  # list keep it, read as Windows numbers. The older version that asks Windows for
+  # the keys (Input.getstate) is handled by hook_win_getstate.
+  def self.hook_set_controls
+    return unless defined?(::Input) && ::Input.respond_to?(:buttonToKey) && defined?(::Keys::KEYBOARD_LIST)
+    @sc_hooked = true
+    return if ::Input.respond_to?(:getstate) || ::Keys::KEYBOARD_LIST["Enter"] != 0x0D
+    @vk_game = true
+    std = {}
+    %i[DOWN LEFT RIGHT UP ACTION BACK USE JUMPUP JUMPDOWN SPECIAL A B C X Y Z L R].each do |n|
+      v = (::Input.const_get(n) rescue nil)
+      std[v] = true unless v.nil?
+    end
+    wrap_inplace(::Input.singleton_class, :buttonToKey, tag: :setctl) { |nxt, a, b| std[a[0]] ? nil : nxt.call(*a, &b) }
+    log("Controls add-on: standard buttons use the engine's own")
+  rescue StandardError => e
+    @sc_hooked = true
+    log("Controls add-on fix skipped: #{e.class}")
+  end
+
+  # Older Essentials games copy their fonts into Windows at the title screen, say
+  # "The fonts were successfully installed" and offer to restart. The engine reads
+  # the fonts from the game's folder itself, and Yes closes the game (Infinity).
+  def self.hook_font_installer
+    return unless ::Object.const_defined?(:FontInstaller) && ::FontInstaller.respond_to?(:install)
+    @fi_hooked = true
+    wrap_inplace(::FontInstaller.singleton_class, :install, tag: :fonts) { |_nxt, _a, _b| nil }
+    log("Font installer skipped (the engine loads the game's own fonts)")
+  rescue StandardError => e
+    @fi_hooked = true
+    log("Font installer skip failed: #{e.class}")
   end
 
   # pbGetFileChar reads the first byte of a file to tell picture types apart.
