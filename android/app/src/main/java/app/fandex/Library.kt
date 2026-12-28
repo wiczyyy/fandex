@@ -84,18 +84,7 @@ object Library {
     }
 
     // The game's name from Game.ini, or the folder name.
-    fun titleOf(dir: File): String {
-        val ini = dir.listFiles()?.firstOrNull { it.name.equals("Game.ini", true) }
-        val title = ini?.let { f ->
-            runCatching {
-                val bytes = f.readBytes()
-                val text = runCatching { String(bytes, Charsets.UTF_8) }.getOrDefault("")
-                Regex("^\\s*Title\\s*=\\s*(.+?)\\s*$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
-                    .find(text)?.groupValues?.get(1)
-            }.getOrNull()
-        }
-        return title?.takeIf { it.isNotBlank() && !it.contains('�') } ?: dir.name
-    }
+    fun titleOf(dir: File): String = GameFiles.title(dir) ?: dir.name
 
     fun newId(title: String): String =
         title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifEmpty { "game" } +
