@@ -1,4 +1,6 @@
-# 0.1.399
+# 0.1.400
+- Fixed: Pokemon Infinity closed right after the title screen.
+- Fixed: in Pokemon Decades, pressing A also moved the cursor down. Other games with the same controls add-on should be better too.
 - Fixed: Pokemon Z and GS Vitro crashed on the first map. This could happen in other games too, so please try again if one of yours stopped there.
 - Fixed: battles in Pokemon Unchained froze right after sending out your Pokemon.
 - New: in a battle, the second screen now suggests who to switch to. It opens by itself when you pick Pokemon, puts the best choice first, and shows how hard each one gets hit, its strongest move and whether it's faster. Tap one to see all of its moves.
