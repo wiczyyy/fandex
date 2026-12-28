@@ -102,10 +102,10 @@ target "Input.update (not wrapped, plugin redefines)", IS, :update, -> { Input.u
 # when two plugins chain aliases on the same method AFTER FanDex: see REPORT.md.)
 class Probe; def go(x = 1); $stub_calls[:probe] += 1; x; end; end
 class Probe2; def go(x = 1); $stub_calls[:probe] += 1; x; end; end
-target "control: wrap_around (prepend kind)", -> { Probe }, :go, -> { Probe.new.go }, eng: :probe, setup: -> { FanDex.wrap_around(Probe, :go, tag: :t) { |nxt, a, b| nxt.call(*a, &b) } }
+target "control: wrap_around", -> { Probe }, :go, -> { Probe.new.go }, eng: :probe, setup: -> { FanDex.wrap_around(Probe, :go, tag: :t) { |nxt, a, b| nxt.call(*a, &b) } }
 target "control: wrap_inplace (kept-method kind)", -> { Probe2 }, :go, -> { Probe2.new.go }, eng: :probe, setup: -> { FanDex.wrap_inplace(Probe2, :go, tag: :t) { |nxt, a, b| nxt.call(*a, &b) } }
 OLD_STYLE = T.keys.select { |k| k.include?("[file/picture layers]") } + ["Audio.se_play"]
-KNOWN = ["control: wrap_around (prepend kind)"]   # known limit of the older helper, see REPORT.md
+KNOWN = []
 
 # Runs one scenario in a child process. timing: :bare (no FanDex, plugin alone), :before or :after.
 # Answer: [status, plugin_calls, engine_calls]; status is "OK" or a problem text.

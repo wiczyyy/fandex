@@ -58,14 +58,12 @@ end
 # calls super): the rename copies the plugin's layer, the plugin's super then lands on our
 # wrapper, and the two call each other until the stack runs out (World Frontier's fight
 # menu, Indigo's messages and command menu: "stack level too deep" on the native engine).
-# Here our layer is prepended and goes down with super, so whatever is reachable at call
-# time (plugin layers, a method the game redefines later) is what runs.
-#
-# One more guard: if the game aliases the name AFTER we wrapped (alias old foo; def foo;
-# old; end), the alias is a copy of our layer and it gets entered again from inside itself.
-# That second entry (same object, still inside the first) goes straight to the method we
-# found at wrap time instead of looping. A real recursion on the same object takes the
-# same shortcut, which only means our hook is skipped for the inner call.
+# All of our layers are put in place of the method and call the kept original directly
+# (see "In-place wrapping" below). Until 0.1.397 they were prepended instead. That broke
+# games that load more scripts after our layer went on: when two of them did
+# `alias old_x x; def x`, both aliases copied our prepended layer, and the first script's
+# version was silently dropped (Pokemon Z's "Sombras" and GS Vitro's "ZIK FIX" never ran
+# their Spriteset_Map set-up: "undefined method `each' for nil" on the first map, #245, #247).
 module FanDex
   # wrap_around(owner, :name, tag: :x) { |nxt, a, b| ... }
   #   The block runs on the object (self and @ivars work as in the method itself).
@@ -73,37 +71,20 @@ module FanDex
   #   original (or nxt.call(other, *args)); skip it to replace the original. Use `next`,
   #   not `return`, inside the block. tag: makes the wrap idempotent per owner and name
   #   (a second call with the same tag does nothing and returns false). reentry: a proc
-  #   (object, args, block) whose value answers a second entry from inside the first,
-  #   instead of running the method found at wrap time.
-  #   same_args: true is for methods that legitimately run inside themselves on the same
-  #   object (require inside a required file, eval inside an eval): a second entry only
-  #   counts as a loop when it carries the very same arguments.
-  def self.wrap_around(owner, name, tag: nil, reentry: nil, same_args: false, &blk)
-    return false if !tag.nil? && layered?(owner, name, tag)
-    orig = owner.instance_method(name)
-    priv = owner.private_method_defined?(name)
-    busy = same_args ? {} : {}.compare_by_identity
-    mod = ::Module.new
-    mod.send(:define_method, name) do |*a, &b|
-      key = same_args ? [__id__, a] : self
-      if busy[key]
-        next reentry.call(self, a, b) if reentry
-        next orig.bind_call(self, *a, &b)
-      end
-      busy[key] = true
+  #   (object, args, block) whose value answers a second entry on the same object from
+  #   inside the first, instead of running the method again.
+  def self.wrap_around(owner, name, tag: nil, reentry: nil, &blk)
+    return wrap_inplace(owner, name, tag: tag, &blk) unless reentry
+    busy = {}.compare_by_identity
+    wrap_inplace(owner, name, tag: tag) do |nxt, a, b|
+      next reentry.call(self, a, b) if busy[self]
+      busy[self] = true
       begin
-        nxt = proc { |*x, &y| super(*x, &y) }
-        nxt.ruby2_keywords if nxt.respond_to?(:ruby2_keywords)
         instance_exec(nxt, a, b, &blk)
       ensure
-        busy.delete(key)
+        busy.delete(self)
       end
     end
-    mod.send(:ruby2_keywords, name) if mod.respond_to?(:ruby2_keywords, true)
-    mod.send(:private, name) if priv
-    owner.send(:prepend, mod)
-    layer_mark(owner, name, tag) unless tag.nil?
-    mod
   end
 
   GATE_GO = ::Object.new.freeze
@@ -112,37 +93,10 @@ module FanDex
   # wrap_around is several times higher). gate.call(object, args) returns GATE_GO to run
   # the original, or any other value, which is then answered without running it.
   def self.wrap_gate(owner, name, tag: nil, &gate)
-    return false if !tag.nil? && layered?(owner, name, tag)
-    orig = owner.instance_method(name)
-    priv = owner.private_method_defined?(name)
-    busy = {}.compare_by_identity
-    mod = ::Module.new
-    mod.send(:define_method, name) do |*a, &b|
-      next orig.bind_call(self, *a, &b) if busy[self]
-      v = gate.call(self, a)
-      next v unless GATE_GO.equal?(v)
-      busy[self] = true
-      begin
-        super(*a, &b)
-      ensure
-        busy.delete(self)
-      end
-    end
-    mod.send(:ruby2_keywords, name) if mod.respond_to?(:ruby2_keywords, true)
-    mod.send(:private, name) if priv
-    owner.send(:prepend, mod)
-    layer_mark(owner, name, tag) unless tag.nil?
-    mod
+    wrap_inplace_gate(owner, name, tag: tag, &gate)
   end
 
-  # ---- In-place wrapping: the second kind of layer, for hooks that go on early ----
-  #
-  # wrap_around / wrap_gate above PREPEND a module. That survives a game redefining the
-  # method, but it has a cost: a game script that later does `alias old foo` (the usual
-  # RPG Maker habit) copies our prepended layer instead of the game's own method, and when
-  # two scripts chain like that, the first one's layer is dropped without any error.
-  # For methods that old games alias a lot (Graphics.update, the Input checks, ...) that
-  # would silently remove game behaviour, so those use the helpers below instead.
+  # ---- In-place wrapping ----
   #
   # wrap_inplace puts our method where the engine's method lives (like the old rename
   # trick) but never calls through a NAME: the method that was there is kept as an object
@@ -681,25 +635,15 @@ module FanDex
     names.each_with_index do |m, mi|
       next unless ::Game_Map.method_defined?(m) && !layered?(::Game_Map, m, :memo)
       layer_mark(::Game_Map, m, :memo)
-      # Hot path (called many times a frame): its own prepended layer, which looks for a
-      # kept answer first and only then goes down with super (guarded like wrap_around).
-      orig = ::Game_Map.instance_method(m)
-      busy = {}.compare_by_identity
-      layer = ::Module.new
+      # Hot path (called many times a frame): looks for a kept answer first and only
+      # then runs the kept method (in place, like wrap_inplace).
+      orig = origin_method(::Game_Map, m)
       # Some games (Reborn) take only x and y; others also take a bridge flag.
       # Hand the game exactly the arguments the caller gave (never add a third one:
       # Reborn's terrain_tag(x, y) stopped with "given 3, expected 2", #224).
-      layer.send(:define_method, m) do |x, y = nil, *rest|
-        if busy[self]
-          return orig.bind_call(self, x, y, *rest)
-        end
+      ::Game_Map.send(:define_method, m) do |x, y = nil, *rest|
         unless rest.length <= 1 && x.is_a?(::Integer) && y.is_a?(::Integer) && x >= 0 && y >= 0 && x < 4096 && y < 4096
-          busy[self] = true
-          begin
-            return super(x, y, *rest)
-          ensure
-            busy.delete(self)
-          end
+          next orig.bind_call(self, x, y, *rest)
         end
         extra = rest[0]
         # Checked once a frame (not on every call): table writes, map change, bridge.
@@ -715,16 +659,9 @@ module FanDex
         end
         h = c[:h]
         key = (((x << 12) | y) << 4) | (mi << 2) | (rest.empty? ? 0 : (extra ? 1 : 2))
-        return h[key] if h.key?(key)
-        busy[self] = true
-        begin
-          r = super(x, y, *rest)
-        ensure
-          busy.delete(self)
-        end
-        h[key] = r
+        next h[key] if h.key?(key)
+        h[key] = orig.bind_call(self, x, y, *rest)
       end
-      ::Game_Map.send(:prepend, layer)
     end
     o = ::Object
     if o.private_method_defined?(:pbEventCommentInput) && !layered?(o, :pbEventCommentInput, :memo)
@@ -1648,6 +1585,22 @@ module FanDex
 end
 
 module FanDex
+  # When a script inside a map event fails, Essentials v19+ stops with an
+  # EventScriptError whose own message is empty (Riviera, #246): the event, its
+  # script and the real error are kept beside it. Put them in the report.
+  def self.explain_event_error(e)
+    return if @event_error.equal?(e) || !e.respond_to?(:event_message)
+    @event_error = e
+    text = e.event_message.to_s
+    log("Event script error: " + text.gsub(/\r?\n+/, " | ")[0, 1800]) unless text.empty?
+    c = e.cause
+    log("Real error: #{c.class}: #{c.message.to_s[0, 300]} at #{(c.backtrace || [])[0, 8].join(' < ')[0, 900]}") if c
+  rescue StandardError
+    nil
+  end
+end
+
+module FanDex
   # The engine runs all the game's scripts again when a Reset ends them (F12, or
   # the game raising it). Two ways that never stops (Pokemon Riviera, #244: all
   # scripts run about once a second for 90 s, nothing drawn):
@@ -1720,6 +1673,7 @@ FanDex.wrap_inplace(TOPLEVEL_BINDING.receiver.singleton_class, :eval, tag: :scri
     retry
   rescue ::Exception => e
     FanDex::Breadcrumb.done(bc, "raised #{e.class}")
+    FanDex.explain_event_error(e)
     raise
   end
 end
@@ -5470,8 +5424,6 @@ module FanDex
     return if @map_tileset_hooked
     return unless defined?(::Spriteset_Map) && defined?(::Game_Map)
     @map_tileset_hooked = true
-    # Prepended through wrap_around, which also copes with a game that aliases
-    # initialize itself after this (the loop guard in wrap_around).
     wrap_around(::Spriteset_Map, :initialize, tag: :tileset) do |nxt, args, b|
       (FanDex.check_map_tileset(args[0].is_a?(::Game_Map) ? args[0] : $game_map) rescue nil)
       nxt.call(*args, &b)
