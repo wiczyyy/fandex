@@ -13,8 +13,43 @@ import kotlin.concurrent.thread
 
 // The questions FanDex asks when a zip is a game you already have.
 object UpdateScreen {
+    // "today, 8:52 PM": two copies of a game are often played the same day.
+    fun moment(ctx: Context, t: Long): String {
+        val time = android.text.format.DateFormat.getTimeFormat(ctx).format(t)
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+        val cal = java.util.Calendar.getInstance()
+        if (day.format(t) == day.format(cal.time)) return "today, $time"
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        if (day.format(t) == day.format(cal.time)) return "yesterday, $time"
+        return android.text.format.DateFormat.getMediumDateFormat(ctx).format(t) + ", $time"
+    }
+
     private fun played(act: Activity, g: Game) =
-        if (g.played > 0) "last played " + android.text.format.DateFormat.getMediumDateFormat(act).format(g.played) else "not played yet"
+        if (g.played > 0) "last played ${moment(act, g.played)}" else "not played yet"
+
+    private fun lastSaved(act: Activity, g: Game): Long =
+        GameFiles.titleFolders(Setup.savesDir(act, g)).flatMap { GameFiles.saveFiles(it) }.maxOfOrNull { it.lastModified() } ?: 0L
+
+    // One copy among several: when it was played, saved and last updated, with
+    // the latest of each marked, so they can be told apart.
+    private fun copyRow(act: Activity, k: SaveTransfer.Kit, g: Game, saved: Long, newestSave: Boolean, newestFiles: Boolean, onTap: () -> Unit): View {
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = k.round(Color.rgb(0x1D, 0x1A, 0x24), 14, if (newestSave) k.teal else Color.argb(26, 255, 255, 255))
+            setPadding(k.dp(14), k.dp(10), k.dp(10), k.dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = k.dp(8) }
+        }
+        val words = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        fun line(t: String, size: Float, color: Int, bold: Boolean = false) = words.addView(TextView(act).apply {
+            text = t; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD })
+        line(g.title, 15f, Color.WHITE, true)
+        line(if (saved > 0) "Saved ${moment(act, saved)}" + (if (newestSave) "  ·  newest save" else "") else "No save yet", 13f, if (newestSave) k.teal else Color.WHITE, newestSave)
+        line(played(act, g).replaceFirstChar { it.uppercase() }, 12.5f, k.soft)
+        line("Game files from ${moment(act, g.added)}" + (if (newestFiles) "  ·  newest" else ""), 12.5f, k.soft)
+        row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(k.button("Update", true, onTap).apply { textSize = 13f; setPadding(k.dp(18), k.dp(9), k.dp(18), k.dp(9)) })
+        return row
+    }
 
     private fun promise(g: Game) = "Your saves are backed up first, and your saves and settings stay as they are." +
         if (!g.copied) "\n\nThis changes the game's own folder on your device: ${File(g.dir).name}" else ""
@@ -28,10 +63,16 @@ object UpdateScreen {
         val one = same.singleOrNull()
         k.card.addView(k.title(if (one != null) "Update ${one.title}?" else "Update which one?"))
         k.card.addView(k.body(if (one != null) "You already have this game (${played(act, one)}). ${promise(one)}"
-            else "You have this game ${same.size} times. Your saves are backed up first, and saves and settings stay as they are.", 14.5f).apply { setPadding(0, k.dp(6), 0, k.dp(16)) })
-        for (g in same) {
-            k.card.addView(k.button(if (one != null) "Update" else "Update ${g.title}\n${played(act, g)}", true) { pick { update(g) } })
+            else "You have ${same.size} copies of this game. Pick the one with the save you want to carry on with. Saves are backed up first.", 14.5f).apply { setPadding(0, k.dp(6), 0, k.dp(16)) })
+        if (one != null) {
+            k.card.addView(k.button("Update", true) { pick { update(one) } })
             k.card.addView(k.gap(8))
+        } else {
+            val saved = same.associate { it.id to lastSaved(act, it) }
+            val topSave = saved.values.maxOrNull() ?: 0L
+            val topFiles = same.maxOf { it.added }
+            for (g in same.sortedByDescending { saved[it.id] ?: 0L })
+                k.card.addView(copyRow(act, k, g, saved[g.id] ?: 0L, topSave > 0 && saved[g.id] == topSave, g.added == topFiles) { pick { update(g) } })
         }
         k.card.addView(k.button("Add as separate game", false) { pick(separate) })
         k.card.addView(cancelText(act, k, "Cancel"))
@@ -69,7 +110,7 @@ object OldSavesScreen {
     fun find(ctx: Context): List<GameFiles.Old> =
         GameFiles.oldSaves(roots(ctx), Library.load(ctx).map { it.id }.toSet())
 
-    private fun date(ctx: Context, t: Long) = android.text.format.DateFormat.getMediumDateFormat(ctx).format(t)
+    private fun date(ctx: Context, t: Long) = UpdateScreen.moment(ctx, t)
 
     fun show(act: Activity, game: Game) {
         val k = SaveTransfer.Kit(act)

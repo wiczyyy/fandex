@@ -1038,7 +1038,9 @@ class MainActivity : AppCompatActivity() {
             setTextColor(ink)
         })
         text.addView(TextView(this).apply {
-            this.text = (if (g.played > 0) "Last played " + android.text.format.DateFormat.getDateFormat(this@MainActivity).format(g.played) else "Not played yet") +
+            // Two copies of the same game: the time too, to tell them apart.
+            val twin = games.any { it.id != g.id && GameFiles.key(it.title) == GameFiles.key(g.title) }
+            this.text = (if (g.played > 0) "Last played " + (if (twin) UpdateScreen.moment(this@MainActivity, g.played) else android.text.format.DateFormat.getDateFormat(this@MainActivity).format(g.played)) else "Not played yet") +
                 (if (g.screen == "wide") " · Widescreen" else "")
             textSize = 13f
             setTextColor(soft)
