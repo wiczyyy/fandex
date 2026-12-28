@@ -3042,6 +3042,15 @@ module FanDex
             end
             found = FanDex::Paths.raw_exist?(q)
             FanDex::Paths.note_missing(a[0]) unless found
+            # A game made for typing names on a keyboard may not ship the letter
+            # grid's panels (Xenoverse): the letters are drawn on this picture, so
+            # an empty stand-in hid them all. Give a plain light panel.
+            if !found && a[0] =~ /overlay_tab_\d+(\.png)?\z/i
+              kept_init.bind_call(self, 468, 210)
+              fill_rect(0, 0, 468, 210, ::Color.new(72, 80, 96))
+              fill_rect(2, 2, 464, 206, ::Color.new(240, 244, 248))
+              next self
+            end
             a = [q]
             if found
               st = FanDex::PicMemo.stamp(q)
@@ -4989,6 +4998,57 @@ module FanDex
     @input_rehooked = true
     log("Keyboard re-hook skipped: #{e.class}")
   end
+end
+
+# The engine knows a font by its family name and by its full name ("Barlow
+# Condensed ExtraBold"), but it can't open one it only knows by the full name:
+# it asks for an empty file name and the first text drawn stops the game with
+# "failed to load font" (Xenoverse, at the boy or girl choice). Try each new name
+# once; if it can't be opened, use the family it starts with, then the engine's own.
+module FanDex
+  FONT_NAMES = {}
+
+  def self.font_opens?(name)
+    b = ::Bitmap.new(8, 8)
+    b.font.name = name
+    b.text_size("A")
+    true
+  rescue ::StandardError, ::MKXPError => e   # the engine's own error isn't a StandardError
+    e.message.to_s !~ /failed to load font/i
+  ensure
+    (b.dispose if b) rescue nil
+  end
+
+  def self.usable_font(name)
+    return name.map { |n| usable_font(n) } if name.is_a?(::Array)
+    return name unless name.is_a?(::String) && !name.empty?
+    known = FONT_NAMES[name]
+    return known if known
+    key = name.dup.freeze
+    FONT_NAMES[key] = key   # also what the check below sees, so it runs once
+    return name if !(::Font.exist?(key) rescue false) || font_opens?(key)
+    words = key.split(" ")
+    pick = nil
+    (words.size - 1).downto(1) do |n|
+      t = words[0, n].join(" ")
+      next unless (::Font.exist?(t) rescue false) && font_opens?(t)
+      pick = t
+      break
+    end
+    FONT_NAMES[key] = (pick || "").freeze
+    log("Font #{key.inspect} can't be opened by the engine: using #{pick ? pick.inspect : "its own font"}")
+    FONT_NAMES[key]
+  rescue ::StandardError
+    name
+  end
+
+  if defined?(::Font) && defined?(::Bitmap) && ::Font.respond_to?(:exist?) && defined?(::MKXPError)
+    wrap_inplace(::Font, :name=, tag: :fontname) { |nxt, a, _b| nxt.call(FanDex.usable_font(a[0])) }
+    wrap_inplace(::Font, :initialize, tag: :fontname) { |nxt, a, b| a.empty? ? nxt.call(&b) : nxt.call(FanDex.usable_font(a[0]), *a[1..-1], &b) }
+    wrap_inplace(::Font.singleton_class, :default_name=, tag: :fontname) { |nxt, a, _b| nxt.call(FanDex.usable_font(a[0])) }
+  end
+rescue ::StandardError => e
+  log("Font name check skipped: #{e.class}")
 end
 
 # Some games (Pokemon World Frontier) call Input.dir4(something) or
