@@ -208,7 +208,11 @@ async function announce(env, dry) {
     if (!rr.ok) throw new Error("notes " + rr.status);
     const text = await rr.text();
     const lines = text.split("\n").map((l) => l.trim());
-    if (lines[0] === "# " + version) notes = lines.slice(1).filter(Boolean);
+    if (lines[0] === "# " + version) {
+      // Only this version's notes: the file keeps the older ones below, each under its own "# ".
+      const next = lines.findIndex((l, i) => i > 0 && /^# /.test(l));
+      notes = lines.slice(1, next < 0 ? undefined : next).filter(Boolean);
+    }
   } catch (e) { notes = null; }
   if (notes) {
     await discord(env, `/channels/${env.ANNOUNCE_CHANNEL}/messages`, "POST", {
