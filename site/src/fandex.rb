@@ -3507,7 +3507,7 @@ module FanDex
               # games load twice while starting (Unchained). It is only read,
               # so the second load gets the copy already in memory.
               key = a[0].to_s
-              if key =~ /PkmnAnimations\.(rxdata|rvdata2?|dat)\z/i && FanDex::DATA_MEMO.key?(key)
+              if a.size == 1 && key =~ /PkmnAnimations\.(rxdata|rvdata2?|dat)\z/i && FanDex::DATA_MEMO.key?(key)
                 FanDex.log("Data: reused #{key} already in memory") if (FanDex::DATA_MEMO[:said] ||= {})[key].nil? && (FanDex::DATA_MEMO[:said][key] = true)
                 next FanDex::DATA_MEMO[key]
               end
@@ -3516,7 +3516,9 @@ module FanDex
               begin
                 r = kept_load.bind_call(self, *a, &b)
                 FanDex.map_step("read #{key}") if key.include?("Map")
-                FanDex::DATA_MEMO[key] = r if key =~ /PkmnAnimations\.(rxdata|rvdata2?|dat)\z/i
+                # Not a raw read (load_data(name, true) answers with the file's bytes):
+                # Unchained does that first, and its battles then got text for animations.
+                FanDex::DATA_MEMO[key] = r if a.size == 1 && !r.is_a?(::String) && key =~ /PkmnAnimations\.(rxdata|rvdata2?|dat)\z/i
                 r
               ensure
                 took = Time.now - t
