@@ -1640,6 +1640,52 @@ module FanDex
   end
 end
 
+module FanDex
+  # Two add-ons that both write "alias NAME initialize" in the same class end up
+  # calling each other forever ("stack level too deep" at the start: Soulstones 2,
+  # _wildmsg_initialize in PokemonSystem). The second add-on's NAME gets its own
+  # spelling, all through that file. Running the same file again is not a clash.
+  ALIAS_OWNER = {}
+
+  def self.fix_alias_clash(src, file)
+    return src unless src.is_a?(::String) && file.is_a?(::String) && src.include?("alias")
+    klass = nil
+    out = src
+    src.each_line do |l|
+      if l =~ /^\s*class\s+([A-Z][\w:]*)/
+        klass = $1
+      elsif l =~ /^\s*(?:class\s*<<|module\s)/
+        klass = nil
+      elsif klass && l =~ /^\s*alias\s+:?(\w+)\s+:?initialize\b/
+        name = $1
+        owner = (ALIAS_OWNER[[klass, name]] ||= file)
+        next if owner == file
+        mine = "#{name}__fandex#{ALIAS_OWNER.size}"
+        out = out.gsub(/(?<![\w@$])#{name}(?!\w)/, mine)
+        log("Add-on #{file}: #{name} in #{klass} was already taken by #{owner}, renamed")
+      end
+    end
+    out
+  rescue ::StandardError => e
+    log("Add-on name check skipped: #{e.class}")
+    src
+  end
+
+  # Add-ons are run by PluginManager's own eval, which the wrapper below never sees.
+  def self.hook_plugin_eval
+    return if @pe_hooked || !::Object.const_defined?(:PluginManager)
+    pm = ::PluginManager
+    return unless pm.respond_to?(:runPlugins)
+    @pe_hooked = true
+    return if pm.singleton_class.method_defined?(:eval, false)
+    pm.define_singleton_method(:eval) do |src, bnd = ::TOPLEVEL_BINDING, file = "(eval)", line = 1|
+      ::Kernel.eval(::FanDex.fix_alias_clash(src, file), bnd, file, line)
+    end
+  rescue ::StandardError => e
+    log("Add-on hook skipped: #{e.class}")
+  end
+end
+
 FanDex.wrap_inplace(TOPLEVEL_BINDING.receiver.singleton_class, :eval, tag: :scripts) do |nxt, a, _blk|
   src, bnd, file, line = a
   FanDex.scripts_restarted(file, $!)
@@ -1648,6 +1694,7 @@ FanDex.wrap_inplace(TOPLEVEL_BINDING.receiver.singleton_class, :eval, tag: :scri
   FanDex.note_script(file, src)
   src = FanDex.fix_byte_index(src)
   src = FanDex.skip_crashing_script(file, src)
+  FanDex.hook_plugin_eval
   tries = 0
   begin
     r = file ? (line ? nxt.call(src, bnd, file, line) : nxt.call(src, bnd, file)) : nxt.call(src, bnd)
