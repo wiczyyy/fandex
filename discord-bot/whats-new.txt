@@ -1,5 +1,6 @@
-# 0.1.404
+# 0.1.405
 - New: you can add extra files to a game. If a game comes in two zips, or has a patch, hold it in My games and pick "Add extra files". Your saves stay as they are.
+- Fixed: tapping your first move on the second screen also changed the game speed in some games.
 - Fixed: some games could restart by themselves over a small error.
 - Fixed: Pokemon Zirconium ignored every button on its title screen. Other older games with the same problem should work now too.
 - Fixed: Pokemon Soulstones 2 crashed right at the start.
