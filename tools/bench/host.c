@@ -21,7 +21,9 @@ static uintptr_t getfb(void){return fbo;}
 static retro_proc_address_t gpa(const char*s){return (retro_proc_address_t)eglGetProcAddress(s);}
 static char*ok_[4000],*od[4000];static int no;
 static const char* var(const char*k){ if(!strncmp(k,"mkxp-z_preload-",15))return "enabled"; if(!strcmp(k,"mkxp-z_frameSkip"))return "disabled"; if(!strcmp(k,"mkxp-z_subImageFix"))return "default"; if(!strcmp(k,"mkxp-z_syntaxTransform"))return getenv("OLDRUBY")?"2":"inherit"; for(int i=0;i<no;i++)if(!strcmp(ok_[i],k))return od[i];return NULL;}
+static retro_keyboard_event_t kbcb;
 static bool env(unsigned c,void*d){switch(c){
+ case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: kbcb=((const struct retro_keyboard_callback*)d)->callback;return true;
  case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:((struct retro_log_callback*)d)->log=logf_;return true;
  case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:*(const char**)d=sysd;return true;
  case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:*(const char**)d=savd;return true;
@@ -40,7 +42,8 @@ static bool env(unsigned c,void*d){switch(c){
  default:return false;}}
 static void vid(const void*p,unsigned w,unsigned h,size_t pi){if(p){vw=w;vh=h;}}
 static void as(int16_t a,int16_t b){} static size_t ab(const int16_t*d,size_t f){return f;}
-static void ip(void){} static int16_t is(unsigned p,unsigned dev,unsigned i,unsigned id){if(p||dev!=RETRO_DEVICE_JOYPAD)return 0;if(id==RETRO_DEVICE_ID_JOYPAD_MASK){int m=0;for(int k=0;k<16;k++)if(pad[k])m|=1<<k;return m;}return id<16?pad[id]:0;}
+static void ip(void){} static unsigned char kb[512];
+static int16_t is(unsigned p,unsigned dev,unsigned i,unsigned id){if(!p&&(dev&255)==RETRO_DEVICE_KEYBOARD)return id<512?kb[id]:0;if(p||dev!=RETRO_DEVICE_JOYPAD)return 0;if(id==RETRO_DEVICE_ID_JOYPAD_MASK){int m=0;for(int k=0;k<16;k++)if(pad[k])m|=1<<k;return m;}return id<16?pad[id]:0;}
 static const char*bn[16]={"b","y","select","start","up","down","left","right","a","x","l","r","l2","r2","l3","r3"};
 static int btn(const char*s){for(int i=0;i<16;i++)if(!strcmp(s,bn[i]))return i;fprintf(stderr,"BENCH: no button %s\n",s);return 15;}
 static void (*rrun)(void);
@@ -64,6 +67,7 @@ int main(int c,char**v){ // core game.ini system saves cmds
  struct retro_system_av_info av;p_retro_get_system_av_info(&av);if(hw.context_reset)hw.context_reset();
  char l[512],a[64],b[400];while(!stop&&fgets(l,512,cf)){int k=sscanf(l,"%63s %399s",a,b),nn=4;if(k<1||*a=='#')continue;
   if(!strcmp(a,"quit"))break;else if(!strcmp(a,"run"))step(atoi(b));else if(!strcmp(a,"shot")){shot(b);}
+  else if(!strcmp(a,"touch")){int c=atoi(b);kb[294]=kb[c]=1;if(kbcb){kbcb(1,294,0,0);kbcb(1,c,0,0);}step(6);kb[294]=kb[c]=0;if(kbcb){kbcb(0,c,0,0);kbcb(0,294,0,0);}step(60);} /* the second screen: F13 + a key */
   else if(!strcmp(a,"press")){sscanf(l,"%*s %*s %d",&nn);int z=btn(b);pad[z]=1;step(nn);pad[z]=0;step(8);}else if(!strcmp(a,"hold"))pad[btn(b)]=1;else if(!strcmp(a,"release"))pad[btn(b)]=0;
   fprintf(stderr,"BENCH: frame %ld after: %s",frames,l);}
  fprintf(stderr,"BENCH: finished, frames %ld, stopped=%d\n",frames,stop);fflush(0);_exit(stop?1:0);}

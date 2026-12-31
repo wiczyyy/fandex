@@ -807,7 +807,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
         when (battleView) { "moves" -> buildBattleMoves(b); "swap" -> buildSwap(b); else -> buildBattleInfo(b) }
     }
 
-    // Touch battle goes to the game as a key press (F13 + a letter), set by the
+    // Touch battle goes to the game as a key press (F13 + a number-pad key: letters
+    // are games' own shortcuts, and Q is often the speed-up key), set by the
     // game screen; the note file is only a fallback.
     var touch: ((Int) -> Unit)? = null
     // Saves the game now (the same as Save now in the game menu), set by the game screen.
@@ -818,8 +819,8 @@ class CompanionPanel(ctx: Context, private val gameDir: File, private val savesD
     private fun sendBattle(act: String, index: Int = 0) {
         performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         val key = when (act) {
-            "move" -> "qwer".getOrNull(index)?.code
-            "bag" -> 'b'.code; "party" -> 'p'.code; "run" -> 'n'.code
+            "move" -> listOf(257, 259, 261, 263).getOrNull(index) // number pad 1 3 5 7
+            "bag" -> 265; "party" -> 267; "run" -> 268             // number pad 9 / *
             else -> null
         }
         touch?.let { t -> if (key != null) { t(key); return } }

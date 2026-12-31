@@ -652,7 +652,7 @@ open class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener 
 
     // Cheats for Pokémon Essentials games. The app holds F13 and taps a
     // number key; FanDex's game script does the rest.
-    // Touch battle: hold F13, tap the letter for the move or action, let go.
+    // Touch battle: hold F13, tap the number-pad key for the move or action, let go.
     private fun touchKey(code: Int) {
         ui.post {
             session.sendKeyboardEvent(true, 294, 0)

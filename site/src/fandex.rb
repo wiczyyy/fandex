@@ -6878,10 +6878,11 @@ module FanDex
       # and the game picks it as if the cursor moved there and A was pressed.
       attr_accessor :press_use
 
-      # The app holds F13 and taps a letter: Q W E R = moves 1-4, B = Bag,
-      # P = Pokémon, N = Run. (Keys reach the game at once; files can lag.)
-      TOUCH_KEYS = { 20 => ["move", 0], 26 => ["move", 1], 8 => ["move", 2], 21 => ["move", 3],
-                     5 => ["bag", 0], 19 => ["party", 0], 17 => ["run", 0] }
+      # The app holds F13 and taps a number-pad key: 1 3 5 7 = moves 1-4, 9 = Bag,
+      # / = Pokémon, * = Run. (Keys reach the game at once; files can lag.) These
+      # were letters, but games use those: move 1 was Q, the speed-up key (Riviera).
+      TOUCH_KEYS = { 89 => ["move", 0], 91 => ["move", 1], 93 => ["move", 2], 95 => ["move", 3],
+                     97 => ["bag", 0], 84 => ["party", 0], 85 => ["run", 0] }
 
       def touch_keys
         return unless defined?(::Input) && ::Input.respond_to?(:fandex_pressex?)
