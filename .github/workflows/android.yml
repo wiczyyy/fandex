@@ -547,6 +547,7 @@ jobs:
           name: FanDex-apk
           path: FanDex.apk
       - name: Publish release
+        if: false
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
