@@ -1,0 +1,11 @@
+diff --git a/binding/binding-util.cpp b/binding/binding-util.cpp
+--- a/binding/binding-util.cpp
++++ b/binding/binding-util.cpp
+@@ -58,6 +58,7 @@ RbData::~RbData() {}
+ 
+ /* Indexed with Exception::Type */
+ const RbException excToRbExc[] = {
++    RuntimeError, /* Ok: first in Exception::Type, never raised */
+     RGSS,        /* RGSSError          */
+     Reset,       /* Reset/RGSSReset */
+     ErrnoENOENT, /* NoFileError        */

@@ -4028,6 +4028,32 @@ module FanDex
     log("Face picture hook skipped: #{e.class}")
   end
 
+  # Windows answers "is this key down" at any time. This engine only looks at the
+  # buttons in its own Input.update, and some games' key code replaces that without
+  # ever calling it, so no button was ever down (Zirconium, stuck on its title).
+  # When the engine's update isn't being called, call it once for each frame.
+  if defined?(::Input) && ::Input.respond_to?(:update) && !const_defined?(:ENGINE_INPUT_UPDATE, false)
+    m = ::Input.method(:update)
+    m = m.super_method while m.super_method   # the engine's own, under anything put on top
+    ENGINE_INPUT_UPDATE = m.unbind
+    wrap_inplace(::Input.singleton_class, :update, tag: :polled) do |nxt, a, blk|
+      ::FanDex.instance_variable_set(:@engine_polled, true)
+      nxt.call(*a, &blk)
+    end
+  end
+
+  def self.poll_buttons
+    return if @engine_polled || !const_defined?(:ENGINE_INPUT_UPDATE, false)
+    f = ::Graphics.frame_count
+    return if f == @polled_frame
+    @polled_frame = f
+    ENGINE_INPUT_UPDATE.bind_call(::Input)
+    unless @poll_logged
+      @poll_logged = true
+      log("Buttons: this game never refreshes them itself, so FanDex does")
+    end
+  end
+
   def self.hook_win_getstate
     return unless defined?(::Input) && ::Input.respond_to?(:getstate) && ::Input.respond_to?(:fandex_pressex?)
     loc = (::Input.method(:getstate).source_location rescue nil)
@@ -4037,6 +4063,7 @@ module FanDex
       def getstate(key)
         k = key.to_i
         return false if k <= 2 # mouse buttons
+        FanDex.poll_buttons
         v = fandex_pressex?(FanDex.vk_to_scancode(k)) || (k == 0x10 && fandex_pressex?(229)) ? true : false
         # One handheld button presses several keys at once (B = X and Esc, A =
         # Z and Shift, C = C, Enter and Space). The game checks them one after
@@ -4056,6 +4083,9 @@ module FanDex
       end
     end
     log("Keys: Windows key numbers translated for this game's own key code")
+    # It also asks Windows whether the game's window is in front before it
+    # believes a key. Here there is only the game (Zirconium got "no" every time).
+    ::Object.send(:define_method, :pbSameThread) { |*_a| true } if ::Object.private_method_defined?(:pbSameThread) || ::Object.method_defined?(:pbSameThread)
   rescue StandardError => e
     @gs_hooked = true
     log("Key translation skipped: #{e.class}")
@@ -5060,7 +5090,7 @@ module FanDex
     b.font.name = name
     b.text_size("A")
     true
-  rescue ::StandardError, ::MKXPError => e   # the engine's own error isn't a StandardError
+  rescue ::StandardError, ::MKXPError, ::SDLError => e   # the engine's own error isn't a StandardError
     e.message.to_s !~ /failed to load font/i
   ensure
     (b.dispose if b) rescue nil
@@ -5089,7 +5119,7 @@ module FanDex
     name
   end
 
-  if defined?(::Font) && defined?(::Bitmap) && ::Font.respond_to?(:exist?) && defined?(::MKXPError)
+  if defined?(::Font) && defined?(::Bitmap) && ::Font.respond_to?(:exist?) && defined?(::MKXPError) && defined?(::SDLError)
     wrap_inplace(::Font, :name=, tag: :fontname) { |nxt, a, _b| nxt.call(FanDex.usable_font(a[0])) }
     wrap_inplace(::Font, :initialize, tag: :fontname) { |nxt, a, b| a.empty? ? nxt.call(&b) : nxt.call(FanDex.usable_font(a[0]), *a[1..-1], &b) }
     wrap_inplace(::Font.singleton_class, :default_name=, tag: :fontname) { |nxt, a, _b| nxt.call(FanDex.usable_font(a[0])) }

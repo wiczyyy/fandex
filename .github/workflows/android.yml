@@ -148,6 +148,7 @@ jobs:
           # starting sizes for Ruby's garbage collector so it runs less often.
           git -C mkxp-z apply ../engine-patches/android/mkxp-z-fandex-android-ruby-cflags.patch
           git -C mkxp-z apply ../engine-patches/android/mkxp-z-fandex-gc-env.patch
+          git -C mkxp-z apply ../engine-patches/android/mkxp-z-fandex-error-types.patch
       - name: Build
         run: |
           # The newest NDK's C++ library breaks a bundled audio library (fmt), so use NDK 26.
@@ -302,6 +303,7 @@ jobs:
           git apply ../engine-patches/android/mkxp-z-fandex-gc-env.patch
           git apply ../spike/core/native-ruby-core.patch
           git apply ../spike/core/native-syntax-transform.patch
+          git apply ../engine-patches/android/mkxp-z-fandex-error-types.patch
           # Smoother memory clean-up: bigger starting heap, fewer full clean-ups
           sed -i 's|set_env("RUBY_GC_HEAP_0_INIT_SLOTS", "250000");|set_env("RUBY_GC_HEAP_0_INIT_SLOTS", "600000");\n        set_env("RUBY_GC_HEAP_OLDOBJECT_LIMIT_FACTOR", "3.0");\n        set_env("RUBY_GC_HEAP_FREE_SLOTS_MIN_RATIO", "0.30");|' binding/retro-native.cpp
           grep -q RUBY_GC_HEAP_OLDOBJECT_LIMIT_FACTOR binding/retro-native.cpp
