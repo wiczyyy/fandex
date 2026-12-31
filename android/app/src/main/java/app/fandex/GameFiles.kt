@@ -87,6 +87,37 @@ object GameFiles {
         }
     }
 
+    // ---- Extra files (a second part, a patch) ----
+
+    private val GAME_FOLDERS = setOf("audio", "graphics", "data", "fonts", "plugins", "scripts", "pbs", "movies", "mods")
+    private val AUDIO_FOLDERS = setOf("bgm", "bgs", "me", "se")
+
+    // Which unpacked folder holds the extra files, and where in the game it
+    // goes. Zips often wrap everything in a folder or two of their own.
+    fun extrasRoot(unpacked: File, game: File): Pair<File, File>? {
+        val gameFiles = game.listFiles().orEmpty().filter { it.isFile }.map { it.name.lowercase() }.toSet()
+        var level = listOf(unpacked)
+        repeat(4) {
+            for (d in level) {
+                val kids = d.listFiles().orEmpty()
+                val dirs = kids.filter { it.isDirectory }.map { it.name.lowercase() }
+                if (dirs.any { it in GAME_FOLDERS }) return d to game
+                if (dirs.any { it in AUDIO_FOLDERS }) return d to (game.listFiles()?.firstOrNull { it.isDirectory && it.name.equals("Audio", true) } ?: File(game, "Audio"))
+                if (kids.any { it.isFile && it.name.lowercase() in gameFiles }) return d to game
+            }
+            level = level.flatMap { d -> d.listFiles().orEmpty().filter { it.isDirectory && it.name != "__MACOSX" } }
+        }
+        return null
+    }
+
+    class Extras(val files: Int, val replaces: Int, val what: List<String>)
+
+    fun extras(from: File, to: File): Extras {
+        val steps = plan(from, to)
+        val what = steps.map { it.from.relativeTo(from).path }.filter { '/' in it }.map { it.substringBefore('/') }.distinct().sortedBy { it.lowercase() }
+        return Extras(steps.size, steps.count { it.to.isFile }, what)
+    }
+
     // The engine names a game's save folder after its title. If the new version
     // calls itself something else ("... v1.3"), its saves would seem to be gone,
     // so the new files keep the old title line.

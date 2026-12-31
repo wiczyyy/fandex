@@ -67,6 +67,14 @@ class MainActivity : AppCompatActivity() {
         if (uri != null && g != null) updateFromZip(g, uri)
     }
 
+    // "Add extra files" on one game, kept the same way.
+    private val pickExtrasZip = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = settings.getString("extrasFor", null)
+        settings.edit().remove("extrasFor").apply()
+        val g = Library.load(this).firstOrNull { it.id == id }
+        if (uri != null && g != null) addExtras(g, uri)
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     // ---- Look: dark glass, like the in-game controls ----
@@ -460,6 +468,64 @@ class MainActivity : AppCompatActivity() {
         return Library.load(this).filter { g ->
             GameFiles.key(GameFiles.title(File(g.dir)) ?: g.title) == k || GameFiles.key(settings.getString("zipTitle.${g.id}", null)) == k
         }.sortedByDescending { it.played }
+    }
+
+    // Puts a second part or a patch (a zip without a whole game in it) into a
+    // game: unpack, say what is in it, then move the files over.
+    private fun addExtras(g: Game, zip: Uri?, unpacked: File? = null) {
+        lifecycleScope.launch {
+            if (zip != null && withContext(Dispatchers.IO) { peekTitle(zip) } != null) { updateFromZip(g, zip); return@launch }
+            val tmp = unpacked ?: File(filesDir, "games/extras-" + System.currentTimeMillis().toString(36))
+            val fail = { m: String ->
+                Thread { tmp.deleteRecursively() }.start()
+                AlertDialog.Builder(this@MainActivity).setTitle("Couldn't add the files").setMessage(m).setPositiveButton("OK", null).show()
+            }
+            if (zip != null) {
+                val (dlg, bar, label) = progressDialog("Adding files to ${g.title}", "Unpacking…")
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val e = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val total = sizeOf(zip)
+                        if (isRarOr7z(zip)) unarchive(zip, tmp) { _, name -> runOnUiThread { label.text = "Unpacking… ${name.substringAfterLast('/')}" } }
+                        else unzipAny(zip, tmp, total) { done, _ -> runOnUiThread { showProgress(bar, label, "Unpacking…", done, total) } }
+                    }.exceptionOrNull()
+                }
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                dlg.dismiss()
+                if (e != null) { fail("It may not be a .zip, .rar or .7z, or it may be damaged. ${g.title} wasn't changed.\n\n(${e.message})"); return@launch }
+            }
+            val found = withContext(Dispatchers.IO) { GameFiles.extrasRoot(tmp, File(g.dir))?.let { it to GameFiles.extras(it.first, it.second) } }
+            if (found == null || found.second.files == 0) {
+                fail("FanDex can't tell where these files belong: there's no Audio, Graphics or Data folder in the zip. ${g.title} wasn't changed."); return@launch
+            }
+            val (where, x) = found
+            UpdateScreen.askExtras(this@MainActivity, g, x, { putExtras(g, tmp, where.first, where.second, x.files) }, { Thread { tmp.deleteRecursively() }.start() })
+        }
+    }
+
+    private fun putExtras(g: Game, tmp: File, from: File, to: File, count: Int) {
+        val (dlg, bar, _) = progressDialog("Adding files to ${g.title}", "Putting the files in place…")
+        bar.isIndeterminate = true
+        lifecycleScope.launch {
+            var begun = false
+            val e = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (to == File(g.dir)) GameFiles.keepTitle(to, from)
+                    GameFiles.merge(from, to) { begun = true }
+                }.exceptionOrNull().also { tmp.deleteRecursively() }
+            }
+            dlg.dismiss()
+            if (e != null) {
+                AlertDialog.Builder(this@MainActivity).setTitle("Couldn't add the files")
+                    .setMessage((if (begun) "It stopped partway. Try adding the same zip again." else "${g.title} wasn't changed.") + " Your saves are safe.\n\n(${e.message})")
+                    .setPositiveButton("OK", null).show()
+                return@launch
+            }
+            g.added = System.currentTimeMillis()
+            Library.update(this@MainActivity, g)
+            refresh()
+            Toast.makeText(this@MainActivity, "Added ${"%,d".format(count)} ${if (count == 1) "file" else "files"} to ${g.title}.", Toast.LENGTH_LONG).show()
+        }
     }
 
     // One game's "Update from a zip": the same as the catalog's update, with a
@@ -1086,6 +1152,7 @@ class MainActivity : AppCompatActivity() {
                 "Save backups…",
                 "Bring back old saves…",
                 "Update from a zip…",
+                "Add extra files (part 2 or patch)…",
                 if (Engine.useNative(this, g)) "Engine: new (fast). Tap to use the old one" else if (Engine.available(this)) "Engine: old. Tap to use the new (fast) one" else "Engine: old (the only one in this build)",
                 if (g.own) "Not my own game (show catalog badges)" else if (g.catalogId == null) "This is my own game" else "See it in the catalog",
                 android.text.SpannableString("Remove from My games").apply {
@@ -1105,17 +1172,21 @@ class MainActivity : AppCompatActivity() {
                         settings.edit().putString("zipFor", g.id).apply()
                         pickUpdateZip.launch(arrayOf("*/*"))
                     }
-                    9 -> if (Engine.available(this)) {
+                    9 -> {
+                        settings.edit().putString("extrasFor", g.id).apply()
+                        pickExtrasZip.launch(arrayOf("*/*"))
+                    }
+                    10 -> if (Engine.available(this)) {
                         val toNative = !Engine.useNative(this, g)
                         Engine.setNative(this, g, toNative)
                         Toast.makeText(this, if (toNative) "${g.title} will use the new engine." else "${g.title} will use the old engine.", Toast.LENGTH_LONG).show()
                     }
-                    10 -> when {
+                    11 -> when {
                         g.own -> { g.own = false; Library.update(this, g); refresh() }
                         g.catalogId == null -> { g.own = true; Library.update(this, g); refresh() }
                         else -> catalogGame(g)?.let { showGamePage(it) }
                     }
-                    11 -> AlertDialog.Builder(this)
+                    12 -> AlertDialog.Builder(this)
                         .setMessage(if (g.copied) "Remove ${g.title}? FanDex's copy of the game is deleted. Your saves are kept: if you add it again, use \"Bring back old saves\" in its options."
                             else "Remove ${g.title} from My games? The game's folder on your device isn't touched.")
                         .setPositiveButton("Remove") { _, _ -> Library.remove(this, g); refresh() }
@@ -1264,6 +1335,12 @@ class MainActivity : AppCompatActivity() {
             }
             val dir = withContext(Dispatchers.IO) { Library.findGameDir(dest, 4) }
             if (dir == null) {
+                // A second part or a patch? Offer to put it into a game.
+                val mine = Library.load(this@MainActivity)
+                if (mine.isNotEmpty() && withContext(Dispatchers.IO) { mine.any { GameFiles.extrasRoot(dest, File(it.dir)) != null } }) {
+                    UpdateScreen.askNoGame(this@MainActivity, mine, { addExtras(it, null, unpacked = dest) }, { Thread { dest.deleteRecursively() }.start() })
+                    return@launch
+                }
                 dest.deleteRecursively()
                 AlertDialog.Builder(this@MainActivity).setTitle("No game found")
                     .setMessage("This file doesn't contain a Game.ini, so it isn't an RPG Maker XP game FanDex can play. (Some download links give only an update or an installer, not the game.)")

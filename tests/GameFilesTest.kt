@@ -55,4 +55,18 @@ fun main() {
     ok("never opened, same title: old folder name", GameFiles.targetFolder(File(s, "fresh"), "Pokémon Riviera", o)?.name == sub)
     ok("never opened, other title: asks to open it first", GameFiles.targetFolder(File(s, "fresh"), "Pokemon Z", o) == null)
     println("ALL OK")
+
+    // ---- extra files ----
+    val g = File(r, "xg"); w(File(g, "Game.ini"), "[Game]\nTitle=X\n"); w(File(g, "Graphics/a.png"), "old"); w(File(g, "Game.rxdata"), "mysave"); w(File(g, "Data/Map1.rxdata"), "m")
+    val p2 = File(r, "p2"); w(File(p2, "wrap/Audio/BGM/t.ogg"), "t"); w(File(p2, "wrap/graphics/A.png"), "new"); w(File(p2, "wrap/Game.rxdata"), "theirs")
+    val (from, to) = GameFiles.extrasRoot(p2, g)!!
+    ok("extras: wrapped zip found", from == File(p2, "wrap") && to == g)
+    val x = GameFiles.extras(from, to)
+    ok("extras: counts", x.files == 2 && x.replaces == 1 && x.what == listOf("Audio", "graphics"))
+    GameFiles.merge(from, to)
+    ok("extras: files in, save kept", File(g, "Audio/BGM/t.ogg").isFile && File(g, "Graphics/a.png").readText() == "new" && File(g, "Game.rxdata").readText() == "mysave")
+    val au = File(r, "au"); w(File(au, "SE/b.ogg"), "b")
+    ok("extras: bare audio folders go into Audio", GameFiles.extrasRoot(au, g)!!.second == File(g, "Audio"))
+    val no = File(r, "no"); w(File(no, "photos/cat.jpg"), "c")
+    ok("extras: a zip of something else is refused", GameFiles.extrasRoot(no, g) == null)
 }

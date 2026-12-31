@@ -92,6 +92,36 @@ object UpdateScreen {
         k.show()
     }
 
+    // "Add extra files": what is about to go into the game.
+    fun askExtras(act: Activity, g: Game, x: GameFiles.Extras, add: () -> Unit, cancel: () -> Unit) {
+        val k = SaveTransfer.Kit(act)
+        var picked = false
+        k.dialog.setOnDismissListener { if (!picked) cancel() }
+        val what = if (x.what.isEmpty()) "" else " (" + x.what.take(4).joinToString(", ") + (if (x.what.size > 4) ", …" else "") + ")"
+        val n = if (x.files == 1) "1 file" else "%,d files".format(x.files)
+        val over = when (x.replaces) { 0 -> "Nothing already in the game is replaced."; 1 -> "1 of them replaces a file already in the game."; else -> "%,d of them replace files already in the game.".format(x.replaces) }
+        k.card.addView(k.title("Add these files to ${g.title}?"))
+        k.card.addView(k.body("This zip has $n$what. $over Your saves aren't touched.", 14.5f).apply { setPadding(0, k.dp(6), 0, k.dp(16)) })
+        k.card.addView(k.button("Add files", true) { picked = true; k.dialog.dismiss(); add() })
+        k.card.addView(cancelText(act, k, "Cancel"))
+        k.show()
+    }
+
+    // A zip with no game in it, added with the normal add button.
+    fun askNoGame(act: Activity, games: List<Game>, pick: (Game) -> Unit, cancel: () -> Unit) {
+        val k = SaveTransfer.Kit(act)
+        var picked = false
+        k.dialog.setOnDismissListener { if (!picked) cancel() }
+        k.card.addView(k.title("No game in this file"))
+        k.card.addView(k.body("It may be a second part or a patch for a game you already have. Which game is it for?", 14.5f).apply { setPadding(0, k.dp(6), 0, k.dp(16)) })
+        for (g in games) {
+            k.card.addView(k.button(g.title, false) { picked = true; k.dialog.dismiss(); pick(g) })
+            k.card.addView(k.gap(8))
+        }
+        k.card.addView(cancelText(act, k, "Cancel"))
+        k.show()
+    }
+
     fun cancelText(act: Activity, k: SaveTransfer.Kit, label: String) = TextView(act).apply {
         text = label; textSize = 14f; setTextColor(k.soft); gravity = Gravity.CENTER; setPadding(0, k.dp(14), 0, k.dp(4))
         setOnClickListener { k.dialog.dismiss() }
