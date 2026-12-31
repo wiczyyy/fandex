@@ -550,7 +550,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "app-0.1.${{ github.run_number }}" FanDex.apk engine-symbols.txt.gz \
-            --title "FanDex app 0.1.${{ github.run_number }} (test build)" \
-            --notes "Early test build of the FanDex Android app. Install FanDex.apk on an Android 8 or newer phone or handheld (64-bit)." \
-            --latest
+          gh release create "native-test-${{ github.run_number }}" FanDex.apk engine-symbols.txt.gz \
+            --title "FanDex Thor test build ${{ github.run_number }} (engine restart fix)" \
+            --notes "Test build for one handheld, not for everyone: the engine no longer restarts a game over a small error. Also fixes for Zirconium, Soulstones 2 and Xenoverse. Install FanDex.apk over the normal app." \
+            --prerelease --latest=false
