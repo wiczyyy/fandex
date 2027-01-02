@@ -1,0 +1,335 @@
+{
+  "updated": "2027-01-02T13:27:28.519Z",
+  "web": {
+    "last24h": {
+      "views": 0,
+      "visits": 0
+    },
+    "last7d": {
+      "views": 0,
+      "visits": 0
+    },
+    "topPages": [],
+    "cameFrom": [],
+    "countries": [],
+    "devices": [],
+    "daily": []
+  },
+  "detail": {
+    "views7d": 105,
+    "regions": [
+      {
+        "name": "Texas",
+        "country": "US",
+        "views": 11
+      },
+      {
+        "name": "Georgia",
+        "country": "US",
+        "views": 9
+      },
+      {
+        "name": "Latakia",
+        "country": "SY",
+        "views": 8
+      },
+      {
+        "name": "Iowa",
+        "country": "US",
+        "views": 6
+      },
+      {
+        "name": "Central Luzon",
+        "country": "PH",
+        "views": 5
+      },
+      {
+        "name": "Oregon",
+        "country": "US",
+        "views": 4
+      },
+      {
+        "name": "Pichincha",
+        "country": "EC",
+        "views": 4
+      },
+      {
+        "name": "Tokyo",
+        "country": "JP",
+        "views": 3
+      },
+      {
+        "name": "Selangor",
+        "country": "MY",
+        "views": 3
+      },
+      {
+        "name": "England",
+        "country": "GB",
+        "views": 3
+      },
+      {
+        "name": "Bavaria",
+        "country": "DE",
+        "views": 3
+      },
+      {
+        "name": "Virginia",
+        "country": "US",
+        "views": 3
+      },
+      {
+        "name": "Central Visayas",
+        "country": "PH",
+        "views": 3
+      },
+      {
+        "name": "Rio de Janeiro",
+        "country": "BR",
+        "views": 3
+      },
+      {
+        "name": "Scotland",
+        "country": "GB",
+        "views": 3
+      }
+    ],
+    "cities": [
+      {
+        "name": "Lawrenceville",
+        "region": "Georgia",
+        "country": "US",
+        "views": 9
+      },
+      {
+        "name": "Latakia",
+        "region": "Latakia",
+        "country": "SY",
+        "views": 8
+      },
+      {
+        "name": "Council Bluffs",
+        "region": "Iowa",
+        "country": "US",
+        "views": 6
+      },
+      {
+        "name": "Austin",
+        "region": "Texas",
+        "country": "US",
+        "views": 6
+      },
+      {
+        "name": "Sibul",
+        "region": "Central Luzon",
+        "country": "PH",
+        "views": 5
+      },
+      {
+        "name": "Houston",
+        "region": "Texas",
+        "country": "US",
+        "views": 4
+      },
+      {
+        "name": "Quito",
+        "region": "Pichincha",
+        "country": "EC",
+        "views": 4
+      },
+      {
+        "name": "Boardman",
+        "region": "Oregon",
+        "country": "US",
+        "views": 4
+      },
+      {
+        "name": "Rio de Janeiro",
+        "region": "Rio de Janeiro",
+        "country": "BR",
+        "views": 3
+      },
+      {
+        "name": "Tokyo",
+        "region": "Tokyo",
+        "country": "JP",
+        "views": 3
+      },
+      {
+        "name": "Puchong",
+        "region": "Selangor",
+        "country": "MY",
+        "views": 3
+      },
+      {
+        "name": "Cebu City",
+        "region": "Central Visayas",
+        "country": "PH",
+        "views": 3
+      },
+      {
+        "name": "Erlangen",
+        "region": "Bavaria",
+        "country": "DE",
+        "views": 3
+      },
+      {
+        "name": "Bangkok",
+        "region": "Bangkok",
+        "country": "TH",
+        "views": 2
+      },
+      {
+        "name": "Madrid",
+        "region": "Madrid",
+        "country": "ES",
+        "views": 2
+      }
+    ],
+    "games": [],
+    "browsers": [
+      {
+        "name": "Chrome",
+        "views": 60
+      },
+      {
+        "name": "Safari",
+        "views": 39
+      },
+      {
+        "name": "Samsung Internet",
+        "views": 3
+      },
+      {
+        "name": "Firefox",
+        "views": 1
+      },
+      {
+        "name": "Opera",
+        "views": 1
+      },
+      {
+        "name": "Other",
+        "views": 1
+      }
+    ],
+    "systems": [
+      {
+        "name": "Android",
+        "views": 50
+      },
+      {
+        "name": "iPhone/iPad",
+        "views": 39
+      },
+      {
+        "name": "Windows",
+        "views": 12
+      },
+      {
+        "name": "Mac",
+        "views": 3
+      },
+      {
+        "name": "Linux",
+        "views": 1
+      }
+    ],
+    "cameFrom": [
+      {
+        "name": "lm.facebook.com",
+        "views": 18
+      },
+      {
+        "name": "facebook.com",
+        "views": 11
+      },
+      {
+        "name": "www.google.com",
+        "views": 7
+      },
+      {
+        "name": "com.google.android.googlequicksearchbox",
+        "views": 2
+      },
+      {
+        "name": "m.facebook.com",
+        "views": 1
+      },
+      {
+        "name": "l.meta.ai",
+        "views": 1
+      },
+      {
+        "name": "l.instagram.com",
+        "views": 1
+      }
+    ]
+  },
+  "app": {
+    "totalDownloads": 827,
+    "latest": {
+      "version": "0.1.405",
+      "date": "2026-12-31T06:44:42Z",
+      "downloads": 11
+    },
+    "downloadsOfVersionsFromLast7d": 40,
+    "recent": [
+      {
+        "version": "0.1.405",
+        "date": "2026-12-31T06:44:42Z",
+        "downloads": 11
+      },
+      {
+        "version": "0.1.404",
+        "date": "2026-12-31T04:42:57Z",
+        "downloads": 4
+      },
+      {
+        "version": "0.1.402",
+        "date": "2026-12-31T03:06:23Z",
+        "downloads": 2
+      },
+      {
+        "version": "0.1.400",
+        "date": "2026-12-28T21:36:24Z",
+        "downloads": 8
+      },
+      {
+        "version": "0.1.399",
+        "date": "2026-12-28T20:00:04Z",
+        "downloads": 2
+      },
+      {
+        "version": "0.1.397",
+        "date": "2026-12-28T18:17:03Z",
+        "downloads": 3
+      },
+      {
+        "version": "native-test-401",
+        "date": "2026-12-31T01:13:27Z",
+        "downloads": 3
+      },
+      {
+        "version": "native-test-398",
+        "date": "2026-12-28T19:01:44Z",
+        "downloads": 2
+      },
+      {
+        "version": "native-test-396",
+        "date": "2026-12-28T02:12:54Z",
+        "downloads": 1
+      },
+      {
+        "version": "native-test-395",
+        "date": "2026-12-28T01:10:11Z",
+        "downloads": 3
+      }
+    ]
+  },
+  "discord": {
+    "members": 8,
+    "signups": 1
+  },
+  "errors": []
+}
